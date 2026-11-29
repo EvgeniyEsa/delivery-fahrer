@@ -5,11 +5,15 @@ import { DeliveryPlanner } from "@/components/delivery-planner"
 import { LiveOrderSync } from "@/components/live-order-sync"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { listPlannableOrders } from "@/lib/orders"
+import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
+import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { listPlannableOrders, type PlannableOrder } from "@/lib/orders"
 import { pickupStops } from "@/lib/partner-stops"
+import { describeProduct } from "@/lib/product-article"
 import { listLocatedPartners } from "@/lib/partners"
+import { subscriptionStopId, subscriptionStops } from "@/lib/route-stops"
 import { listLocatedSubscribers } from "@/lib/subscribers"
-import { subscriptionStops } from "@/lib/route-stops"
+import type { Subscriber } from "@/lib/subscriber-types"
 
 export const metadata: Metadata = {
   title: "Планирование доставок",
@@ -35,14 +39,16 @@ export default function RoutesPage() {
 }
 
 async function PlannerSection() {
-  const [orders, subscribers, partners] = await Promise.all([
+  const [orders, subscribers, partners, eveningOrders, portals] = await Promise.all([
     listPlannableOrders(),
     listLocatedSubscribers(),
     listLocatedPartners(),
+    listEveningOrders(),
+    listB2bPortals(),
   ])
   const token = process.env.MAPBOX_ACCESS_TOKEN?.trim() ?? ""
   const mapboxToken = token.startsWith("sk.") ? "" : token
-  const subscriptions = subscriptionStops(subscribers)
+  const subscriptions = portalTourStops(subscribers, eveningOrders, kockartzHotelIds(portals))
   const days = [
     ...orders.map((order) => order.deliveryDate ?? ""),
     ...subscriptions.map((stop) => stop.deliveryDate ?? ""),
@@ -57,6 +63,49 @@ async function PlannerSection() {
       mapboxToken={mapboxToken}
     />
   )
+}
+
+function portalTourStops(
+  subscribers: Subscriber[],
+  eveningOrders: Awaited<ReturnType<typeof listEveningOrders>>,
+  hotelIds: Set<string>,
+) {
+  const byId = new Map(subscribers.map((subscriber) => [subscriber.id, subscriber]))
+  const stops = subscriptionStops(subscribers).flatMap((stop) => {
+    const match = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(stop.id)
+    if (!match?.[1] || !match[2] || !hotelIds.has(match[1])) return [stop]
+    const lines = eveningOrders.get(eveningOrderKey(match[1], match[2])) ?? []
+    if (lines.length === 0) return []
+    return [{ ...stop, summary: lines.map((line) => describeProduct(line).line).join(", ") }]
+  })
+  const scheduled = new Set(stops.map((stop) => stop.id))
+  const extras: PlannableOrder[] = []
+  for (const [key, lines] of eveningOrders) {
+    const split = key.lastIndexOf("|")
+    const subscriberId = key.slice(0, split)
+    const day = key.slice(split + 1)
+    if (!hotelIds.has(subscriberId) || lines.length === 0 || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+    const id = subscriptionStopId(subscriberId, day)
+    if (scheduled.has(id)) continue
+    const subscriber = byId.get(subscriberId)
+    if (!subscriber || subscriber.archivedAt) continue
+    extras.push({
+      id,
+      shopifyOrderId: "",
+      number: "Або",
+      customer: subscriber.name,
+      phone: subscriber.phone,
+      address: subscriber.address || "Адрес не указан",
+      status: "pending",
+      deliveryDate: day,
+      latitude: subscriber.latitude,
+      longitude: subscriber.longitude,
+      source: "subscription",
+      sequence: 0,
+      summary: lines.map((line) => describeProduct(line).line).join(", "),
+    })
+  }
+  return [...stops, ...extras]
 }
 
 function PlannerFallback() {

@@ -66,6 +66,12 @@ export async function listB2bPortals(): Promise<B2bPortal[]> {
   }
 }
 
+export function kockartzHotelIds(portals: B2bPortal[]) {
+  return new Set(
+    portals.filter((portal) => portal.bakery === "Kockartz").map((portal) => portal.subscriberId),
+  )
+}
+
 export async function portalByToken(token: string) {
   const portals = await listB2bPortals()
   return portals.find((portal) => portal.token === token) ?? null

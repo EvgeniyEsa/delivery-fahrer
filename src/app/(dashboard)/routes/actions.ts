@@ -2,6 +2,7 @@
 
 import { refresh, revalidatePath } from "next/cache"
 
+import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { eveningOrderKey, listEveningOrders, moveEveningOrder } from "@/lib/evening-orders"
 import { readDriverHome } from "@/lib/driver-home"
 import { listOrdersByIds, type PlannableOrder } from "@/lib/orders"
@@ -251,11 +252,13 @@ async function anchorsBeforeDelivery(orders: PlannableOrder[]) {
   }
 
   const deliveries = orders.filter((order) => order.source !== "pickup")
-  const [catalog, subscribers, eveningOrders] = await Promise.all([
+  const [catalog, subscribers, eveningOrders, portals] = await Promise.all([
     listProducts(),
     listSubscribers(),
     listEveningOrders(),
+    listB2bPortals(),
   ])
+  const hotelIds = kockartzHotelIds(portals)
   const bakeryOf = driverBakeryLookup(catalog)
   const subscriberById = new Map(subscribers.map((subscriber) => [subscriber.id, subscriber]))
   let shopifyItems = new Map<string, ShopifyOrderItem[]>()
@@ -269,7 +272,7 @@ async function anchorsBeforeDelivery(orders: PlannableOrder[]) {
 
   const result = new Map<string, string[]>()
   for (const order of deliveries) {
-    const lines = linesFor(order, subscriberById, eveningOrders, shopifyItems)
+    const lines = linesFor(order, subscriberById, eveningOrders, shopifyItems, hotelIds)
     const needed = new Set<DriverBakery>()
     const goods = lines.filter((line) => !isEggName(line.name))
     let unknown = goods.length === 0 && lines.length === 0
@@ -295,14 +298,17 @@ function linesFor(
   subscriberById: Map<string, Awaited<ReturnType<typeof listSubscribers>>[number]>,
   eveningOrders: Awaited<ReturnType<typeof listEveningOrders>>,
   shopifyItems: Map<string, ShopifyOrderItem[]>,
+  hotelIds: Set<string>,
 ) {
   const subscription = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(order.id)
   if (subscription?.[1] && subscription[2]) {
     const subscriber = subscriberById.get(subscription[1])
     if (!subscriber) return []
     const evening = eveningOrders.get(eveningOrderKey(subscriber.id, subscription[2]))
-    const products = evening && evening.length > 0 ? evening : subscriber.products
-    const hint = evening && evening.length > 0 ? "Kockartz" : bakeryHint(subscriber.comment)
+    const fromPortal = Boolean(evening && evening.length > 0)
+    if (hotelIds.has(subscriber.id) && !fromPortal) return []
+    const products = fromPortal ? evening ?? [] : subscriber.products
+    const hint = fromPortal ? "Kockartz" : bakeryHint(subscriber.comment)
     return products.flatMap((product) => {
       const name = product.name.trim()
       if (!name || product.quantity <= 0 || isFeeOrTip(name)) return []

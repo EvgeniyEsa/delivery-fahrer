@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-import { listB2bPortals } from "@/lib/b2b-portals"
+import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { closedBakeriesOn, subscriberClosedOn } from "@/lib/bakery-closures"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
@@ -185,9 +185,7 @@ export async function buildInvoiceDraft(input: {
   const index = priceIndex(catalog)
   const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
   const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
-  const hotelIds = new Set(
-    portals.filter((portal) => portal.bakery === "Kockartz").map((portal) => portal.subscriberId),
-  )
+  const hotelIds = kockartzHotelIds(portals)
   const deliveryDays = new Set<string>()
   const buckets = new Map<
     string,

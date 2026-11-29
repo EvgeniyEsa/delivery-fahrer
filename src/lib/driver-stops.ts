@@ -1,4 +1,4 @@
-import { listB2bPortals } from "@/lib/b2b-portals"
+import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { subscriberClosedOn } from "@/lib/bakery-closures"
 import { listDeliveryTimes } from "@/lib/delivery-log"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
@@ -66,6 +66,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
       listB2bPortals(),
     ])
   const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
+  const hotelIds = kockartzHotelIds(portals)
   const photo = productPhotoLookup(catalog)
   const skuOf = productSkuLookup(catalog)
   const nameOf = catalogNameLookup(catalog)
@@ -130,32 +131,36 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
 
   const subscriptions: DriverStop[] = subscriptionStops(subscribers)
     .filter((stop) => stop.deliveryDate === day)
-    .map((stop): DriverStop => {
+    .flatMap((stop): DriverStop[] => {
       const subscriberId = SUBSCRIPTION_ID.exec(stop.id)?.[1] ?? ""
       const subscriber = subscriberById.get(subscriberId)
-      return {
-        id: stop.id,
-        number: stop.number,
-        customer: stop.customer,
-        phone: stop.phone,
-        address: driverAddress(stop.address),
-        latitude: subscriber?.latitude ?? null,
-        longitude: subscriber?.longitude ?? null,
-        summary: stop.summary,
-        status: "pending" as const,
-        deliveredAt: deliveredAt.get(stop.id) ?? null,
-        canComplete: false,
-        bakery: "",
-        items: subscriber
-          ? itemsFor(
-              eveningOrders.get(eveningOrderKey(subscriber.id, day)) ?? subscriber.products,
-              eveningOrders.has(eveningOrderKey(subscriber.id, day))
-                ? portalBakery.get(subscriber.id) ?? "Kockartz"
-                : bakeryHint(subscriber.comment),
-            )
-          : [],
-        deliveryPrice: subscriber?.deliveryPrice ?? null,
-      }
+      if (!subscriber) return []
+      const evening = eveningOrders.get(eveningOrderKey(subscriber.id, day))
+      const fromPortal = Boolean(evening && evening.length > 0)
+      if (hotelIds.has(subscriber.id) && !fromPortal) return []
+      return [
+        {
+          id: stop.id,
+          number: stop.number,
+          customer: stop.customer,
+          phone: stop.phone,
+          address: driverAddress(stop.address),
+          latitude: subscriber.latitude,
+          longitude: subscriber.longitude,
+          summary: stop.summary,
+          status: "pending" as const,
+          deliveredAt: deliveredAt.get(stop.id) ?? null,
+          canComplete: false,
+          bakery: "",
+          items: itemsFor(
+            fromPortal ? evening ?? [] : subscriber.products,
+            fromPortal
+              ? portalBakery.get(subscriber.id) ?? "Kockartz"
+              : bakeryHint(subscriber.comment),
+          ),
+          deliveryPrice: subscriber.deliveryPrice,
+        },
+      ]
     })
 
   const deliveries: DriverStop[] = todayOrders.map((order): DriverStop => ({
