@@ -40,6 +40,22 @@ export async function listEveningOrders() {
   return new Map([...records].map(([key, record]) => [key, currentEveningLines(record)]))
 }
 
+export async function moveEveningOrder(
+  subscriberId: string,
+  from: string,
+  to: string | null,
+) {
+  const lines = currentEveningLines(
+    (await listEveningOrderRecords()).get(eveningOrderKey(subscriberId, from)),
+  )
+  if (lines.length === 0) return { ok: true as const }
+  if (to) {
+    const saved = await saveEveningOrder(subscriberId, to, lines)
+    if (!saved.ok) return saved
+  }
+  return saveEveningOrder(subscriberId, from, [])
+}
+
 export async function saveEveningOrder(subscriberId: string, day: string, lines: EveningLine[]) {
   const key = eveningOrderKey(subscriberId, day)
   const [remote, local] = await Promise.all([readRemote(), readLocal()])

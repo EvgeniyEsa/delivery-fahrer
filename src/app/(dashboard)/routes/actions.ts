@@ -1,6 +1,8 @@
 "use server"
 
-import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { refresh, revalidatePath } from "next/cache"
+
+import { eveningOrderKey, listEveningOrders, moveEveningOrder } from "@/lib/evening-orders"
 import { readDriverHome } from "@/lib/driver-home"
 import { listOrdersByIds, type PlannableOrder } from "@/lib/orders"
 import { listPickupStopsByIds } from "@/lib/partner-stops"
@@ -15,7 +17,7 @@ import {
   type AnchoredStop,
 } from "@/lib/routing"
 import { getShopifyOrderItems, type ShopifyOrderItem } from "@/lib/shopify"
-import { listSubscribers } from "@/lib/subscribers"
+import { listSubscribers, rescheduleSubscriberDay } from "@/lib/subscribers"
 import { requireOfficeSession } from "@/lib/office-session"
 
 export type DeliveryStop = {
@@ -44,6 +46,33 @@ export type DeliveryPlanResult =
   | { ok: false; error: string }
 
 const MAX_STOPS = 50
+const SUBSCRIPTION_STOP = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/
+
+export async function rescheduleTourStop(stopId: string, nextDay: string | null) {
+  await requireOfficeSession()
+  const match = SUBSCRIPTION_STOP.exec(stopId)
+  if (!match?.[1] || !match[2]) {
+    return { ok: false as const, error: "Эту остановку нельзя перенести. Пекарни остаются в туре." }
+  }
+  const subscriberId = match[1]
+  const from = match[2]
+  if (nextDay !== null && !/^\d{4}-\d{2}-\d{2}$/.test(nextDay)) {
+    return { ok: false as const, error: "Выберите дату" }
+  }
+  if (nextDay === from) return { ok: true as const }
+
+  const saved = await rescheduleSubscriberDay(subscriberId, from, nextDay)
+  if (!saved.ok) return saved
+  const moved = await moveEveningOrder(subscriberId, from, nextDay)
+  if (!moved.ok) return moved
+
+  revalidatePath("/routes")
+  revalidatePath("/driver")
+  revalidatePath("/subscriptions")
+  revalidatePath("/invoices")
+  refresh()
+  return { ok: true as const }
+}
 
 export async function planDeliveries(
   orderIds: string[],

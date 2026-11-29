@@ -1,12 +1,14 @@
 "use client"
 
 import dynamic from "next/dynamic"
+import { useRouter } from "next/navigation"
 import { useMemo, useState, useTransition } from "react"
 import { Loader2 } from "lucide-react"
 
 import {
   planDeliveries,
   remeasureDeliveries,
+  rescheduleTourStop,
   type DeliveryPlanResult,
   type DeliveryStop,
 } from "@/app/(dashboard)/routes/actions"
@@ -274,7 +276,8 @@ export function DeliveryPlanner({
           <CardTitle>Доставки</CardTitle>
           <CardDescription>
             {day ? formatDeliveryDay(day) : "Без даты доставки"}. Выбрано{" "}
-            {selected.length} из {selectable.length}.
+            {selected.length} из {selectable.length}. У клиента можно убрать этот день
+            или перенести его. Пекарни остаются.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -323,32 +326,42 @@ export function DeliveryPlanner({
                 order.latitude !== null && order.longitude !== null
 
               return (
-                <Label
-                  key={order.id}
-                  className="items-start gap-3 rounded-lg border px-3 py-3 font-normal"
-                >
-                  <Checkbox
-                    checked={selectedSet.has(order.id)}
-                    disabled={!hasCoordinates}
-                    onCheckedChange={(checked) => toggle(order.id, checked)}
-                  />
-                  <span className="grid min-w-0 gap-0.5">
-                    <span className="font-medium">
-                      {order.number} · {order.customer}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {order.address}
-                    </span>
-                    {order.summary ? (
-                      <span className="text-xs text-muted-foreground">{order.summary}</span>
-                    ) : null}
-                    {!hasCoordinates ? (
-                      <span className="text-xs text-destructive">
-                        Нет координат
+                <div key={order.id} className="rounded-lg border px-3 py-3">
+                  <Label className="items-start gap-3 font-normal">
+                    <Checkbox
+                      checked={selectedSet.has(order.id)}
+                      disabled={!hasCoordinates}
+                      onCheckedChange={(checked) => toggle(order.id, checked)}
+                    />
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="font-medium">
+                        {order.number} · {order.customer}
                       </span>
-                    ) : null}
-                  </span>
-                </Label>
+                      <span className="text-xs text-muted-foreground">
+                        {order.address}
+                      </span>
+                      {order.summary ? (
+                        <span className="text-xs text-muted-foreground">{order.summary}</span>
+                      ) : null}
+                      {!hasCoordinates ? (
+                        <span className="text-xs text-destructive">
+                          Нет координат
+                        </span>
+                      ) : null}
+                    </span>
+                  </Label>
+                  {order.source === "subscription" ? (
+                    <TourDayActions
+                      stopId={order.id}
+                      day={day}
+                      customer={order.customer}
+                      onDone={() => {
+                        setPlan(null)
+                        setSelected((current) => current.filter((id) => id !== order.id))
+                      }}
+                    />
+                  ) : null}
+                </div>
               )
             })}
           </div>
@@ -460,6 +473,78 @@ export function DeliveryPlanner({
           </CardContent>
         </Card>
       </div>
+    </div>
+  )
+}
+
+function TourDayActions({
+  stopId,
+  day,
+  customer,
+  onDone,
+}: {
+  stopId: string
+  day: string
+  customer: string
+  onDone: () => void
+}) {
+  const router = useRouter()
+  const [nextDay, setNextDay] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+
+  async function run(date: string | null) {
+    setBusy(true)
+    setMessage(null)
+    const result = await rescheduleTourStop(stopId, date)
+    setBusy(false)
+    if (!result.ok) {
+      setMessage(result.error)
+      return
+    }
+    onDone()
+    router.refresh()
+  }
+
+  return (
+    <div className="mt-2 flex flex-col gap-2 pl-7">
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="date"
+          value={nextDay}
+          aria-label={`Новая дата для ${customer}`}
+          onChange={(event) => setNextDay(event.target.value)}
+          className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || !nextDay || nextDay === day}
+          onClick={() => void run(nextDay)}
+        >
+          Перенести
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !window.confirm(
+                `Убрать ${customer} из тура ${formatDeliveryDay(day)}? В другие дни абонемент останется.`,
+              )
+            ) {
+              return
+            }
+            void run(null)
+          }}
+        >
+          Убрать из тура
+        </Button>
+      </div>
+      {message ? <p className="text-xs text-destructive">{message}</p> : null}
     </div>
   )
 }

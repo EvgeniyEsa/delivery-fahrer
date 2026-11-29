@@ -5,7 +5,7 @@ import path from "node:path"
 import { createClient } from "@supabase/supabase-js"
 
 import { geocodeAddress } from "@/lib/geocode"
-import { readDataText } from "@/lib/stored-json"
+import { readDataText, writeDataText } from "@/lib/stored-json"
 
 import { splitProductArticle, normalizeArticle } from "@/lib/product-article"
 import type {
@@ -110,8 +110,20 @@ async function readPublishedSubscribers(): Promise<Subscriber[]> {
 }
 
 async function writeLocalSubscribers(rows: Subscriber[]) {
-  await mkdir(path.dirname(LOCAL_FILE), { recursive: true })
-  await writeFile(LOCAL_FILE, `${JSON.stringify(rows, null, 2)}\n`)
+  const body = `${JSON.stringify(rows, null, 2)}\n`
+  let localOk = false
+  try {
+    await mkdir(path.dirname(LOCAL_FILE), { recursive: true })
+    await writeFile(LOCAL_FILE, body)
+    localOk = true
+  } catch {
+    localOk = false
+  }
+  const remoteOk = await writeDataText("subscribers.json", body)
+  if (!localOk && !remoteOk) {
+    throw new Error("Не удалось сохранить абонементы")
+  }
+  return remoteOk
 }
 
 export async function listSubscribers(options?: {
@@ -298,6 +310,41 @@ export async function deleteSubscriber(id: string): Promise<SaveSubscriberResult
   }
 
   await writeLocalSubscribers(next)
+  return { ok: true }
+}
+
+export async function rescheduleSubscriberDay(
+  id: string,
+  from: string,
+  to: string | null,
+): Promise<SaveSubscriberResult> {
+  if (!id) return { ok: false, error: "Клиент не найден" }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return { ok: false, error: "Некорректный день тура" }
+  if (to !== null && !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
+    return { ok: false, error: "Выберите дату" }
+  }
+  if (to === from) return { ok: true }
+
+  const rows = await readLocalSubscribers()
+  const index = rows.findIndex((row) => row.id === id)
+  const current = rows[index]
+  if (!current) return { ok: false, error: "Клиент не найден" }
+
+  const dates = new Set(current.deliveryDates)
+  dates.delete(from)
+  if (to) dates.add(to)
+  rows[index] = { ...current, deliveryDates: [...dates].sort() }
+  try {
+    const remoteOk = await writeLocalSubscribers(rows)
+    if (!remoteOk) {
+      return { ok: false, error: "Не удалось сохранить день на сервере телефона." }
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Не удалось сохранить абонементы",
+    }
+  }
   return { ok: true }
 }
 
