@@ -268,31 +268,33 @@ export function PackedLine({
 }: ComponentProps<"li"> & { stopId: string; bakery: DriverBakery | ""; itemKey: string }) {
   const collected = useContext(CollectedGoodsContext)
   const packing = collected?.packing ?? null
+  const markable = bakery !== ""
   const done =
     packing != null &&
-    bakery !== "" &&
+    markable &&
     bakery !== packing &&
     collected?.isPacked(stopId, bakery) === true
-  const now = packing != null && bakery === packing
-  const picked = now && collected?.isTaken(stopId, itemKey) === true
+  const now = packing === bakery
+  const picked = markable && collected?.isTaken(stopId, itemKey) === true
   return (
     <li
       {...props}
       data-item-bakery={bakery || undefined}
       data-picked={picked ? "true" : undefined}
-      aria-pressed={now ? picked : undefined}
+      aria-pressed={markable ? picked : undefined}
       className={cn(
         className,
-        now && "cursor-pointer rounded-md px-2 py-1",
+        markable && "cursor-pointer select-none rounded-md px-2 py-1",
         now && !picked && "bg-white ring-2 ring-neutral-950",
         (done || picked) && "rounded-md opacity-40",
       )}
       onClick={
-        now
+        collected && markable
           ? (event) => {
               const target = event.target
               if (target instanceof Element && target.closest("button")) return
-              collected?.toggleItem(stopId, itemKey)
+              if (collected.packing !== bakery) collected.begin(bakery)
+              collected.toggleItem(stopId, itemKey)
             }
           : undefined
       }

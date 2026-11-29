@@ -168,7 +168,12 @@ export async function DriverList({
                         }
                       />
                     ) : (
-                      <StopItems items={stop.items} stopId={stop.id} tintRows={!cardBakery} />
+                      <StopItems
+                        items={stop.items}
+                        stopId={stop.id}
+                        tintRows={!cardBakery}
+                        fallbackBakery={cardBakery}
+                      />
                     )}
                     {delivered || (isPickup(stop) && stop.bakery) ? null : (
                       <div className="mt-3 flex flex-col gap-2">
@@ -339,11 +344,13 @@ function StopItems({
   tintRows,
   invoice = false,
   stopId,
+  fallbackBakery = "",
 }: {
   items: DriverItem[]
   tintRows: boolean
   invoice?: boolean
   stopId?: string
+  fallbackBakery?: DriverItem["bakery"]
 }) {
   if (items.length === 0) return null
 
@@ -400,8 +407,8 @@ function StopItems({
           <PackedLine
             key={`${item.name}-${index}`}
             stopId={stopId}
-            bakery={item.bakery}
-            itemKey={`${item.bakery}|${item.article}|${item.name}|${index}`}
+            bakery={item.bakery || fallbackBakery}
+            itemKey={`${item.bakery || fallbackBakery}|${item.article}|${item.name}|${index}`}
             data-good={good}
             className={className}
           >
