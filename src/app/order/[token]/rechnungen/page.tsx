@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { portalByToken, portalSubscriber } from "@/lib/b2b-portals"
 import { addDays } from "@/lib/invoice-math"
-import { listInvoices } from "@/lib/invoices"
+import { ensureDueInvoices, listInvoices, sameInvoiceClient } from "@/lib/invoices"
 
 export const metadata: Metadata = {
   title: "Rechnungen",
@@ -40,9 +40,9 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
   const subscriber = await portalSubscriber(portal.subscriberId)
   if (!subscriber) notFound()
 
-  const name = subscriber.name.trim().toLocaleLowerCase("de")
-  const invoices = (await listInvoices()).filter(
-    (invoice) => invoice.customerName.trim().toLocaleLowerCase("de") === name,
+  await ensureDueInvoices()
+  const invoices = (await listInvoices()).filter((invoice) =>
+    sameInvoiceClient(invoice.customerName, subscriber.name),
   )
   const marked = [...new Set(invoices.flatMap((invoice) => periodDays(invoice.periodFrom, invoice.periodTo)))]
 

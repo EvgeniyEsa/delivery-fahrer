@@ -46,3 +46,11 @@ export async function writeDataText(name: string, body: string) {
   })
   return !error
 }
+
+export async function readStoredText(name: string) {
+  const supabase = client()
+  if (!supabase) return null
+  const { data, error } = await supabase.storage.from(BUCKET).download(name)
+  if (error || !data) return null
+  return data.text()
+}

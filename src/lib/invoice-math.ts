@@ -91,6 +91,21 @@ export function firstInvoiceSerial(year: number) {
   return year === 2026 ? 1700 : 1
 }
 
+export function closedBillingPeriods(segment: "b2b" | "b2c", today: string, start = "2026-11-01") {
+  const periods: Array<{ from: string; to: string }> = []
+  let cursor = start
+  while (cursor < today && periods.length < 36) {
+    const [year, month] = cursor.split("-")
+    const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+    const from = segment === "b2c" || Number(cursor.slice(8)) <= 15 ? `${year}-${month}-01` : `${year}-${month}-16`
+    const endDay = segment === "b2c" || from.endsWith("-16") ? last : 15
+    const to = `${year}-${month}-${String(endDay).padStart(2, "0")}`
+    if (to < today) periods.push({ from: segment === "b2c" ? `${year}-${month}-01` : from, to })
+    cursor = addDays(to, 1)
+  }
+  return periods
+}
+
 export function addDays(iso: string, days: number) {
   const [year, month, day] = iso.split("-").map(Number)
   if (!year || !month || !day) return iso

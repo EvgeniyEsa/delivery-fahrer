@@ -5,7 +5,15 @@ import { Suspense } from "react"
 import { InvoiceBoard } from "@/components/invoice-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { invoiceClients, listInvoices, mailingItems, mailingWindow, monthName } from "@/lib/invoices"
+import {
+  ensureDueInvoices,
+  invoiceClients,
+  listInvoices,
+  mailingItems,
+  mailingWindow,
+  monthName,
+  type InvoiceWait,
+} from "@/lib/invoices"
 import { listSubscribers } from "@/lib/subscribers"
 
 export const metadata: Metadata = {
@@ -18,11 +26,11 @@ export default function InvoicesPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Счета</h1>
         <p className="text-sm text-muted-foreground">
-          Счёт для частного клиента. Номер ставится сам: в этом году с R26-1700,
-          со следующего года серия начинается заново. Сохранённые счета лежат
-          по месяцу выставления, внутри года. 1-го числа уходит рассылка за
-          прошлый месяц. Цена как на сайте, налог отдельно не считается. Адрес
-          берётся из абонемента.
+          B2B — каждые две недели, 1–15 и с 16-го до конца месяца. B2C — раз в
+          месяц. Счёт появляется на следующий день после конца периода. Цена
+          берётся из каталога, недостающую цену программа не придумывает. Тот
+          же счёт виден клиенту B2B в разделе Alle Rechnungen: его можно скачать
+          и распечатать. Номер ставится сам, в этом году с R26-1700.
         </p>
       </div>
       <Suspense fallback={<ListFallback />}>
@@ -38,11 +46,14 @@ async function InvoiceWorkspace() {
   let invoices: Awaited<ReturnType<typeof listInvoices>> = []
   let clients: ReturnType<typeof invoiceClients> = []
   let subscribers: Awaited<ReturnType<typeof listSubscribers>> = []
+  let waiting: InvoiceWait[] = []
 
   try {
     subscribers = await listSubscribers()
+    const due = await ensureDueInvoices()
     invoices = await listInvoices()
     clients = invoiceClients(subscribers)
+    waiting = due.waiting
   } catch (caught) {
     error = caught instanceof Error ? caught.message : "Не удалось открыть счета"
   }
@@ -63,6 +74,31 @@ async function InvoiceWorkspace() {
   const range = berlinMonthRange()
   const window = mailingWindow(Number(range.year), Number(range.month), Number(range.day))
   return (
+    <>
+    {waiting.length > 0 ? (
+      <Card>
+        <CardHeader>
+          <CardTitle>Ждут цену</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2 text-sm">
+          <p className="text-muted-foreground">
+            Период уже закрыт, но счёт не создан: у позиции нет одной цены в каталоге или не указана доставка.
+          </p>
+          <ul className="flex flex-col gap-2">
+            {waiting.slice(0, 20).map((item) => (
+              <li key={`${item.customerName}-${item.periodLabel}`}>
+                <span className="font-medium">{item.customerName}</span>
+                <span className="text-muted-foreground"> · {item.periodLabel}</span>
+                <span className="block text-muted-foreground">{item.reason}</span>
+              </li>
+            ))}
+          </ul>
+          {waiting.length > 20 ? (
+            <p className="text-muted-foreground">И ещё {waiting.length - 20}.</p>
+          ) : null}
+        </CardContent>
+      </Card>
+    ) : null}
     <InvoiceBoard
       invoices={invoices}
       clients={clients}
@@ -78,6 +114,7 @@ async function InvoiceWorkspace() {
         items: mailingItems(invoices, subscribers, window.year, window.month),
       }}
     />
+    </>
   )
 }
 

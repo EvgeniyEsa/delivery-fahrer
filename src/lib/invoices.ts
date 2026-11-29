@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { closedBakeriesOn, subscriberClosedOn } from "@/lib/bakery-closures"
+import { todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
   addDays,
+  closedBillingPeriods,
   firstInvoiceSerial,
   formatGrossInput,
   formatPeriod,
@@ -22,11 +24,24 @@ import { bakeryCodeForArticle, bakeryForArticle, describeProduct, normalizeArtic
 import { formatPrice, type CatalogProduct } from "@/lib/product-types"
 import { deliverInvoice } from "@/lib/invoice-mail"
 import { listProducts } from "@/lib/products"
+import { readStoredText, writeDataText } from "@/lib/stored-json"
 import { listSubscribers } from "@/lib/subscribers"
 import type { Subscriber, SubscriberProduct } from "@/lib/subscriber-types"
 
-const INVOICE_DIR = path.join(process.cwd(), "data", "invoices")
-const SEQUENCE_FILE = path.join(INVOICE_DIR, "sequence.json")
+const LEDGER_FILE = path.join(process.cwd(), "data", "invoices.json")
+const LEDGER_NAME = "invoices.json"
+const BILLING_START = "2026-11-01"
+
+type Ledger = {
+  sequence: Record<number, number>
+  invoices: Invoice[]
+}
+
+export type InvoiceWait = {
+  customerName: string
+  periodLabel: string
+  reason: string
+}
 
 const NAME_ALIASES: Record<string, string> = {
   "bio broetchen": "biobroetchen",
@@ -117,7 +132,8 @@ export async function sendMonthInvoices(year: number, month: number) {
   if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
     return { ok: false as const, error: "Неизвестный месяц." }
   }
-  const [invoices, subscribers] = await Promise.all([listInvoices(), listSubscribers()])
+  const [ledger, subscribers] = await Promise.all([loadLedger(), listSubscribers()])
+  const invoices = ledger.invoices
   const items = mailingItems(invoices, subscribers, year, month)
   const pending = items.filter((item) => item.email && !item.sentAt)
   if (pending.length === 0) {
@@ -140,11 +156,9 @@ export async function sendMonthInvoices(year: number, month: number) {
     }
     invoice.sentAt = new Date().toISOString()
     invoice.sentTo = item.email
-    const file = invoiceFile(invoice)
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, `${JSON.stringify(invoice, null, 2)}\n`, "utf8")
     sent += 1
   }
+  if (sent > 0) await persistLedger(ledger)
   return {
     ok: true as const,
     sent,
@@ -153,8 +167,92 @@ export async function sendMonthInvoices(year: number, month: number) {
 }
 
 export async function listInvoices() {
-  const invoices = await readInvoices()
-  return invoices.sort((left, right) => invoiceOrder(right.number) - invoiceOrder(left.number))
+  const ledger = await loadLedger()
+  return ledger.invoices.sort((left, right) => invoiceOrder(right.number) - invoiceOrder(left.number))
+}
+
+export function sameInvoiceClient(left: string, right: string) {
+  return clientKey(left) === clientKey(right)
+}
+
+export async function ensureDueInvoices() {
+  const today = todayInBerlin()
+  const ledger = await loadLedger()
+  let subscribers: Subscriber[]
+  let catalog: CatalogProduct[]
+  try {
+    ;[subscribers, catalog] = await Promise.all([listSubscribers(), listProducts()])
+  } catch {
+    return { created: 0, waiting: [] as InvoiceWait[] }
+  }
+  const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
+  const context = {
+    subscribers,
+    catalog,
+    portals,
+    eveningOrders,
+    index: priceIndex(catalog),
+  }
+  const groups = new Map<string, Subscriber[]>()
+  for (const subscriber of subscribers) {
+    if (subscriber.archivedAt) continue
+    const key = clientKey(subscriber.name)
+    const group = groups.get(key) ?? []
+    group.push(subscriber)
+    groups.set(key, group)
+  }
+
+  const waiting: InvoiceWait[] = []
+  let created = 0
+  for (const [key, cards] of groups) {
+    const segment = cards.some((card) => card.segment === "b2b") ? "b2b" : "b2c"
+    for (const period of closedBillingPeriods(segment, today, BILLING_START)) {
+      const exists = ledger.invoices.some(
+        (invoice) =>
+          sameInvoiceClient(invoice.customerName, cards[0]?.name ?? "") &&
+          invoice.periodFrom === period.from &&
+          invoice.periodTo === period.to,
+      )
+      if (exists) continue
+      const draft = composeInvoiceDraft(context, key, period.from, period.to)
+      if (!draft.ok) continue
+      const missing = draft.draft.lines.filter((line) => !line.gross)
+      if (missing.length > 0) {
+        waiting.push({
+          customerName: draft.draft.customerName,
+          periodLabel: draft.draft.periodLabel,
+          reason: missing.map((line) => `${line.name}: ${line.note || "нет цены"}`).join("; "),
+        })
+        continue
+      }
+      const lines = draft.draft.lines.flatMap((line) => {
+        const gross = parseGross(line.gross)
+        return gross == null ? [] : [lineFromGross(line.name, line.quantity, gross)]
+      })
+      if (lines.length !== draft.draft.lines.length) continue
+      const year = Number(draft.draft.issuedOn.slice(0, 4))
+      const serial = nextSerial(ledger.sequence, year, ledger.invoices)
+      ledger.sequence[year] = serial + 1
+      ledger.invoices.push({
+        id: randomUUID(),
+        number: invoiceNumber(year, serial),
+        issuedOn: draft.draft.issuedOn,
+        dueOn: draft.draft.dueOn,
+        periodFrom: draft.draft.periodFrom,
+        periodTo: draft.draft.periodTo,
+        periodLabel: draft.draft.periodLabel,
+        customerName: draft.draft.customerName,
+        customerLines: draft.draft.customerLines,
+        lines,
+        comment: "",
+        source: "subscription",
+        taxMode: "included",
+      })
+      created += 1
+    }
+  }
+  if (created > 0) await persistLedger(ledger)
+  return { created, waiting }
 }
 
 export async function buildInvoiceDraft(input: {
@@ -174,16 +272,34 @@ export async function buildInvoiceDraft(input: {
     const message = error instanceof Error ? error.message : "Не удалось прочитать данные"
     return { ok: false, error: message }
   }
+  const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
+  return composeInvoiceDraft(
+    { subscribers, portals, eveningOrders, index: priceIndex(catalog) },
+    input.clientKey,
+    input.from,
+    input.to,
+  )
+}
 
-  const named = subscribers.filter((subscriber) => clientKey(subscriber.name) === input.clientKey)
+function composeInvoiceDraft(
+  context: {
+    subscribers: Subscriber[]
+    portals: Awaited<ReturnType<typeof listB2bPortals>>
+    eveningOrders: Awaited<ReturnType<typeof listEveningOrders>>
+    index: ReturnType<typeof priceIndex>
+  },
+  clientKeyValue: string,
+  from: string,
+  to: string,
+): { ok: true; draft: InvoiceDraft } | { ok: false; error: string } {
+  const { subscribers, portals, eveningOrders, index } = context
+  const named = subscribers.filter((subscriber) => clientKey(subscriber.name) === clientKeyValue)
   if (named.length === 0) return { ok: false, error: "Клиент не найден." }
   const cards = named.filter((subscriber) => !subscriber.archivedAt)
   if (cards.length === 0) {
     return { ok: false, error: "Клиент в архиве. Верните карточку, чтобы выставить счёт." }
   }
 
-  const index = priceIndex(catalog)
-  const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
   const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
   const hotelIds = kockartzHotelIds(portals)
   const deliveryDays = new Set<string>()
@@ -211,7 +327,7 @@ export async function buildInvoiceDraft(input: {
     const hint = bakeryHint(card.comment)
     if (hotelIds.has(card.id)) {
       let ordered = false
-      for (let date = input.from; date <= input.to; date = addDays(date, 1)) {
+      for (let date = from; date <= to; date = addDays(date, 1)) {
         const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
         if (lines.length === 0 || lieferscheinClosed(lines, date)) continue
         ordered = true
@@ -223,7 +339,7 @@ export async function buildInvoiceDraft(input: {
     }
 
     const dates = card.deliveryDates.filter(
-      (date) => date >= input.from && date <= input.to && !subscriberClosedOn(card, date),
+      (date) => date >= from && date <= to && !subscriberClosedOn(card, date),
     )
     if (dates.length > 0) {
       active.push(card)
@@ -233,7 +349,7 @@ export async function buildInvoiceDraft(input: {
     if (portalBakery.get(card.id) !== "Moss") continue
     const standing = new Set(dates)
     let extra = false
-    for (let date = input.from; date <= input.to; date = addDays(date, 1)) {
+    for (let date = from; date <= to; date = addDays(date, 1)) {
       if (standing.has(date)) continue
       const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
       if (lines.length === 0 || lieferscheinClosed(lines, date)) continue
@@ -249,8 +365,8 @@ export async function buildInvoiceDraft(input: {
   }
 
   const days = [...deliveryDays].sort()
-  const periodFrom = days[0] ?? input.from
-  const periodTo = days[days.length - 1] ?? input.to
+  const periodFrom = days[0] ?? from
+  const periodTo = days[days.length - 1] ?? to
   const deliveryPrices = [
     ...new Set(active.map((card) => card.deliveryPrice).filter((price) => price != null)),
   ]
@@ -292,9 +408,9 @@ export async function buildInvoiceDraft(input: {
   return {
     ok: true,
     draft: {
-      clientKey: input.clientKey,
-      from: input.from,
-      to: input.to,
+      clientKey: clientKeyValue,
+      from,
+      to,
       customerName: active[0]?.name.trim() || cards[0]?.name.trim() || "",
       customerLines: addressLines(addresses[0] ?? ""),
       issuedOn: periodTo,
@@ -324,10 +440,13 @@ export async function saveInvoice(input: {
     lines.push(lineFromGross(line.name, line.quantity, gross))
   }
 
-  const number = await reserveInvoiceNumber(built.draft.issuedOn)
+  const ledger = await loadLedger()
+  const year = Number(built.draft.issuedOn.slice(0, 4))
+  const serial = nextSerial(ledger.sequence, year, ledger.invoices)
+  ledger.sequence[year] = serial + 1
   const invoice: Invoice = {
     id: randomUUID(),
-    number,
+    number: invoiceNumber(year, serial),
     issuedOn: built.draft.issuedOn,
     dueOn: built.draft.dueOn,
     periodFrom: built.draft.periodFrom,
@@ -340,18 +459,18 @@ export async function saveInvoice(input: {
     source: "subscription",
     taxMode: "included",
   }
-  const file = invoiceFile(invoice)
-  await mkdir(path.dirname(file), { recursive: true })
-  await writeFile(file, `${JSON.stringify(invoice, null, 2)}\n`, "utf8")
+  ledger.invoices.push(invoice)
+  await persistLedger(ledger)
   return { ok: true, invoice }
 }
 
 export async function removeInvoice(id: string) {
   if (!id) return { ok: false as const, error: "Счёт не найден." }
-  const invoices = await readInvoices()
-  const invoice = invoices.find((item) => item.id === id)
+  const ledger = await loadLedger()
+  const invoice = ledger.invoices.find((item) => item.id === id)
   if (!invoice) return { ok: false as const, error: "Счёт не найден." }
-  await unlink(invoiceFile(invoice))
+  ledger.invoices = ledger.invoices.filter((item) => item.id !== id)
+  await persistLedger(ledger)
   return { ok: true as const }
 }
 
@@ -468,58 +587,90 @@ function invoiceOrder(number: string) {
   return Number(match[1]) * 100000 + Number(match[2])
 }
 
-function invoiceFile(invoice: { number: string; issuedOn: string }) {
-  const [year, month] = invoice.issuedOn.split("-")
-  return path.join(INVOICE_DIR, year || "unknown", month || "00", `${invoice.number}.json`)
+function nextSerial(sequence: Record<number, number>, year: number, invoices: Invoice[]) {
+  let serial = sequence[year] ?? firstInvoiceSerial(year)
+  for (const invoice of invoices) {
+    const match = /^R(\d+)-(\d+)$/.exec(invoice.number)
+    if (!match?.[1] || !match[2]) continue
+    const invoiceYear = 2000 + Number(match[1])
+    if (invoiceYear !== year) continue
+    serial = Math.max(serial, Number(match[2]) + 1)
+  }
+  return serial
 }
 
-async function readInvoices() {
-  let names: string[]
-  try {
-    names = await readdir(INVOICE_DIR, { recursive: true })
-  } catch (error) {
-    if (isMissingFile(error)) return []
-    return []
-  }
-  const invoices: Invoice[] = []
-  for (const name of names) {
-    if (!name.endsWith(".json") || name.endsWith("sequence.json")) continue
-    try {
-      const parsed: unknown = JSON.parse(await readFile(path.join(INVOICE_DIR, name), "utf8"))
-      const invoice = parseInvoice(parsed)
-      if (invoice) invoices.push(invoice)
-    } catch {
-      continue
+async function loadLedger(): Promise<Ledger> {
+  const [localText, remoteText] = await Promise.all([readLocalLedger(), readStoredText(LEDGER_NAME)])
+  const local = parseLedger(localText)
+  const remote = parseLedger(remoteText)
+  const invoices = new Map<string, Invoice>()
+  for (const invoice of [...remote.invoices, ...local.invoices]) {
+    const key = `${clientKey(invoice.customerName)}|${invoice.periodFrom}|${invoice.periodTo}`
+    const current = invoices.get(key)
+    if (!current) invoices.set(key, invoice)
+    else if (invoice.sentAt && !current.sentAt) invoices.set(key, invoice)
+    else if (!current.sentAt && invoiceOrder(invoice.number) < invoiceOrder(current.number)) {
+      invoices.set(key, invoice)
     }
   }
-  return invoices
-}
-
-async function reserveInvoiceNumber(issuedOn: string) {
-  const year = Number(issuedOn.slice(0, 4))
-  const sequence = await readSequence()
-  const serial = sequence[year] ?? firstInvoiceSerial(year)
-  sequence[year] = serial + 1
-  await mkdir(INVOICE_DIR, { recursive: true })
-  await writeFile(SEQUENCE_FILE, `${JSON.stringify(sequence, null, 2)}\n`, "utf8")
-  return invoiceNumber(year, serial)
-}
-
-async function readSequence() {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(SEQUENCE_FILE, "utf8"))
-    if (!parsed || typeof parsed !== "object") return {}
-    const sequence: Record<number, number> = {}
-    for (const [year, serial] of Object.entries(parsed)) {
+  const list = [...invoices.values()]
+  const sequence: Record<number, number> = {}
+  for (const source of [remote.sequence, local.sequence]) {
+    for (const [year, serial] of Object.entries(source)) {
       const yearNumber = Number(year)
-      if (Number.isInteger(yearNumber) && typeof serial === "number" && serial >= 1) {
-        sequence[yearNumber] = Math.floor(serial)
+      sequence[yearNumber] = Math.max(sequence[yearNumber] ?? 0, serial)
+    }
+  }
+  for (const invoice of list) {
+    const match = /^R(\d+)-(\d+)$/.exec(invoice.number)
+    if (!match?.[1] || !match[2]) continue
+    const year = 2000 + Number(match[1])
+    sequence[year] = Math.max(sequence[year] ?? firstInvoiceSerial(year), Number(match[2]) + 1)
+  }
+  return { sequence, invoices: list }
+}
+
+async function persistLedger(ledger: Ledger) {
+  const body = `${JSON.stringify(ledger, null, 2)}\n`
+  try {
+    await mkdir(path.dirname(LEDGER_FILE), { recursive: true })
+    await writeFile(LEDGER_FILE, body, "utf8")
+  } catch {
+    // The phone reads the uploaded copy. A locked disk does not block that.
+  }
+  await writeDataText(LEDGER_NAME, body)
+}
+
+async function readLocalLedger() {
+  try {
+    return await readFile(LEDGER_FILE, "utf8")
+  } catch {
+    return null
+  }
+}
+
+function parseLedger(text: string | null): Ledger {
+  if (!text) return { sequence: {}, invoices: [] }
+  try {
+    const parsed = JSON.parse(text) as { sequence?: unknown; invoices?: unknown }
+    const sequence: Record<number, number> = {}
+    if (parsed.sequence && typeof parsed.sequence === "object" && !Array.isArray(parsed.sequence)) {
+      for (const [year, serial] of Object.entries(parsed.sequence)) {
+        const yearNumber = Number(year)
+        if (Number.isInteger(yearNumber) && typeof serial === "number" && serial >= 1) {
+          sequence[yearNumber] = Math.floor(serial)
+        }
       }
     }
-    return sequence
-  } catch (error) {
-    if (isMissingFile(error)) return {}
-    return {}
+    const invoices = Array.isArray(parsed.invoices)
+      ? parsed.invoices.flatMap((item) => {
+          const invoice = parseInvoice(item)
+          return invoice ? [invoice] : []
+        })
+      : []
+    return { sequence, invoices }
+  } catch {
+    return { sequence: {}, invoices: [] }
   }
 }
 
@@ -569,6 +720,3 @@ function addressLines(address: string) {
     .filter(Boolean)
 }
 
-function isMissingFile(error: unknown) {
-  return Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOENT")
-}

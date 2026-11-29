@@ -1,3 +1,4 @@
+import { InvoiceActions } from "@/components/invoice-actions"
 import {
   formatEuro,
   formatInvoiceDate,
@@ -39,7 +40,10 @@ export function InvoiceDocument({
     >
       <header className="flex items-start justify-between gap-6">
         <img src="/brand/brotli.png" alt="Brötli" className="h-14 w-auto" />
-        <h2 className="text-4xl font-bold tracking-tight">Rechnung</h2>
+        <div className="flex items-center gap-3">
+          <InvoiceActions invoice={invoice} />
+          <h2 className="text-4xl font-bold tracking-tight">Rechnung</h2>
+        </div>
       </header>
 
       <div className="mt-8 text-sm leading-5">
