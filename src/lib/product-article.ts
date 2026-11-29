@@ -22,10 +22,11 @@ export function isEggName(name: string) {
 }
 
 export function normalizeArticle(value: string) {
-  const match = value.trim().match(/^([A-Za-zА-Яа-я])\s*(\d+)$/)
+  const compact = value.trim().replace(/[\s_]+/g, "")
+  const match = compact.match(/^([A-Za-zА-Яа-я])(\d+)([A-Za-zА-Яа-я]*)$/)
   if (!match?.[1] || !match[2]) return value.trim()
   const letter = LETTERS[match[1].toUpperCase()] ?? match[1].toUpperCase()
-  return `${letter}${match[2]}`
+  return `${letter}${match[2]}${(match[3] ?? "").toUpperCase()}`
 }
 
 export function splitProductArticle(name: string) {

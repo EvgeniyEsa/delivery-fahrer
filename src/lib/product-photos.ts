@@ -1,4 +1,4 @@
-import { describeProduct, normalizeArticle } from "@/lib/product-article"
+import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
 import type { CatalogProduct } from "@/lib/product-types"
 
 const VENDOR_RANK: Record<string, number> = {
@@ -171,7 +171,8 @@ export function productPhotoLookup(catalog: CatalogProduct[]) {
   }
 
   return function lookup(input: { name: string; article?: string; vendor?: string }) {
-    const article = input.article?.trim()
+    const article = input.article?.trim() ?? ""
+    const bakery = input.vendor?.trim() || (article ? bakeryForArticle(normalizeArticle(article)) : "")
     if (article) {
       const sku = normalizeArticle(article).toUpperCase()
       const matches = bySku.get(sku)
@@ -180,15 +181,16 @@ export function productPhotoLookup(catalog: CatalogProduct[]) {
         const named = wanted
           ? matches.filter((product) => normalizeName(product.name) === wanted)
           : []
-        const chosen = choose(named.length > 0 ? named : matches, input.vendor ?? "")
+        const chosen = choose(named.length > 0 ? named : matches, bakery)
         if (chosen?.image) return chosen.image
       }
     }
 
     const normalized = normalizeName(input.name)
     const key = NAME_ALIASES[normalized] ?? normalized
-    const matches = byName.get(key)
-    if (!matches) return ""
-    return choose(matches, input.vendor ?? "")?.image ?? ""
+    const matches = byName.get(key) ?? []
+    const inBakery = bakery ? matches.filter((product) => product.vendor === bakery) : matches
+    if (inBakery.length === 0) return ""
+    return choose(inBakery, bakery)?.image ?? ""
   }
 }
