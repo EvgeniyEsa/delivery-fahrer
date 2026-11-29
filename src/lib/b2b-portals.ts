@@ -4,7 +4,7 @@ import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import { closedBakeriesOn } from "@/lib/bakery-closures"
 import { eveningOrderKey, listEveningOrderRecords, currentEveningLines, type EveningLine } from "@/lib/evening-orders"
 import { mossOrderDeadline } from "@/lib/moss-orders"
-import { clientOrderStillOpen } from "@/lib/order-changes"
+import { clientOrderStillOpen, LANDHAUS_SUBSCRIBER_ID } from "@/lib/order-changes"
 import { listProducts } from "@/lib/products"
 import { readDataText } from "@/lib/stored-json"
 import { listSubscribers } from "@/lib/subscribers"
@@ -119,20 +119,22 @@ export function chosenPortalOrderDay(requested: string | undefined, bakery: Port
   return defaultPortalOrderDay(bakery)
 }
 
-export function portalOrderHint(bakery: PortalBakery, day: string) {
+export function portalOrderHint(bakery: PortalBakery, day: string, subscriberId = "") {
   if (bakery === "Moss") {
     const deadline = formatPortalDay(mossOrderDeadline(day))
     return `Datum wählen, bis zu einem Monat im Voraus. Änderungen sind bis 11:45 Uhr am ${deadline || "Bestelltag"} möglich.`
   }
-  return "Datum wählen, bis zu einem Monat im Voraus. Änderungen sind bis 17:00 Uhr am Vortag möglich."
+  const hour = subscriberId === LANDHAUS_SUBSCRIBER_ID ? "21:00" : "17:00"
+  return `Datum wählen, bis zu einem Monat im Voraus. Änderungen sind bis ${hour} Uhr am Vortag möglich.`
 }
 
-export function portalClosedMessage(bakery: PortalBakery, day: string) {
+export function portalClosedMessage(bakery: PortalBakery, day: string, subscriberId = "") {
   if (bakery === "Moss") {
     const deadline = formatPortalDay(mossOrderDeadline(day))
     return `Die Bestellung muss bis 11:45 Uhr am ${deadline || "Bestelltag"} eingehen. Die Zeit ist vorbei.`
   }
-  return "Die Bestellung muss bis 17:00 Uhr am Vortag eingehen. Die Zeit ist vorbei."
+  const hour = subscriberId === LANDHAUS_SUBSCRIBER_ID ? "21:00" : "17:00"
+  return `Die Bestellung muss bis ${hour} Uhr am Vortag eingehen. Die Zeit ist vorbei.`
 }
 
 export function formatPortalDay(isoDate: string) {

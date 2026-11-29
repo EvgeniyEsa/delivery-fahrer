@@ -5,7 +5,12 @@ import { revalidatePath } from "next/cache"
 import { portalByToken, portalClosedMessage, portalNote, portalOrderVersions, portalRolls, portalSubscriber, chosenPortalOrderDay, lieferscheinMark, type PortalNoteLine } from "@/lib/b2b-portals"
 import { saveEveningOrder } from "@/lib/evening-orders"
 import { notifyLateHotelChange } from "@/lib/hotel-change-notice"
-import { orderChangeIsLate, clientOrderStillOpen, type OrderVersion } from "@/lib/order-changes"
+import {
+  orderChangeIsLate,
+  clientOrderStillOpen,
+  LANDHAUS_SUBSCRIBER_ID,
+  type OrderVersion,
+} from "@/lib/order-changes"
 
 export type PortalOrderState =
   | { ok: true; pieces: number; lines: PortalNoteLine[]; versions: OrderVersion[]; changed: boolean }
@@ -41,8 +46,8 @@ export async function submitB2bOrder(
   if (String(formData.get("day") ?? "") !== day) {
     return { ok: false, error: "Dieses Datum kann nicht bestellt werden." }
   }
-  if (!clientOrderStillOpen(portal.bakery, day)) {
-    return { ok: false, error: portalClosedMessage(portal.bakery, day) }
+  if (!clientOrderStillOpen(portal.bakery, day, new Date(), portal.subscriberId)) {
+    return { ok: false, error: portalClosedMessage(portal.bakery, day, portal.subscriberId) }
   }
   const previous = await portalOrderVersions(portal.subscriberId, day)
   const saved = await saveEveningOrder(portal.subscriberId, day, lines)
@@ -53,13 +58,15 @@ export async function submitB2bOrder(
     lines: version.lines.map(({ name, quantity }) => ({ name, quantity })),
   }))
   const latest = versions.at(-1)
-  if (saved.changed && latest?.at && orderChangeIsLate(day, latest.at) && previous.length > 0) {
+  const at = latest?.at
+  const landhaus = portal.subscriberId === LANDHAUS_SUBSCRIBER_ID
+  if (saved.changed && at && orderChangeIsLate(day, at) && (previous.length > 0 || landhaus)) {
     const subscriber = await portalSubscriber(portal.subscriberId)
     await notifyLateHotelChange({
       customerName: subscriber?.name ?? "Hotel",
       deliveryDay: day,
       mark: lieferscheinMark(portal.subscriberId),
-      at: latest.at,
+      at,
       before: previous.at(-1)?.lines ?? [],
       after: latest.lines,
     })

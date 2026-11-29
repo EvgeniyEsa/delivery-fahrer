@@ -11,7 +11,13 @@ import { listB2bPortals } from "@/lib/b2b-portals"
 import { addDays, formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrderRecords, listEveningOrders } from "@/lib/evening-orders"
 import { mossDeliveriesOrderedOn, sundayOrderOpen } from "@/lib/moss-orders"
-import { diffOrderLines, formatOrderClock, orderChangeIsLate } from "@/lib/order-changes"
+import {
+  diffOrderLines,
+  formatOrderClock,
+  LANDHAUS_SUBSCRIBER_ID,
+  orderChangeIsLate,
+  splitPrintedOrder,
+} from "@/lib/order-changes"
 import { normalizeArticle } from "@/lib/product-article"
 import { listProducts } from "@/lib/products"
 import { customerOrigin } from "@/lib/public-origin"
@@ -110,6 +116,7 @@ async function SubscriberWorkspace() {
         }))}
       />
       <PortalLinks subscribers={subscribers} />
+      <LandhausAdditions />
       <HotelChanges subscribers={subscribers} />
       <EveningOrderForm
         clients={subscribers
@@ -160,7 +167,7 @@ async function PortalLinks({ subscribers }: { subscribers: Subscriber[] }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <p className="text-muted-foreground">
-          Kockartz: булочки, хлеб, круассаны и фладен, без сетов, до 17:00 накануне. Счёт отелям выставляется раз в две недели по этим накладным, не по постоянной корзине.
+          Kockartz: булочки, хлеб, круассаны и фладен, без сетов, до 17:00 накануне. Hotel Landhaus может дозаказать на завтра до 21:00. Счёт отелям выставляется раз в две недели по этим накладным, не по постоянной корзине.
           {hasMoss
             ? " Moss: весь каталог пекарни. Заказ нужно внести до 11:45 в день, когда Moss принимает заказ на эту доставку."
             : ""}
@@ -178,6 +185,64 @@ async function PortalLinks({ subscribers }: { subscribers: Subscriber[] }) {
             </li>
           ))}
         </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+async function LandhausAdditions() {
+  const records = await listEveningOrderRecords()
+  const today = todayInBerlin()
+  const prefix = `${LANDHAUS_SUBSCRIBER_ID}|`
+  const days = [...records.entries()]
+    .flatMap(([key, record]) => {
+      if (!key.startsWith(prefix)) return []
+      const day = key.slice(prefix.length)
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < today) return []
+      const { main, additions } = splitPrintedOrder(day, record.versions)
+      if (additions.length === 0) return []
+      return [{ day, main, additions }]
+    })
+    .sort((left, right) => left.day.localeCompare(right.day))
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Hotel Landhaus · дозаказ</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        <p className="text-muted-foreground">
+          До 21:00 накануне отель может дозаказать на завтра. Ниже основной заказ и отдельно те позиции, которые пришли после 17:00. Утром их нужно вписать в накладную вручную. У водителя они стоят под заголовком Nachbestellung.
+        </p>
+        {days.length === 0 ? (
+          <p>Сейчас дозаказа нет.</p>
+        ) : (
+          days.map((entry) => (
+            <div key={entry.day}>
+              <p className="font-medium">{formatDeliveryDay(entry.day)}</p>
+              <p className="mt-1">Основной заказ</p>
+              <ul>
+                {entry.main.length === 0 ? (
+                  <li className="text-muted-foreground">До 17:00 заказа не было.</li>
+                ) : (
+                  entry.main.map((line) => (
+                    <li key={line.name}>
+                      {line.name} × {line.quantity}
+                    </li>
+                  ))
+                )}
+              </ul>
+              <p className="mt-2">Дозаказ</p>
+              <ul>
+                {entry.additions.map((line) => (
+                  <li key={line.name}>
+                    {line.name} × {line.quantity}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
       </CardContent>
     </Card>
   )

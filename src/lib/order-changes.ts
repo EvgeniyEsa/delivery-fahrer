@@ -2,6 +2,14 @@ import { addDays } from "@/lib/delivery-date"
 import { mossDeliveryStillOpen } from "@/lib/moss-orders"
 
 export const ORDER_CHANGE_DEADLINE_HOUR = 17
+export const LANDHAUS_SUBSCRIBER_ID = "957e1f2d-d8f7-43de-869b-d508ecdbd53f"
+export const LANDHAUS_ORDER_DEADLINE_HOUR = 21
+
+export function orderDeadlineHour(subscriberId = "") {
+  return subscriberId === LANDHAUS_SUBSCRIBER_ID
+    ? LANDHAUS_ORDER_DEADLINE_HOUR
+    : ORDER_CHANGE_DEADLINE_HOUR
+}
 
 export type ClientBakery = "Heidbüchel" | "Moss" | "Kockartz"
 
@@ -39,14 +47,42 @@ export function formatOrderClock(iso: string) {
   }).format(date)
 }
 
-export function clientOrderStillOpen(bakery: ClientBakery, deliveryDay: string, now = new Date()) {
+export function clientOrderStillOpen(
+  bakery: ClientBakery,
+  deliveryDay: string,
+  now = new Date(),
+  subscriberId = "",
+) {
   if (bakery === "Moss") return mossDeliveryStillOpen(deliveryDay, now)
   const deadlineDay = addDays(deliveryDay, -1)
   const today = berlinDate(now)
   if (today < deadlineDay) return true
   if (today > deadlineDay) return false
+  const limit = orderDeadlineHour(subscriberId)
   const { hour, minute } = berlinClock(now)
-  return hour < ORDER_CHANGE_DEADLINE_HOUR || (hour === ORDER_CHANGE_DEADLINE_HOUR && minute === 0)
+  return hour < limit || (hour === limit && minute === 0)
+}
+
+export function splitPrintedOrder<T extends OrderQuantity & { article?: string }>(
+  deliveryDay: string,
+  versions: Array<{ at: string | null; lines: T[] }>,
+) {
+  const printed = versions.filter((version) => version.at && !orderChangeIsLate(deliveryDay, version.at))
+  const base = printed.at(-1)?.lines ?? []
+  const latest = versions.at(-1)?.lines ?? []
+  const baseQty = new Map(base.map((line) => [line.name, line.quantity]))
+  const latestQty = new Map(latest.map((line) => [line.name, line.quantity]))
+  const main = base.flatMap((line) => {
+    const quantity = Math.min(line.quantity, latestQty.get(line.name) ?? 0)
+    if (quantity <= 0) return []
+    return [{ name: line.name, quantity, article: line.article ?? "" }]
+  })
+  const additions = latest.flatMap((line) => {
+    const quantity = line.quantity - (baseQty.get(line.name) ?? 0)
+    if (quantity <= 0) return []
+    return [{ name: line.name, quantity, article: line.article ?? "" }]
+  })
+  return { main, additions }
 }
 
 export function orderChangeIsLate(deliveryDay: string, atIso: string) {

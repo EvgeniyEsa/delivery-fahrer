@@ -83,7 +83,8 @@ async function LieferscheineBody({ params }: { params: Promise<{ token: string }
                 lines={portalNote(rolls, note.lines)}
                 versions={note.versions}
               />
-              {portalOrderDayAllowed(note.day, portal.bakery) && clientOrderStillOpen(portal.bakery, note.day) ? (
+              {portalOrderDayAllowed(note.day, portal.bakery) &&
+              clientOrderStillOpen(portal.bakery, note.day, new Date(), portal.subscriberId) ? (
                 <Button
                   className="h-12 text-base print:hidden"
                   render={<Link href={`/order/${token}?date=${note.day}#top`} />}

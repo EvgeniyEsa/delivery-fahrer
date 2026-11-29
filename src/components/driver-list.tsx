@@ -1,3 +1,4 @@
+import { Fragment } from "react"
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 
 import { BakeryNoteCamera } from "@/components/bakery-note-camera"
@@ -353,10 +354,13 @@ function StopItems({
   fallbackBakery?: DriverItem["bakery"]
 }) {
   if (items.length === 0) return null
+  let shownAddition = false
 
   return (
     <ul className="mt-3 flex flex-col gap-3">
       {items.map((item, index) => {
+        const additionHeading = item.addition === true && !shownAddition
+        if (item.addition) shownAddition = true
         const className = cn(
           "group/line flex items-center gap-2",
           "group-data-[hit=true]:data-[match=false]:opacity-40",
@@ -396,24 +400,28 @@ function StopItems({
             </span>
           </>
         )
-        if (!stopId) {
-          return (
-            <li key={`${item.name}-${index}`} data-good={good} className={className}>
-              {row}
-            </li>
-          )
-        }
-        return (
+        const line = !stopId ? (
+          <li key={`${item.name}-${index}`} data-good={good} className={className}>
+            {row}
+          </li>
+        ) : (
           <PackedLine
             key={`${item.name}-${index}`}
             stopId={stopId}
             bakery={item.bakery || fallbackBakery}
-            itemKey={`${item.bakery || fallbackBakery}|${item.article}|${item.name}|${index}`}
+            itemKey={`${item.bakery || fallbackBakery}|${item.article}|${item.name}|${item.addition ? "add" : "main"}|${index}`}
             data-good={good}
             className={className}
           >
             {row}
           </PackedLine>
+        )
+        if (!additionHeading) return line
+        return (
+          <Fragment key={`${item.name}-${index}`}>
+            <li className="mt-1 border-t pt-2 text-base font-semibold">Nachbestellung</li>
+            {line}
+          </Fragment>
         )
       })}
     </ul>

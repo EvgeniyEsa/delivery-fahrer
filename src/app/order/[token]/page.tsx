@@ -98,7 +98,9 @@ async function OrderBody({
           <p className="text-sm text-muted-foreground">{portal.bakery} · Bestellung</p>
           <h1 className="text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
           <p className="text-lg">{formatPortalDay(day)}</p>
-          <p className="text-sm text-muted-foreground">{portalOrderHint(portal.bakery, day)}</p>
+          <p className="text-sm text-muted-foreground">
+            {portalOrderHint(portal.bakery, day, portal.subscriberId)}
+          </p>
         </div>
         <OrderDocumentsMenu token={token} />
       </div>
@@ -122,8 +124,8 @@ async function OrderBody({
         dayLabel={formatPortalDay(day)}
         lieferscheinNumber={lieferscheinNumber(day, lieferscheinMark(portal.subscriberId))}
         versions={versions}
-        orderOpen={clientOrderStillOpen(portal.bakery, day)}
-        closedMessage={portalClosedMessage(portal.bakery, day)}
+        orderOpen={clientOrderStillOpen(portal.bakery, day, new Date(), portal.subscriberId)}
+        closedMessage={portalClosedMessage(portal.bakery, day, portal.subscriberId)}
       />
     </main>
   )

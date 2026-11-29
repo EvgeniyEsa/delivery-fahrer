@@ -6,9 +6,10 @@ import { LiveOrderSync } from "@/components/live-order-sync"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
-import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { listPlannableOrders, type PlannableOrder } from "@/lib/orders"
 import { pickupStops } from "@/lib/partner-stops"
+import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { describeProduct } from "@/lib/product-article"
 import { listLocatedPartners } from "@/lib/partners"
 import { subscriptionStopId, subscriptionStops } from "@/lib/route-stops"
@@ -39,16 +40,24 @@ export default function RoutesPage() {
 }
 
 async function PlannerSection() {
-  const [orders, subscribers, partners, eveningOrders, portals] = await Promise.all([
+  const [orders, subscribers, partners, eveningRecords, portals] = await Promise.all([
     listPlannableOrders(),
     listLocatedSubscribers(),
     listLocatedPartners(),
-    listEveningOrders(),
+    listEveningOrderRecords(),
     listB2bPortals(),
   ])
+  const eveningOrders = new Map(
+    [...eveningRecords].map(([key, record]) => [key, currentEveningLines(record)]),
+  )
   const token = process.env.MAPBOX_ACCESS_TOKEN?.trim() ?? ""
   const mapboxToken = token.startsWith("sk.") ? "" : token
-  const subscriptions = portalTourStops(subscribers, eveningOrders, kockartzHotelIds(portals))
+  const subscriptions = portalTourStops(
+    subscribers,
+    eveningOrders,
+    eveningRecords,
+    kockartzHotelIds(portals),
+  )
   const days = [
     ...orders.map((order) => order.deliveryDate ?? ""),
     ...subscriptions.map((stop) => stop.deliveryDate ?? ""),
@@ -67,16 +76,28 @@ async function PlannerSection() {
 
 function portalTourStops(
   subscribers: Subscriber[],
-  eveningOrders: Awaited<ReturnType<typeof listEveningOrders>>,
+  eveningOrders: Map<string, ReturnType<typeof currentEveningLines>>,
+  eveningRecords: Awaited<ReturnType<typeof listEveningOrderRecords>>,
   hotelIds: Set<string>,
 ) {
   const byId = new Map(subscribers.map((subscriber) => [subscriber.id, subscriber]))
+  const summaryFor = (subscriberId: string, day: string, lines: ReturnType<typeof currentEveningLines>) => {
+    if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) {
+      return lines.map((line) => describeProduct(line).line).join(", ")
+    }
+    const versions = eveningRecords.get(eveningOrderKey(subscriberId, day))?.versions ?? []
+    const { main, additions } = splitPrintedOrder(day, versions)
+    if (additions.length === 0) return lines.map((line) => describeProduct(line).line).join(", ")
+    const mainText = main.map((line) => `${line.name} × ${line.quantity}`).join(", ") || "до 17:00 заказа не было"
+    const extraText = additions.map((line) => `${line.name} × ${line.quantity}`).join(", ")
+    return `Основной заказ: ${mainText}. Дозаказ: ${extraText}`
+  }
   const stops = subscriptionStops(subscribers).flatMap((stop) => {
     const match = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(stop.id)
     if (!match?.[1] || !match[2] || !hotelIds.has(match[1])) return [stop]
     const lines = eveningOrders.get(eveningOrderKey(match[1], match[2])) ?? []
     if (lines.length === 0) return []
-    return [{ ...stop, summary: lines.map((line) => describeProduct(line).line).join(", ") }]
+    return [{ ...stop, summary: summaryFor(match[1], match[2], lines) }]
   })
   const scheduled = new Set(stops.map((stop) => stop.id))
   const extras: PlannableOrder[] = []
@@ -102,7 +123,7 @@ function portalTourStops(
       longitude: subscriber.longitude,
       source: "subscription",
       sequence: 0,
-      summary: lines.map((line) => describeProduct(line).line).join(", "),
+      summary: summaryFor(subscriberId, day, lines),
     })
   }
   return [...stops, ...extras]

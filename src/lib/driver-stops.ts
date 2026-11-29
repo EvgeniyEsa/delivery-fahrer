@@ -1,7 +1,7 @@
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { subscriberClosedOn } from "@/lib/bakery-closures"
 import { listDeliveryTimes } from "@/lib/delivery-log"
-import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { readDriverHome, type DriverHome } from "@/lib/driver-home"
 import { arrangeAroundAnchors } from "@/lib/routing"
 import { listStoredOrders } from "@/lib/orders"
@@ -17,6 +17,7 @@ import {
 } from "@/lib/product-photos"
 import type { DriverBakery } from "@/lib/product-photos"
 import { isEggName } from "@/lib/product-article"
+import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { listProducts } from "@/lib/products"
 import { expandForBakery } from "@/lib/set-parts"
 import { subscriptionStops } from "@/lib/route-stops"
@@ -31,6 +32,7 @@ export type DriverItem = {
   amount?: number | null
   bakery: DriverBakery | ""
   article: string
+  addition?: boolean
 }
 
 export type DriverStop = {
@@ -54,7 +56,7 @@ const SUBSCRIPTION_ID = /^sub:([^:]+):/
 const PICKUP_ID = /^pick:([^:]+):/
 
 export async function listDriverStops(day: string): Promise<DriverStop[]> {
-  const [orders, subscribers, partners, catalog, deliveredAt, home, eveningOrders, portals] =
+  const [orders, subscribers, partners, catalog, deliveredAt, home, eveningRecords, portals] =
     await Promise.all([
       listStoredOrders(),
       listSubscribers({ published: true }),
@@ -62,9 +64,12 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
       listProducts(),
       listDeliveryTimes(),
       readDriverHome(),
-      listEveningOrders(),
+      listEveningOrderRecords(),
       listB2bPortals(),
     ])
+  const eveningOrders = new Map(
+    [...eveningRecords].map(([key, record]) => [key, currentEveningLines(record)]),
+  )
   const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
   const hotelIds = kockartzHotelIds(portals)
   const photo = productPhotoLookup(catalog)
@@ -105,6 +110,23 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
         },
       ]
     })
+  }
+
+  function linesForStop(
+    subscriberId: string,
+    orderDay: string,
+    products: Array<{ name: string; quantity: number; article?: string; amount?: number | null }>,
+    vendor: string,
+  ) {
+    if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) return itemsFor(products, vendor)
+    const versions = eveningRecords.get(eveningOrderKey(subscriberId, orderDay))?.versions ?? []
+    if (versions.length === 0) return itemsFor(products, vendor)
+    const { main, additions } = splitPrintedOrder(orderDay, versions)
+    const bakery = portalBakery.get(subscriberId) ?? "Kockartz"
+    return [
+      ...itemsFor(main, bakery),
+      ...itemsFor(additions, bakery).map((item) => ({ ...item, addition: true })),
+    ]
   }
 
   const pickups: DriverStop[] = pickupStops(partners, [day])
@@ -152,7 +174,9 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
           deliveredAt: deliveredAt.get(stop.id) ?? null,
           canComplete: false,
           bakery: "",
-          items: itemsFor(
+          items: linesForStop(
+            subscriber.id,
+            day,
             fromPortal ? evening ?? [] : subscriber.products,
             fromPortal
               ? portalBakery.get(subscriber.id) ?? "Kockartz"
@@ -210,7 +234,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
       deliveredAt: deliveredAt.get(id) ?? null,
       canComplete: false,
       bakery: "",
-      items: itemsFor(lines, portalBakery.get(subscriberId) ?? "Kockartz"),
+      items: linesForStop(subscriberId, day, lines, portalBakery.get(subscriberId) ?? "Kockartz"),
       deliveryPrice: subscriber.deliveryPrice,
     }
     subscriptions.push(added)
