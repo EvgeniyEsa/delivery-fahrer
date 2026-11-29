@@ -16,7 +16,8 @@ import type { DriverHome } from "@/lib/driver-home"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
 import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { productSearchKey } from "@/lib/product-search"
-import { drivingPath, type RouteStop } from "@/lib/routing"
+import { storedDrivingPath } from "@/lib/road-cache"
+import type { RouteStop } from "@/lib/routing"
 import { cn } from "cn"
 
 const BAKERY = "Wolferskaul 4, 52078 Aachen"
@@ -225,7 +226,7 @@ export function formatEuro(amount: number) {
 
 async function roadPath(points: RouteMapPoint[]) {
   if (points.length < 2) return []
-  return drivingPath(
+  return storedDrivingPath(
     points.flatMap((point) =>
       point.kind === "depot"
         ? []

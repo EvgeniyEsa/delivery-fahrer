@@ -1,7 +1,4 @@
-import { createHash } from "node:crypto"
-
 import { osrmDrivingPath } from "@/lib/osrm"
-import { readDataText, writeDataText } from "@/lib/stored-json"
 
 export const depot = {
   id: "depot",
@@ -308,54 +305,9 @@ export async function buildDeliveryPlan(
 }
 
 const roadMemory = new Map<string, Array<[number, number]>>()
-const roadSaved = new Set<string>()
-const ROAD_CACHE = "road-geometry.json"
-const ROAD_CACHE_LIMIT = 30
-
-type StoredRoad = { key: string; savedAt: string; path: Array<[number, number]> }
 
 function sequenceKey(stops: RouteStop[]) {
-  const body = stops
-    .map((stop) => `${stop.latitude.toFixed(5)},${stop.longitude.toFixed(5)}`)
-    .join(";")
-  return createHash("sha256").update(body).digest("hex").slice(0, 20)
-}
-
-async function loadStoredRoad(key: string) {
-  try {
-    const parsed = JSON.parse(await readDataText(ROAD_CACHE)) as { entries?: StoredRoad[] }
-    const found = parsed.entries?.find((entry) => entry.key === key)
-    return found && found.path.length > 1 ? found.path : null
-  } catch {
-    return null
-  }
-}
-
-async function persistRoad(key: string, path: Array<[number, number]>) {
-  if (roadSaved.has(key)) return
-  roadSaved.add(key)
-  try {
-    let entries: StoredRoad[] = []
-    try {
-      const parsed = JSON.parse(await readDataText(ROAD_CACHE)) as { entries?: StoredRoad[] }
-      entries = Array.isArray(parsed.entries) ? parsed.entries : []
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    }
-    if (entries.some((entry) => entry.key === key)) return
-    const next = [{ key, savedAt: new Date().toISOString(), path }, ...entries].slice(
-      0,
-      ROAD_CACHE_LIMIT,
-    )
-    const saved = await writeDataText(ROAD_CACHE, JSON.stringify({ entries: next }))
-    if (!saved) roadSaved.delete(key)
-  } catch (error) {
-    roadSaved.delete(key)
-    console.error(
-      "[route] road geometry was not saved",
-      error instanceof Error ? error.message : error,
-    )
-  }
+  return stops.map((stop) => `${stop.latitude.toFixed(5)},${stop.longitude.toFixed(5)}`).join(";")
 }
 
 async function mapboxPath(stops: RouteStop[]) {
@@ -390,17 +342,10 @@ export async function drivingPath(
   const road = (await mapboxPath(sequence)) ?? (await osrmDrivingPath(straight))
   if (road && road.length > straight.length) {
     roadMemory.set(key, road)
-    void persistRoad(key, road)
     return road
   }
 
-  const remembered = roadMemory.get(key) ?? (await loadStoredRoad(key))
-  if (remembered) {
-    roadMemory.set(key, remembered)
-    return remembered
-  }
-
-  return straight
+  return roadMemory.get(key) ?? straight
 }
 
 const DIRECTIONS_COORDINATE_LIMIT = 25

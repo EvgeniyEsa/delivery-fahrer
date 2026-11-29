@@ -69,7 +69,8 @@ function RoadLine({
   return (
     <Polyline
       positions={line}
-      pathOptions={{ color: "#171717", weight: 4, opacity: 0.9, smoothFactor: 0 }}
+      smoothFactor={0}
+      pathOptions={{ color: "#171717", weight: 4, opacity: 0.9 }}
     />
   )
 }
