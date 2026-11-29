@@ -4,7 +4,7 @@ import { Camera } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
-import { StartPackingButton, openFollowingBakery, useBakeryPickupReady } from "@/components/collected-goods"
+import { openFollowingBakery, useBakeryPickupReady } from "@/components/collected-goods"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"
 import { formatDriverTime } from "@/lib/delivery-date"
 import { buttonVariants } from "@/components/ui/button"
@@ -160,7 +160,6 @@ export function BakeryNoteCamera({
         onChange={onFile}
       />
       <div className="mt-3 flex flex-col gap-2">
-        <StartPackingButton bakery={bakery} />
         {map}
         {localAt ? (
           <p className="text-sm">Gespeichert auf dem Telefon {formatDriverTime(localAt)}.</p>

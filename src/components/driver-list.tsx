@@ -2,7 +2,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 
 import { BakeryNoteCamera } from "@/components/bakery-note-camera"
 import type { BakeryNote } from "@/lib/bakery-notes"
-import { CollectedGoods, CollectGoodsButton, PackedLine } from "@/components/collected-goods"
+import { CollectedGoods, CollectGoodsButton, PackedLine, PackingStart } from "@/components/collected-goods"
 import { ConfirmStopButton } from "@/components/confirm-stop-button"
 import { TourSync } from "@/components/tour-sync"
 import { StableDetails } from "@/components/stable-details"
@@ -14,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button"
 import { formatDriverTime } from "@/lib/delivery-date"
 import type { DriverHome } from "@/lib/driver-home"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
-import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
+import { BAKERY_COLOR } from "@/lib/product-photos"
 import { productSearchKey } from "@/lib/product-search"
 import { storedDrivingPath } from "@/lib/road-cache"
 import type { RouteStop } from "@/lib/routing"
@@ -61,7 +61,6 @@ export async function DriverList({
       </div>
       <TourSync day={day} />
       {path.length > 1 ? <DriverOverview points={points} path={path} /> : null}
-      <BakeryLegend />
       {error ? (
         <p className="rounded-xl bg-destructive/10 px-4 py-3 text-base text-destructive">{error}</p>
       ) : null}
@@ -70,8 +69,9 @@ export async function DriverList({
           Für dieses Datum gibt es keine Stopps.
         </p>
       ) : (
-        <DriverSearch>
         <CollectedGoods day={day} pending={pendingByBakery(stops)}>
+        <PackingStart />
+        <DriverSearch>
         <ul className="flex flex-col gap-1">
           {stops.map((stop, index) => {
             const delivered = isDone(stop)
@@ -204,8 +204,8 @@ export async function DriverList({
             )
           })}
         </ul>
-        </CollectedGoods>
         </DriverSearch>
+        </CollectedGoods>
       )}
     </div>
   )
@@ -321,24 +321,6 @@ function searchGoods(stop: DriverStop) {
 
 function isPickup(stop: DriverStop) {
   return stop.id.startsWith("pick:")
-}
-
-const BAKERY_LABEL: Record<DriverBakery, string> = {
-  Heidbüchel: "Heidbüchel",
-  Moss: "Moss",
-  Kockartz: "Kockartz",
-}
-
-function BakeryLegend() {
-  return (
-    <div className="flex flex-wrap gap-2 text-xs text-neutral-950">
-      {(Object.keys(BAKERY_LABEL) as DriverBakery[]).map((bakery) => (
-        <span key={bakery} className={cn("rounded-full px-2.5 py-1", BAKERY_COLOR[bakery])}>
-          {BAKERY_LABEL[bakery]}
-        </span>
-      ))}
-    </div>
-  )
 }
 
 function singleBakery(items: DriverItem[]) {

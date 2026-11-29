@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 
 import { buttonVariants } from "@/components/ui/button"
-import type { DriverBakery } from "@/lib/product-photos"
+import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { readPicks, writePicks } from "@/lib/tour-device"
 import { cn } from "cn"
 
@@ -156,23 +156,54 @@ export function CollectGoodsButton({
   )
 }
 
-export function StartPackingButton({ bakery }: { bakery: DriverBakery }) {
+export function PackingStart() {
   const collected = useContext(CollectedGoodsContext)
-  if (!collected || collected.left(bakery) === 0) return null
+  const [choice, setChoice] = useState<DriverBakery | null>(null)
+  if (!collected) return null
+  const selected = choice ?? collected.packing
+  const open = BAKERIES.filter((bakery) => collected.left(bakery) > 0)
   return (
-    <button
-      type="button"
-      className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
-      onClick={(event) => {
-        collected.begin(bakery)
-        const id = collected.nextId(bakery)
-        const details = event.currentTarget.closest("details")
-        if (details instanceof HTMLDetailsElement) details.open = false
-        if (id) openStop(id)
-      }}
-    >
-      Packen starten
-    </button>
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2 text-xs text-neutral-950">
+        {BAKERIES.map((bakery) => {
+          const available = collected.left(bakery) > 0
+          const active = selected === bakery
+          return (
+            <button
+              key={bakery}
+              type="button"
+              aria-pressed={active}
+              disabled={!available}
+              className={cn(
+                "rounded-full px-2.5 py-1",
+                BAKERY_COLOR[bakery],
+                active && "ring-2 ring-neutral-950",
+                !available && "opacity-40",
+              )}
+              onClick={() => setChoice(bakery)}
+            >
+              {bakery}
+            </button>
+          )
+        })}
+      </div>
+      {open.length > 0 ? (
+        <button
+          type="button"
+          className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
+          disabled={!selected || collected.left(selected) === 0}
+          onClick={() => {
+            if (!selected || collected.left(selected) === 0) return
+            collected.begin(selected)
+            const id = collected.nextId(selected)
+            if (id) openStop(id)
+            else openPickup(selected)
+          }}
+        >
+          Packen starten
+        </button>
+      ) : null}
+    </div>
   )
 }
 
