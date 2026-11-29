@@ -1,3 +1,8 @@
+import { createHash } from "node:crypto"
+
+import { osrmDrivingPath } from "@/lib/osrm"
+import { readDataText, writeDataText } from "@/lib/stored-json"
+
 export const depot = {
   id: "depot",
   name: "Brötli",
@@ -302,6 +307,76 @@ export async function buildDeliveryPlan(
   return measureRoadRoute(arrangeAroundAnchors(anchors, visitors, end))
 }
 
+const roadMemory = new Map<string, Array<[number, number]>>()
+const roadSaved = new Set<string>()
+const ROAD_CACHE = "road-geometry.json"
+const ROAD_CACHE_LIMIT = 30
+
+type StoredRoad = { key: string; savedAt: string; path: Array<[number, number]> }
+
+function sequenceKey(stops: RouteStop[]) {
+  const body = stops
+    .map((stop) => `${stop.latitude.toFixed(5)},${stop.longitude.toFixed(5)}`)
+    .join(";")
+  return createHash("sha256").update(body).digest("hex").slice(0, 20)
+}
+
+async function loadStoredRoad(key: string) {
+  try {
+    const parsed = JSON.parse(await readDataText(ROAD_CACHE)) as { entries?: StoredRoad[] }
+    const found = parsed.entries?.find((entry) => entry.key === key)
+    return found && found.path.length > 1 ? found.path : null
+  } catch {
+    return null
+  }
+}
+
+async function persistRoad(key: string, path: Array<[number, number]>) {
+  if (roadSaved.has(key)) return
+  roadSaved.add(key)
+  try {
+    let entries: StoredRoad[] = []
+    try {
+      const parsed = JSON.parse(await readDataText(ROAD_CACHE)) as { entries?: StoredRoad[] }
+      entries = Array.isArray(parsed.entries) ? parsed.entries : []
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    }
+    if (entries.some((entry) => entry.key === key)) return
+    const next = [{ key, savedAt: new Date().toISOString(), path }, ...entries].slice(
+      0,
+      ROAD_CACHE_LIMIT,
+    )
+    const saved = await writeDataText(ROAD_CACHE, JSON.stringify({ entries: next }))
+    if (!saved) roadSaved.delete(key)
+  } catch (error) {
+    roadSaved.delete(key)
+    console.error(
+      "[route] road geometry was not saved",
+      error instanceof Error ? error.message : error,
+    )
+  }
+}
+
+async function mapboxPath(stops: RouteStop[]) {
+  if (!process.env.MAPBOX_ACCESS_TOKEN) return null
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const planned = await planRoute(stops)
+      const line = planned.geometry?.coordinates ?? []
+      if (line.length > stops.length) {
+        return line.map(([longitude, latitude]) => [latitude, longitude] as [number, number])
+      }
+    } catch (error) {
+      console.error(
+        "[route] mapbox geometry unavailable",
+        error instanceof Error ? error.message : error,
+      )
+    }
+  }
+  return null
+}
+
 export async function drivingPath(
   stops: RouteStop[],
 ): Promise<Array<[latitude: number, longitude: number]>> {
@@ -309,20 +384,20 @@ export async function drivingPath(
   const straight = sequence.map(
     (stop) => [stop.latitude, stop.longitude] as [number, number],
   )
-  if (sequence.length < 2 || !process.env.MAPBOX_ACCESS_TOKEN) return straight
+  if (sequence.length < 2) return straight
 
-  try {
-    const planned = await planRoute(sequence)
-    const line = planned.geometry?.coordinates ?? []
-    if (line.length > 1) {
-      return line.map(([longitude, latitude]) => [latitude, longitude])
-    }
-  } catch (error) {
-    console.error(
-      "[route] road geometry unavailable",
-      error instanceof Error ? error.message : error,
-    )
-    return straight
+  const key = sequenceKey(sequence)
+  const road = (await mapboxPath(sequence)) ?? (await osrmDrivingPath(straight))
+  if (road && road.length > straight.length) {
+    roadMemory.set(key, road)
+    void persistRoad(key, road)
+    return road
+  }
+
+  const remembered = roadMemory.get(key) ?? (await loadStoredRoad(key))
+  if (remembered) {
+    roadMemory.set(key, remembered)
+    return remembered
   }
 
   return straight

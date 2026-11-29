@@ -1,7 +1,9 @@
 "use client"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import L from "leaflet"
+
+import { osrmDrivingPath } from "@/lib/osrm"
 import {
   MapContainer,
   Marker,
@@ -33,6 +35,43 @@ function markerIcon(point: RouteMapPoint) {
     iconAnchor: [size / 2, size / 2],
     html: `<span style="display:flex;height:${size}px;width:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:${background};color:#fff;font:600 12px/1 sans-serif;box-shadow:0 1px 4px rgb(0 0 0 / 35%)">${point.label}</span>`,
   })
+}
+
+function RoadLine({
+  points,
+  path,
+}: {
+  points: RouteMapPoint[]
+  path: Array<[number, number]>
+}) {
+  const signature = useMemo(() => path.map((point) => point.join("@")).join("|"), [path])
+  const [replacement, setReplacement] = useState<{
+    signature: string
+    line: Array<[number, number]>
+  } | null>(null)
+  const needsRoad = path.length <= points.length + 1
+
+  useEffect(() => {
+    if (!needsRoad) return
+    let cancelled = false
+    osrmDrivingPath(path)
+      .then((road) => {
+        if (!cancelled && road) setReplacement({ signature, line: road })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [needsRoad, path, signature])
+
+  const line = !needsRoad || replacement?.signature !== signature ? path : replacement.line
+
+  return (
+    <Polyline
+      positions={line}
+      pathOptions={{ color: "#171717", weight: 4, opacity: 0.9, smoothFactor: 0 }}
+    />
+  )
 }
 
 function FitToPoints({ points }: { points: RouteMapPoint[] }) {
@@ -95,12 +134,7 @@ export function RouteMap({
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         <FitToPoints points={points} />
-        {path.length > 1 ? (
-          <Polyline
-            positions={path}
-            pathOptions={{ color: "#171717", weight: 3, opacity: 0.85 }}
-          />
-        ) : null}
+        {path.length > 1 ? <RoadLine points={points} path={path} /> : null}
         {points.map((point) => (
           <Marker
             key={`${point.id}-${point.label}`}
