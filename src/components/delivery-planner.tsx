@@ -373,7 +373,7 @@ export function DeliveryPlanner({
             <CardTitle>Карта</CardTitle>
             <CardDescription>
               {plan
-                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${plan.stops.length} остановок · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам" : ""}`
+                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${plan.stops.length} остановок · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам, с учётом односторонних" : ""}`
                 : "На карте пекарня и выбранные адреса этого дня."}
             </CardDescription>
           </CardHeader>

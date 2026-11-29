@@ -3,7 +3,7 @@ import { subscriberClosedOn } from "@/lib/bakery-closures"
 import { listDeliveryTimes } from "@/lib/delivery-log"
 import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { readDriverHome, type DriverHome } from "@/lib/driver-home"
-import { arrangeAroundAnchors } from "@/lib/routing"
+import { arrangeAroundAnchorsByRoad } from "@/lib/routing"
 import { listStoredOrders } from "@/lib/orders"
 import { listLocatedPartners } from "@/lib/partners"
 import { pickupStops } from "@/lib/partner-stops"
@@ -16,7 +16,7 @@ import {
   productSkuLookup,
 } from "@/lib/product-photos"
 import type { DriverBakery } from "@/lib/product-photos"
-import { isEggName } from "@/lib/product-article"
+import { isEggName, normalizeArticle } from "@/lib/product-article"
 import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { listProducts } from "@/lib/products"
 import { expandForBakery } from "@/lib/set-parts"
@@ -109,7 +109,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
           article: tip || egg ? "" : skuOf({ name, article: product.article, bakery }),
         },
       ]
-    })
+    }).sort(compareByArticle)
   }
 
   function linesForStop(
@@ -243,7 +243,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
   const open = deliveries.filter((stop) => stop.status !== "delivered")
   const done = deliveries.filter((stop) => stop.status === "delivered")
 
-  return arrangeDriverRoute(
+  return await arrangeDriverRoute(
     withBakeryInvoices(
       [...pickups, ...open, ...subscriptions, ...done],
       nameOf,
@@ -328,18 +328,27 @@ function compareByArticle(left: DriverItem, right: DriverItem) {
   const leftKey = articleKey(left.article)
   const rightKey = articleKey(right.article)
   if (leftKey.group !== rightKey.group) return leftKey.group - rightKey.group
+  if (leftKey.letter !== rightKey.letter) return leftKey.letter.localeCompare(rightKey.letter)
   if (leftKey.number !== rightKey.number) return leftKey.number - rightKey.number
+  const suffix = leftKey.suffix.localeCompare(rightKey.suffix, "de", { numeric: true })
+  if (suffix !== 0) return suffix
   return left.name.localeCompare(right.name, "de")
 }
 
 function articleKey(article: string) {
-  const match = article.match(/^([A-Za-zА-Яа-я])?(\d+)(.*)$/)
-  if (!article) return { group: 2, number: 0 }
-  if (!match?.[2]) return { group: 1, number: 0 }
-  return { group: 0, number: Number(match[2]) }
+  const compact = normalizeArticle(article).replaceAll(" ", "")
+  const match = compact.match(/^([A-Za-z])(\d+)(.*)$/)
+  if (!compact) return { group: 2, letter: "", number: 0, suffix: "" }
+  if (!match?.[1] || !match[2]) return { group: 1, letter: "", number: 0, suffix: compact }
+  return {
+    group: 0,
+    letter: match[1],
+    number: Number(match[2]),
+    suffix: match[3] ?? "",
+  }
 }
 
-function arrangeDriverRoute(stops: DriverStop[], home: DriverHome) {
+async function arrangeDriverRoute(stops: DriverStop[], home: DriverHome) {
   const finished = stops
     .filter(isDelivered)
     .sort((left, right) => (left.deliveredAt ?? "").localeCompare(right.deliveredAt ?? ""))
@@ -361,7 +370,7 @@ function arrangeDriverRoute(stops: DriverStop[], home: DriverHome) {
           longitude: home.longitude,
         }
       : null
-  const ordered = arrangeAroundAnchors(
+  const ordered = await arrangeAroundAnchorsByRoad(
     anchors,
     visitors.map((stop) => ({
       id: stop.id,

@@ -1,4 +1,4 @@
-import { osrmDrivingPath } from "@/lib/osrm"
+import { osrmDrivingPath, osrmDurationTable } from "@/lib/osrm"
 
 export const depot = {
   id: "depot",
@@ -38,6 +38,12 @@ type MapboxDirectionsResponse = {
 
 const CITY_SPEED_METERS_PER_SECOND = 28_000 / 3600
 const STOP_SERVICE_SECONDS = 4 * 60
+const STRAIGHT_GAIN_METERS = 50
+const ROAD_GAIN_SECONDS = 15
+const UNREACHABLE_SECONDS = 8 * 60 * 60
+
+type TravelPoint = { latitude: number; longitude: number }
+type TravelCost = (from: TravelPoint, to: TravelPoint) => number
 
 function haversineMeters(
   from: { latitude: number; longitude: number },
@@ -68,6 +74,7 @@ export function orderStopsFromDepot(stops: RouteStop[]): RouteStop[] {
 function orderStopsFrom(
   origin: { latitude: number; longitude: number },
   stops: RouteStop[],
+  cost: TravelCost = haversineMeters,
 ): RouteStop[] {
   const remaining = [...stops]
   const ordered: RouteStop[] = []
@@ -78,7 +85,7 @@ function orderStopsFrom(
     let nearestDistance = Number.POSITIVE_INFINITY
 
     remaining.forEach((stop, index) => {
-      const distance = haversineMeters(current, stop)
+      const distance = cost(current, stop)
       if (distance < nearestDistance) {
         nearestDistance = distance
         nearestIndex = index
@@ -170,9 +177,11 @@ export function arrangeAroundAnchors(
   anchors: RouteStop[],
   visitors: AnchoredStop[],
   end: RouteStop | null = null,
+  cost: TravelCost = haversineMeters,
+  minGain = STRAIGHT_GAIN_METERS,
 ): RouteStop[] {
   if (anchors.length === 0) {
-    return optimizeOpenGap(depotStop(), orderStopsFrom(depot, visitors), end)
+    return optimizeOpenGap(depotStop(), orderStopsFrom(depot, visitors, cost), end, cost, minGain)
   }
 
   const route: AnchoredStop[] = [...anchors]
@@ -189,17 +198,13 @@ export function arrangeAroundAnchors(
         const from = slot === 0 ? depotStop() : route[slot - 1]
         const to = route[slot]
         if (!from) continue
-        const cost = to
-          ? haversineMeters(from, customer) +
-            haversineMeters(customer, to) -
-            haversineMeters(from, to)
+        const added = to
+          ? cost(from, customer) + cost(customer, to) - cost(from, to)
           : end
-            ? haversineMeters(from, customer) +
-              haversineMeters(customer, end) -
-              haversineMeters(from, end)
-            : haversineMeters(from, customer)
-        if (cost < bestCost) {
-          bestCost = cost
+            ? cost(from, customer) + cost(customer, end) - cost(from, end)
+            : cost(from, customer)
+        if (added < bestCost) {
+          bestCost = added
           bestCustomer = customerIndex
           bestAt = slot
         }
@@ -211,7 +216,19 @@ export function arrangeAroundAnchors(
     route.splice(bestAt, 0, next)
   }
 
-  return optimizeGaps(route, new Set(anchors.map((anchor) => anchor.id)), end)
+  return optimizeGaps(route, new Set(anchors.map((anchor) => anchor.id)), end, cost, minGain)
+}
+
+export async function arrangeAroundAnchorsByRoad(
+  anchors: RouteStop[],
+  visitors: AnchoredStop[],
+  end: RouteStop | null = null,
+): Promise<RouteStop[]> {
+  const points = [depotStop(), ...anchors, ...visitors]
+  if (end) points.push(end)
+  const cost = await drivingSeconds(points)
+  if (!cost) return arrangeAroundAnchors(anchors, visitors, end)
+  return arrangeAroundAnchors(anchors, visitors, end, cost, ROAD_GAIN_SECONDS)
 }
 
 function earliestSlot(route: RouteStop[], afterAnchorIds: string[] | undefined) {
@@ -223,13 +240,19 @@ function earliestSlot(route: RouteStop[], afterAnchorIds: string[] | undefined) 
   return slot
 }
 
-function optimizeGaps(route: RouteStop[], anchorIds: Set<string>, end: RouteStop | null) {
+function optimizeGaps(
+  route: RouteStop[],
+  anchorIds: Set<string>,
+  end: RouteStop | null,
+  cost: TravelCost,
+  minGain: number,
+) {
   const ordered: RouteStop[] = []
   let gap: RouteStop[] = []
   let before: RouteStop = depotStop()
 
   const flush = (after: RouteStop | null) => {
-    ordered.push(...optimizeOpenGap(before, gap, after))
+    ordered.push(...optimizeOpenGap(before, gap, after, cost, minGain))
     gap = []
   }
 
@@ -251,6 +274,8 @@ function optimizeOpenGap(
   before: RouteStop,
   gap: RouteStop[],
   after: RouteStop | null,
+  cost: TravelCost = haversineMeters,
+  minGain = STRAIGHT_GAIN_METERS,
 ) {
   if (gap.length < 2) return gap
 
@@ -264,20 +289,23 @@ function optimizeOpenGap(
       for (let end = start + 1; end < route.length; end += 1) {
         const left = start === 0 ? before : route[start - 1]
         const right = end === route.length - 1 ? after : route[end + 1]
-        const first = route[start]
-        const last = route[end]
-        if (!left || !first || !last) continue
+        const segment = route.slice(start, end + 1)
+        const reversed = [...segment].reverse()
+        const first = segment[0]
+        const last = segment[segment.length - 1]
+        const reversedFirst = reversed[0]
+        const reversedLast = reversed[reversed.length - 1]
+        if (!left || !first || !last || !reversedFirst || !reversedLast) continue
         if (!right && end !== route.length - 1) continue
 
-        const current = right
-          ? haversineMeters(left, first) + haversineMeters(last, right)
-          : haversineMeters(left, first)
-        const swapped = right
-          ? haversineMeters(left, last) + haversineMeters(first, right)
-          : haversineMeters(left, last)
-        if (swapped + 50 >= current) continue
+        const current =
+          cost(left, first) + chainCost(segment, cost) + (right ? cost(last, right) : 0)
+        const swapped =
+          cost(left, reversedFirst) +
+          chainCost(reversed, cost) +
+          (right ? cost(reversedLast, right) : 0)
+        if (swapped + minGain >= current) continue
 
-        const reversed = route.slice(start, end + 1).reverse()
         route.splice(start, reversed.length, ...reversed)
         improved = true
         break
@@ -286,6 +314,17 @@ function optimizeOpenGap(
   }
 
   return route
+}
+
+function chainCost(stops: RouteStop[], cost: TravelCost) {
+  let total = 0
+  for (let index = 1; index < stops.length; index += 1) {
+    const previous = stops[index - 1]
+    const current = stops[index]
+    if (!previous || !current) continue
+    total += cost(previous, current)
+  }
+  return total
 }
 
 export async function buildDeliveryPlan(
@@ -301,7 +340,51 @@ export async function buildDeliveryPlan(
   const anchorIds = new Set(anchors.map((stop) => stop.id))
   const visitors = stops.filter((stop) => !anchorIds.has(stop.id))
 
-  return measureRoadRoute(arrangeAroundAnchors(anchors, visitors, end))
+  return measureRoadRoute(await arrangeAroundAnchorsByRoad(anchors, visitors, end))
+}
+
+function pointKey(point: TravelPoint) {
+  return `${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}`
+}
+
+const durationCache = new Map<string, Array<Array<number | null>>>()
+const DURATION_CACHE_LIMIT = 12
+
+async function drivingSeconds(points: RouteStop[]): Promise<TravelCost | null> {
+  const unique = new Map<string, RouteStop>()
+  for (const point of points) unique.set(pointKey(point), point)
+  const places = [...unique.values()].sort((left, right) =>
+    pointKey(left).localeCompare(pointKey(right)),
+  )
+  if (places.length < 2) return null
+
+  const key = places.map(pointKey).join(";")
+  let table = durationCache.get(key) ?? null
+  if (!table) {
+    table = await osrmDurationTable(
+      places.map((place) => [place.latitude, place.longitude]),
+    )
+    if (!table) return null
+    durationCache.delete(key)
+    durationCache.set(key, table)
+    while (durationCache.size > DURATION_CACHE_LIMIT) {
+      const oldest = durationCache.keys().next().value
+      if (!oldest) break
+      durationCache.delete(oldest)
+    }
+  } else {
+    durationCache.delete(key)
+    durationCache.set(key, table)
+  }
+
+  const index = new Map(places.map((place, placeIndex) => [pointKey(place), placeIndex]))
+  return (from, to) => {
+    const fromIndex = index.get(pointKey(from))
+    const toIndex = index.get(pointKey(to))
+    const seconds =
+      fromIndex == null || toIndex == null ? null : table?.[fromIndex]?.[toIndex]
+    return seconds == null || !Number.isFinite(seconds) ? UNREACHABLE_SECONDS : seconds
+  }
 }
 
 const roadMemory = new Map<string, Array<[number, number]>>()

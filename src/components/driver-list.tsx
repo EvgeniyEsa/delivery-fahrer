@@ -374,7 +374,7 @@ function StopItems({
             {item.name === "Trinkgeld" ? null : (
               <DriverPhoto name={item.name} src={item.image} compact={invoice} />
             )}
-            {invoice ? (
+            {item.article ? (
               <span className="shrink-0 whitespace-nowrap text-base font-semibold tabular-nums">
                 {item.article}
               </span>
