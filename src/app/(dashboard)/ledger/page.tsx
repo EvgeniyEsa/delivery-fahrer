@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 
+import { PrintenInvoiceImport } from "@/components/printen-invoice-import"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -20,6 +21,7 @@ export default function LedgerPage() {
           Закупки трёх пекарен, упаковка, комиссия и реклама Amazon. Продажу записываете, когда отгрузили: остаток сразу уменьшается.
         </p>
       </div>
+      <PrintenInvoiceImport />
       <Suspense fallback={<LedgerFallback />}>
         <LedgerWorkspace />
       </Suspense>

@@ -1,0 +1,114 @@
+"use client"
+
+import { useActionState } from "react"
+
+import { readPrintenInvoice, savePrintenInvoice } from "@/app/(dashboard)/ledger/invoice-actions"
+import { Button } from "@/components/ui/button"
+import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
+import { formatPrice } from "@/lib/product-types"
+
+export function PrintenInvoiceImport() {
+  const [read, readAction, reading] = useActionState(readPrintenInvoice, null)
+  const [saved, saveAction, saving] = useActionState(savePrintenInvoice, null)
+  const lines = read?.ok ? read.lines : []
+  const needsDate = lines.some((line) => !line.date)
+
+  return (
+    <section className="flex flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Накладная</h2>
+        <p className="text-sm text-muted-foreground">
+          PDF одной пекарни. Система читает товар, штуки и сумму. В учёт это попадает после «Записать закупки».
+        </p>
+      </div>
+      <form action={readAction} className="flex flex-wrap items-end gap-3">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+          Файл
+          <input
+            name="invoice"
+            type="file"
+            accept="application/pdf,.pdf"
+            required
+            className="h-10 rounded-lg border bg-background px-2 text-sm file:mr-3 file:border-0 file:bg-transparent file:text-sm"
+          />
+        </label>
+        <Button type="submit" className="h-10" disabled={reading}>
+          {reading ? "Читаю…" : "Прочитать"}
+        </Button>
+      </form>
+      {read && !read.ok ? <p className="text-sm text-destructive">{read.error}</p> : null}
+      {saved?.ok ? (
+        <p className="text-sm text-green-700">
+          {saved.added > 0
+            ? `Записано позиций: ${saved.added}.${saved.skipped > 0 ? ` Уже были: ${saved.skipped}.` : ""}`
+            : "Эти позиции уже есть в учёте."}
+        </p>
+      ) : null}
+      {saved && !saved.ok ? <p className="text-sm text-destructive">{saved.error}</p> : null}
+      {read?.ok ? (
+        <form action={saveAction} className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-3">
+            {read.party ? (
+              <input type="hidden" name="party" value={read.party} />
+            ) : (
+              <label className="flex flex-col gap-1 text-sm">
+                Пекарня
+                <select name="party" required className="h-10 rounded-lg border bg-background px-2">
+                  <option value="">Выберите</option>
+                  {LEDGER_PARTIES.map((party) => (
+                    <option key={party} value={party}>
+                      {party}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {read.party ? <p className="self-end text-sm">Пекарня: {read.party}</p> : null}
+            {needsDate ? (
+              <label className="flex flex-col gap-1 text-sm">
+                Дата
+                <input name="fallbackDate" type="date" required className="h-10 rounded-lg border bg-background px-2" />
+              </label>
+            ) : (
+              <input type="hidden" name="fallbackDate" value="" />
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3 font-medium">Дата</th>
+                  <th className="py-2 pr-3 font-medium">Товар</th>
+                  <th className="py-2 pr-3 text-right font-medium">Шт.</th>
+                  <th className="py-2 text-right font-medium">Сумма</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((line, index) => (
+                  <tr key={`${line.item}-${index}`} className="border-t">
+                    <td className="py-2 pr-3 whitespace-nowrap">{line.date ?? "дата выше"}</td>
+                    <td className="py-2 pr-3">
+                      {line.item}
+                      <input type="hidden" name="lineDate" value={line.date ?? ""} />
+                      <input type="hidden" name="item" value={line.item} />
+                      <input type="hidden" name="quantity" value={line.quantity} />
+                      <input type="hidden" name="unit" value={line.unit} />
+                      <input type="hidden" name="amount" value={line.amount} />
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{line.quantity}</td>
+                    <td className="py-2 text-right tabular-nums">{formatPrice(line.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Записываю…" : "Записать закупки"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  )
+}

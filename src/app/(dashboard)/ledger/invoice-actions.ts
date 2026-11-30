@@ -1,0 +1,81 @@
+"use server"
+
+import { revalidatePath } from "next/cache"
+
+import { todayInBerlin } from "@/lib/delivery-date"
+import { hasOfficeSession } from "@/lib/office-session"
+import { knownPurchaseNames, looseKey, parsePurchaseDocument, purchaseLineHolds, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
+import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
+import { addLedgerPurchases, listLedgerEntries } from "@/lib/printen-ledger"
+import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
+
+const MAX_BYTES = 8 * 1024 * 1024
+
+export type InvoiceReadState =
+  | { ok: true; party: InvoiceParty | null; lines: InvoiceLine[] }
+  | { ok: false; error: string }
+  | null
+
+export type InvoiceSaveState = { ok: true; added: number; skipped: number } | { ok: false; error: string } | null
+
+export async function readPrintenInvoice(_previous: InvoiceReadState, formData: FormData): Promise<InvoiceReadState> {
+  if (!(await hasOfficeSession())) return { ok: false, error: "Нет доступа." }
+  const file = formData.get("invoice")
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Выберите PDF накладной." }
+  if (file.size > MAX_BYTES) return { ok: false, error: "Файл больше 8 МБ." }
+  if (file.type && file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+    return { ok: false, error: "Нужен файл PDF." }
+  }
+  let rows: string[]
+  try {
+    rows = await invoiceRowsFromPdf(new Uint8Array(await file.arrayBuffer()))
+  } catch (error) {
+    const code = error instanceof Error ? error.message : ""
+    if (code === "not-pdf") return { ok: false, error: "Это не PDF." }
+    if (code === "too-many-pages") return { ok: false, error: "В накладной больше 8 страниц." }
+    return { ok: false, error: "Не удалось прочитать PDF." }
+  }
+  if (rows.length === 0) {
+    return { ok: false, error: "В PDF нет текста. Нужна накладная, из которой можно скопировать текст, а не снимок." }
+  }
+  const year = Number(todayInBerlin().slice(0, 4))
+  const known = knownPurchaseNames(await listLedgerEntries(), null)
+  return parsePurchaseDocument(rows, known, year)
+}
+
+export async function savePrintenInvoice(_previous: InvoiceSaveState, formData: FormData): Promise<InvoiceSaveState> {
+  if (!(await hasOfficeSession())) return { ok: false, error: "Нет доступа." }
+  const party = String(formData.get("party") ?? "")
+  if (!(LEDGER_PARTIES as readonly string[]).includes(party)) return { ok: false, error: "Выберите пекарню." }
+  const fallback = String(formData.get("fallbackDate") ?? "")
+  const dates = formData.getAll("lineDate").map(String)
+  const items = formData.getAll("item").map(String)
+  const quantities = formData.getAll("quantity").map(String)
+  const units = formData.getAll("unit").map(String)
+  const amounts = formData.getAll("amount").map(String)
+  if (items.length === 0 || items.length > 80) return { ok: false, error: "Нет позиций для записи." }
+  if (new Set([dates.length, items.length, quantities.length, units.length, amounts.length]).size !== 1) {
+    return { ok: false, error: "Накладная читается заново. Загрузите PDF ещё раз." }
+  }
+  const known = knownPurchaseNames(await listLedgerEntries(), party as InvoiceParty)
+  const purchases: Array<{ date: string; party: string; item: string; quantity: number; amount: number }> = []
+  for (let index = 0; index < items.length; index += 1) {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(dates[index]) ? dates[index] : fallback
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Укажите дату накладной." }
+    const item = items[index].trim()
+    if (!item || item.length > 120) return { ok: false, error: "В строке нет названия товара." }
+    const quantity = Number(quantities[index])
+    const unit = Number(units[index])
+    const amount = Number(amounts[index])
+    if (!purchaseLineHolds(quantity, unit, amount)) return { ok: false, error: "Строка накладной не сходится." }
+    const key = looseKey(item)
+    const hits = known.filter((name) => looseKey(name) === key)
+    const named = hits.includes(item) ? item : (hits.sort((left, right) => right.length - left.length)[0] ?? item)
+    purchases.push({ date, party, item: named, quantity, amount: Math.round(amount * 100) / 100 })
+  }
+  const saved = await addLedgerPurchases(purchases)
+  if (!saved.ok) return saved
+  revalidatePath("/ledger")
+  revalidatePath("/printen")
+  return saved
+}

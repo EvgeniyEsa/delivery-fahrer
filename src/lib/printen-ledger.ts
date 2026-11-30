@@ -218,6 +218,45 @@ export async function addLedgerEntry(input: {
   return saved ? { ok: true as const } : { ok: false as const, error: "Не удалось сохранить запись." }
 }
 
+export async function addLedgerPurchases(
+  inputs: Array<{ date: string; party: string; item: string; quantity: number; amount: number }>,
+) {
+  const current = await listLedgerEntries()
+  const fresh: LedgerEntry[] = []
+  let skipped = 0
+  for (const input of inputs) {
+    const duplicate = current.some(
+      (item) =>
+        item.kind === "purchase" &&
+        item.party === input.party &&
+        item.sort === input.date &&
+        stockName(item.item) === stockName(input.item) &&
+        item.quantity === input.quantity &&
+        item.amount === input.amount,
+    )
+    if (duplicate) {
+      skipped += 1
+      continue
+    }
+    fresh.push({
+      id: crypto.randomUUID(),
+      kind: "purchase",
+      sort: input.date,
+      label: formatLedgerDay(input.date),
+      party: input.party,
+      item: input.item,
+      quantity: input.quantity,
+      unitPrice: roundMoney(input.amount / input.quantity),
+      amount: input.amount,
+    })
+  }
+  if (fresh.length === 0) return { ok: true as const, added: 0, skipped }
+  const saved = await writeStore({ updatedAt: "", entries: [...fresh, ...current] })
+  return saved
+    ? { ok: true as const, added: fresh.length, skipped }
+    : { ok: false as const, error: "Не удалось сохранить накладную." }
+}
+
 export async function removeLedgerEntry(id: string) {
   const current = await listLedgerEntries()
   if (!current.some((item) => item.id === id)) return { ok: false as const, error: "Запись уже удалена." }

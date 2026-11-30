@@ -1,6 +1,7 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ["unpdf"],
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: false,
@@ -9,6 +10,9 @@ const nextConfig: NextConfig = {
   experimental: {
     instantInsights: {
       validationLevel: "manual-warning",
+    },
+    serverActions: {
+      bodySizeLimit: "10mb",
     },
   },
   // The phone opens the dev server by its hotspot address. Without this,
