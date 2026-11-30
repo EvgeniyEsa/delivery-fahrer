@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache"
 
-import { portalByToken, portalClosedMessage, portalNote, portalOrderVersions, portalRolls, portalSubscriber, chosenPortalOrderDay, lieferscheinMark, type PortalNoteLine } from "@/lib/b2b-portals"
+import { portalByToken, portalClosedMessage, portalDayOrder, portalNote, portalRolls, portalSubscriber, chosenPortalOrderDay, lieferscheinMark, type PortalNoteLine } from "@/lib/b2b-portals"
 import { saveEveningOrder } from "@/lib/evening-orders"
 import { notifyLateHotelChange } from "@/lib/hotel-change-notice"
 import {
@@ -49,8 +49,9 @@ export async function submitB2bOrder(
   if (!clientOrderStillOpen(portal.bakery, day, new Date(), portal.subscriberId)) {
     return { ok: false, error: portalClosedMessage(portal.bakery, day, portal.subscriberId) }
   }
-  const previous = await portalOrderVersions(portal.subscriberId, day)
-  const saved = await saveEveningOrder(portal.subscriberId, day, lines)
+  const target = await portalDayOrder(portal.subscriberId, day)
+  const previous = target.versions
+  const saved = await saveEveningOrder(target.subscriberId, day, lines)
   if (!saved.ok) return { ok: false, error: "Die Bestellung konnte nicht gespeichert werden." }
 
   const versions: OrderVersion[] = saved.record.versions.map((version) => ({

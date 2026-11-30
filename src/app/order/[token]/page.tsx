@@ -18,11 +18,10 @@ import {
   portalByToken,
   portalClosedMessage,
   portalDayClosed,
+  portalDayOrder,
   portalLieferscheine,
-  portalOrder,
   portalOrderBounds,
   portalOrderHint,
-  portalOrderVersions,
   portalRolls,
   portalSavedQuantities,
   portalSubscriber,
@@ -78,13 +77,18 @@ async function OrderBody({
   const day = await chosenPortalOrderDay((await searchParams).date, portal.bakery)
   const bounds = portalOrderBounds()
   const closures = await readClosureStore()
-  const [rolls, existing, versions, notes] = await Promise.all([
+  const [rolls, dayOrder, notes] = await Promise.all([
     portalRolls(portal.bakery),
-    portalOrder(portal.subscriberId, day),
-    portalOrderVersions(portal.subscriberId, day),
+    portalDayOrder(portal.subscriberId, day),
     portalLieferscheine(portal.subscriberId),
   ])
-  const saved = portalSavedQuantities(rolls, existing)
+  const versions =
+    dayOrder.versions.length > 0
+      ? dayOrder.versions
+      : dayOrder.lines.length > 0
+        ? [{ at: null, lines: dayOrder.lines.map(({ name, quantity }) => ({ name, quantity })) }]
+        : []
+  const saved = portalSavedQuantities(rolls, dayOrder.lines)
   const ordered = notes.map((note) => note.day).filter((date) => date >= bounds.min && date <= bounds.max)
   const viewMax = calendarViewMax(bounds.max, blockedOrderDays(closures))
   const closed = []

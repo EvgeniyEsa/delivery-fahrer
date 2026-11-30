@@ -178,23 +178,97 @@ export function lieferscheinNumber(isoDate: string, mark = "") {
   return letter ? `${label} ${letter}` : label
 }
 
+function samePortalClient(
+  left: { name: string; address: string },
+  right: { name: string; address: string },
+) {
+  return (
+    left.name.trim().toLocaleLowerCase("ru") === right.name.trim().toLocaleLowerCase("ru") &&
+    left.address.trim().toLocaleLowerCase("ru") === right.address.trim().toLocaleLowerCase("ru")
+  )
+}
+
+async function portalClientCards(subscriberId: string) {
+  const subscribers = await listSubscribers()
+  const anchor = subscribers.find((item) => item.id === subscriberId && !item.archivedAt)
+  if (!anchor) return []
+  return subscribers.filter((item) => !item.archivedAt && samePortalClient(item, anchor))
+}
+
+function standingLines(products: { name: string; quantity: number; article: string }[]): EveningLine[] {
+  return products
+    .filter((product) => product.quantity > 0 && product.name.trim())
+    .map((product) => ({
+      name: product.name.trim(),
+      quantity: product.quantity,
+      article: product.article.trim(),
+    }))
+}
+
+function orderVersions(record: { versions: { at: string | null; lines: EveningLine[] }[] } | undefined) {
+  return (record?.versions ?? []).map((version) => ({
+    at: version.at,
+    lines: version.lines.map(({ name, quantity }) => ({ name, quantity })),
+  }))
+}
+
+function dayOrderFrom(
+  cards: Awaited<ReturnType<typeof portalClientCards>>,
+  orders: Awaited<ReturnType<typeof listEveningOrderRecords>>,
+  day: string,
+  fallbackId: string,
+) {
+  const standing = cards
+    .filter((card) => card.deliveryDates.includes(day))
+    .sort((left, right) => left.deliveryDates.length - right.deliveryDates.length)
+  const changed = cards.filter(
+    (card) => currentEveningLines(orders.get(eveningOrderKey(card.id, day))).length > 0,
+  )
+  const owner = standing.find((card) => changed.includes(card)) ?? changed[0] ?? standing[0] ?? null
+  const record = owner ? orders.get(eveningOrderKey(owner.id, day)) : undefined
+  const evening = currentEveningLines(record)
+  const lines = evening.length > 0 ? evening : standingLines(owner?.products ?? [])
+  return {
+    subscriberId: owner?.id ?? fallbackId,
+    lines,
+    versions: orderVersions(record),
+  }
+}
+
+export async function portalDayOrder(subscriberId: string, day: string) {
+  return dayOrderFrom(
+    await portalClientCards(subscriberId),
+    await listEveningOrderRecords(),
+    day,
+    subscriberId,
+  )
+}
+
 export async function portalLieferscheine(subscriberId: string) {
+  const cards = await portalClientCards(subscriberId)
   const orders = await listEveningOrderRecords()
-  const prefix = `${subscriberId}|`
-  return [...orders.entries()]
-    .flatMap(([key, record]) => {
-      if (!key.startsWith(prefix)) return []
+  const days = new Set<string>()
+  for (const card of cards) {
+    for (const day of card.deliveryDates) days.add(day)
+    const prefix = `${card.id}|`
+    for (const [key, record] of orders) {
+      if (!key.startsWith(prefix)) continue
       const day = key.slice(prefix.length)
-      const lines = currentEveningLines(record)
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || lines.length === 0) return []
+      if (/^\d{4}-\d{2}-\d{2}$/.test(day) && currentEveningLines(record).length > 0) days.add(day)
+    }
+  }
+  return [...days]
+    .flatMap((day) => {
+      const order = dayOrderFrom(cards, orders, day, subscriberId)
+      if (order.lines.length === 0) return []
       return [
         {
           day,
-          lines,
-          versions: record.versions.map((version) => ({
-            at: version.at,
-            lines: version.lines.map(({ name, quantity }) => ({ name, quantity })),
-          })),
+          lines: order.lines,
+          versions:
+            order.versions.length > 0
+              ? order.versions
+              : [{ at: null, lines: order.lines.map(({ name, quantity }) => ({ name, quantity })) }],
         },
       ]
     })
