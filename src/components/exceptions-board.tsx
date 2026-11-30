@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { closureKind } from "@/lib/closure-mark"
 import { cn } from "cn"
 
 const WEEKDAYS = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"]
@@ -140,20 +141,21 @@ export function ExceptionsBoard({
             <div className="grid grid-cols-7 gap-1">
               {monthCells(month).map((day, index) => {
                 if (!day) return <div key={`empty-${index}`} />
-                const closed = blocked.includes(day)
+                const kind = closureKind(day, rows, blocked)
                 const active = day === selected
                 return (
                   <button
                     key={day}
                     type="button"
                     aria-pressed={active}
-                    aria-label={formatDay(day)}
+                    aria-label={`${formatDay(day)}${kind === "full" ? ", закрыто" : kind === "partial" ? ", пекарня закрыта" : ""}`}
                     className={cn(
                       "flex h-10 flex-col items-center justify-center rounded-lg text-sm",
-                      closed && "font-medium text-red-700 line-through",
-                      active && !closed && "bg-primary text-primary-foreground",
-                      active && closed && "bg-red-100 ring-2 ring-red-700",
-                      !active && !closed && "hover:bg-muted",
+                      kind === "full" && "font-medium text-red-700 line-through",
+                      kind === "partial" && "font-medium text-red-700",
+                      active && kind && "bg-red-100 ring-2 ring-red-700",
+                      active && !kind && "bg-primary text-primary-foreground",
+                      !active && !kind && "hover:bg-muted",
                     )}
                     onClick={() => setSelected(day)}
                   >
@@ -162,6 +164,9 @@ export function ExceptionsBoard({
                 )
               })}
             </div>
+            <p className="mt-3 text-sm text-muted-foreground">
+              Красная цифра — в этот день закрыта пекарня. Зачёркнуто — закрыты все, заказов нет.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" disabled={!selected || pending} onClick={confirmDay}>

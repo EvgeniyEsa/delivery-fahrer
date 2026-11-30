@@ -24,6 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import type { ClosureDay } from "@/lib/closure-mark"
 import { formatDeliveryDay, formatDeliverySchedule } from "@/lib/delivery-date"
 import { describeProduct } from "@/lib/product-article"
 import type { Subscriber } from "@/lib/subscriber-types"
@@ -96,7 +97,15 @@ function ProductCells({ products }: { products: Subscriber["products"] }) {
   )
 }
 
-export function SubscriberBoard({ subscribers }: { subscribers: Subscriber[] }) {
+export function SubscriberBoard({
+  subscribers,
+  closures = [],
+  blocked = [],
+}: {
+  subscribers: Subscriber[]
+  closures?: ClosureDay[]
+  blocked?: string[]
+}) {
   const formRef = useRef<HTMLDivElement>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
@@ -157,6 +166,8 @@ export function SubscriberBoard({ subscribers }: { subscribers: Subscriber[] }) 
         <SubscriberForm
           key={editing?.id ?? "new"}
           subscriber={editing}
+          closures={closures}
+          blocked={blocked}
           onCancel={() => setEditingId(null)}
           onSaved={() => setEditingId(null)}
         />

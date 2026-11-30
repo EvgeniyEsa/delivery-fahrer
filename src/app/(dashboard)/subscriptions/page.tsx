@@ -6,7 +6,7 @@ import { MossOrderCard } from "@/components/moss-order-card"
 import { SubscriberBoard } from "@/components/subscriber-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { readClosureStore, subscriberClosedOn, subscriberUsesMoss } from "@/lib/bakery-closures"
+import { blockedOrderDays, closureRows, readClosureStore, subscriberClosedOn, subscriberUsesMoss } from "@/lib/bakery-closures"
 import { listB2bPortals } from "@/lib/b2b-portals"
 import { addDays, formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrderRecords, listEveningOrders } from "@/lib/evening-orders"
@@ -135,7 +135,11 @@ async function SubscriberWorkspace() {
         saved={Object.fromEntries(eveningOrders)}
         mossIds={mossClients.map((subscriber) => subscriber.id)}
       />
-      <SubscriberBoard subscribers={subscribers} />
+      <SubscriberBoard
+        subscribers={subscribers}
+        closures={closureRows(closures)}
+        blocked={blockedOrderDays(closures)}
+      />
     </div>
   )
 }

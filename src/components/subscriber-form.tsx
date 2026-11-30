@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import type { ClosureDay } from "@/lib/closure-mark"
 import { splitProductArticle } from "@/lib/product-article"
 import type { Subscriber } from "@/lib/subscriber-types"
 
@@ -54,10 +55,14 @@ function rowsFromSubscriber(subscriber: Subscriber | null) {
 
 export function SubscriberForm({
   subscriber,
+  closures = [],
+  blocked = [],
   onCancel,
   onSaved,
 }: {
   subscriber: Subscriber | null
+  closures?: ClosureDay[]
+  blocked?: string[]
   onCancel: () => void
   onSaved: () => void
 }) {
@@ -258,7 +263,12 @@ export function SubscriberForm({
           </div>
           <div className="grid gap-2 sm:col-span-2">
             <Label>Даты доставки</Label>
-            <DeliveryDatesPicker value={deliveryDates} onChange={setDeliveryDates} />
+            <DeliveryDatesPicker
+              value={deliveryDates}
+              closures={closures}
+              blocked={blocked}
+              onChange={setDeliveryDates}
+            />
           </div>
           {error ? (
             <p className="text-sm text-destructive sm:col-span-2">{error}</p>

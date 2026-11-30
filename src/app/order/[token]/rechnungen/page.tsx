@@ -7,6 +7,7 @@ import { Suspense } from "react"
 import { DocumentRange } from "@/components/document-range"
 import { InvoiceDocument } from "@/components/invoice-document"
 import { Button } from "@/components/ui/button"
+import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { portalByToken, portalSubscriber } from "@/lib/b2b-portals"
 import { addDays } from "@/lib/invoice-math"
@@ -40,6 +41,7 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
   const subscriber = await portalSubscriber(portal.subscriberId)
   if (!subscriber) notFound()
 
+  const closures = await readClosureStore()
   await ensureDueInvoices()
   const invoices = (await listInvoices()).filter((invoice) =>
     sameInvoiceClient(invoice.customerName, subscriber.name),
@@ -64,6 +66,9 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
           label="Alle Rechnungen herunterladen"
           marked={marked}
           emptyLabel="In diesem Zeitraum gibt es keine Rechnungen."
+          closures={closureRows(closures)}
+          blocked={blockedOrderDays(closures)}
+          bakery={portal.bakery === "Moss" ? "M" : "K"}
         >
           {invoices.map((invoice) => (
             <div key={invoice.id} data-range-from={invoice.periodFrom} data-range-to={invoice.periodTo}>

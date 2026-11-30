@@ -5,6 +5,7 @@ import { Popover } from "@base-ui/react/popover"
 import { Calendar, ChevronLeft, ChevronRight } from "lucide-react"
 
 import { buttonVariants } from "@/components/ui/button"
+import { closureDayClass, closureKind, type ClosureDay } from "@/lib/closure-mark"
 import { formatDeliveryDay } from "@/lib/delivery-date"
 import { cn } from "cn"
 
@@ -28,11 +29,15 @@ export function DeliveryDatePicker({
   value,
   disabled,
   orderNumber,
+  closures = [],
+  blocked = [],
   onSelect,
 }: {
   value: string
   disabled?: boolean
   orderNumber: string
+  closures?: ClosureDay[]
+  blocked?: string[]
   onSelect: (isoDate: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -108,11 +113,7 @@ export function DeliveryDatePicker({
                       onSelect(cell)
                       setOpen(false)
                     }}
-                    className={cn(
-                      "h-8 rounded-md text-sm hover:bg-muted",
-                      cell === value &&
-                        "bg-primary text-primary-foreground hover:bg-primary",
-                    )}
+                    className={closureDayClass(closureKind(cell, closures, blocked), cell === value)}
                   >
                     {Number(cell.slice(8))}
                   </button>

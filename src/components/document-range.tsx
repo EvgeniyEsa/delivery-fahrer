@@ -3,6 +3,7 @@
 import { useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
+import { closureKind, type ClosureDay } from "@/lib/closure-mark"
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -10,11 +11,17 @@ export function DocumentRange({
   label,
   marked,
   emptyLabel,
+  closures = [],
+  blocked = [],
+  bakery = "",
   children,
 }: {
   label: string
   marked: string[]
   emptyLabel: string
+  closures?: ClosureDay[]
+  blocked?: string[]
+  bakery?: "H" | "M" | "K" | ""
   children: ReactNode
 }) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -121,6 +128,7 @@ export function DocumentRange({
                 if (!day) return <div key={`empty-${index}`} />
                 const selected = day === from || day === end
                 const inside = Boolean(from && end && day > from && day < end)
+                const kind = closureKind(day, closures, blocked, bakery)
                 return (
                   <button
                     key={day}
@@ -128,6 +136,8 @@ export function DocumentRange({
                     aria-label={formatDay(day)}
                     aria-pressed={selected || inside}
                     className={`flex h-11 flex-col items-center justify-center rounded-xl text-sm ${
+                      kind === "full" ? "font-medium text-red-700 line-through" : ""
+                    } ${
                       selected ? "bg-primary text-primary-foreground" : inside ? "bg-primary/15" : "hover:bg-muted"
                     }`}
                     onClick={() => pick(day)}
@@ -142,7 +152,9 @@ export function DocumentRange({
                 )
               })}
             </div>
-            <p className="mt-3 text-sm text-muted-foreground">Punkt = Dokument an diesem Tag.</p>
+            <p className="mt-3 text-sm text-muted-foreground">
+              Punkt = Dokument an diesem Tag. Durchgestrichen = die Bäckerei hat geschlossen.
+            </p>
             <Button type="button" className="mt-3 h-12 w-full text-base" disabled={!from} onClick={download}>
               Herunterladen
             </Button>

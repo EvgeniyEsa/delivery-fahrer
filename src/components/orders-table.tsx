@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react"
 
 import { changeDeliveryDate } from "@/app/(dashboard)/orders/actions"
 import { DeliveryDatePicker } from "@/components/delivery-date-picker"
+import type { ClosureDay } from "@/lib/closure-mark"
 import { Badge } from "@/components/ui/badge"
 import {
   Table,
@@ -26,7 +27,15 @@ const statusLabels: Record<
   delivered: { label: "Доставлен", variant: "secondary" },
 }
 
-export function OrdersTable({ orders }: { orders: Order[] }) {
+export function OrdersTable({
+  orders,
+  closures = [],
+  blocked = [],
+}: {
+  orders: Order[]
+  closures?: ClosureDay[]
+  blocked?: string[]
+}) {
   const [pendingId, setPendingId] = useState<string | null>(null)
   const [dates, setDates] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
@@ -102,6 +111,8 @@ export function OrdersTable({ orders }: { orders: Order[] }) {
                       <DeliveryDatePicker
                         value={date}
                         orderNumber={order.number}
+                        closures={closures}
+                        blocked={blocked}
                         disabled={!order.shopifyOrderId || pendingId === order.id}
                         onSelect={(deliveryDate) => saveDate(order, deliveryDate)}
                       />

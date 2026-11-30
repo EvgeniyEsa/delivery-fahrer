@@ -7,6 +7,7 @@ import { Suspense } from "react"
 import { DocumentRange } from "@/components/document-range"
 import { LieferscheinNote } from "@/components/lieferschein-note"
 import { Button } from "@/components/ui/button"
+import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { clientOrderStillOpen } from "@/lib/order-changes"
 import {
@@ -53,6 +54,7 @@ async function LieferscheineBody({ params }: { params: Promise<{ token: string }
     portalRolls(portal.bakery),
     portalLieferscheine(portal.subscriberId),
   ])
+  const closures = await readClosureStore()
   const editable = new Set<string>()
   for (const note of notes) {
     if (
@@ -81,6 +83,9 @@ async function LieferscheineBody({ params }: { params: Promise<{ token: string }
           label="Alle Lieferscheine herunterladen"
           marked={notes.map((note) => note.day)}
           emptyLabel="In diesem Zeitraum gibt es keine Lieferscheine."
+          closures={closureRows(closures)}
+          blocked={blockedOrderDays(closures)}
+          bakery={portal.bakery === "Moss" ? "M" : "K"}
         >
           {notes.map((note) => (
             <div key={note.day} data-range-from={note.day} data-range-to={note.day} className="flex flex-col gap-3">

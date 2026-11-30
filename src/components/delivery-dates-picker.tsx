@@ -4,6 +4,7 @@ import { useState } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { buttonVariants } from "@/components/ui/button"
+import { closureDayClass, closureKind, type ClosureDay } from "@/lib/closure-mark"
 import { formatDeliveryDay } from "@/lib/delivery-date"
 import { cn } from "cn"
 
@@ -25,9 +26,13 @@ const MONTHS = [
 
 export function DeliveryDatesPicker({
   value,
+  closures = [],
+  blocked = [],
   onChange,
 }: {
   value: string[]
+  closures?: ClosureDay[]
+  blocked?: string[]
   onChange: (dates: string[]) => void
 }) {
   const [visible, setVisible] = useState(() => monthOf(value[0]) ?? currentMonth())
@@ -85,11 +90,7 @@ export function DeliveryDatesPicker({
                 aria-label={formatDeliveryDay(cell)}
                 aria-pressed={selected.has(cell)}
                 onClick={() => toggle(cell)}
-                className={cn(
-                  "h-8 rounded-md text-sm hover:bg-muted",
-                  selected.has(cell) &&
-                    "bg-primary text-primary-foreground hover:bg-primary",
-                )}
+                className={closureDayClass(closureKind(cell, closures, blocked), selected.has(cell))}
               >
                 {Number(cell.slice(8))}
               </button>
