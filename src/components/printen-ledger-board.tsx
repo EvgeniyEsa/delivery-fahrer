@@ -224,7 +224,7 @@ function groupStock(stock: StockRow[]) {
 
 function RemainderRow({ row }: { row: StockRow }) {
   const [editing, setEditing] = useState(false)
-  const [left, setLeft] = useState(String(row.left))
+  const [left, setLeft] = useState(row.left === 0 ? "" : String(row.left))
 
   return (
     <div className="flex items-center gap-3 border-t px-4 py-2">
@@ -248,14 +248,14 @@ function RemainderRow({ row }: { row: StockRow }) {
       ) : (
         <>
           <span className={`w-10 text-right font-medium tabular-nums ${row.left < 0 ? "text-destructive" : ""}`}>
-            {row.left}
+            {row.left === 0 ? "" : row.left}
           </span>
           <Button
             type="button"
             size="sm"
             variant="outline"
             onClick={() => {
-              setLeft(String(row.left))
+              setLeft(row.left === 0 ? "" : String(row.left))
               setEditing(true)
             }}
           >
