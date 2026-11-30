@@ -10,6 +10,7 @@ import {
   Package,
   Receipt,
   Repeat,
+  Warehouse,
   Route,
   Store,
   Wheat,
@@ -38,6 +39,7 @@ const navigation = [
   { title: "Абонементы", href: "/subscriptions", icon: Repeat },
   { title: "Пароли B2B", href: "/b2b-access", icon: KeyRound },
   { title: "Счета", href: "/invoices", icon: Receipt },
+  { title: "Учёт", href: "/ledger", icon: Warehouse },
   { title: "Продукты", href: "/products", icon: Wheat },
   { title: "Пекарня", href: "/bakery", icon: Store },
 ]

@@ -46,6 +46,7 @@ yarn-error.log*
 /data/b2b-passwords.json
 /data/office-auth.json
 /data/bakery-closures.json
+/data/printen-ledger.json
 /data/public-origin.txt
 
 # vercel
