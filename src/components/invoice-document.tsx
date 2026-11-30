@@ -59,7 +59,7 @@ export function InvoiceDocument({
     <article
       ref={sheetRef}
       id={htmlId ?? undefined}
-      className="mx-auto w-full max-w-[52rem] bg-white px-5 py-8 text-zinc-900 shadow-sm ring-1 ring-zinc-200 sm:px-12 sm:py-10 print:max-w-none print:break-after-page print:shadow-none print:ring-0"
+      className="mx-auto w-full max-w-[52rem] bg-white px-5 py-8 text-zinc-900 shadow-sm ring-1 ring-zinc-200 sm:px-12 sm:py-10 print:max-w-none print:break-after-auto print:shadow-none print:ring-0"
     >
       <header className="flex items-start justify-between gap-6">
         <img src="/brand/brotli.png" alt="Brötli" className="h-14 w-auto" />
@@ -123,13 +123,14 @@ export function InvoiceDocument({
         </tbody>
       </table>
 
-      <div className="mt-6 ml-auto w-full max-w-xs text-sm">
+      <div className="mt-6 ml-auto w-full max-w-sm text-sm">
         <div className="border border-zinc-300">
-          <TotalRow label="Gesamt" value={formatEuro(totals.total)} bold />
+          <TotalRow
+            label={invoice.segment === "b2c" ? "Gesamt inkl. MwSt." : "Gesamt"}
+            value={formatEuro(totals.total)}
+            bold
+          />
         </div>
-        {invoice.segment === "b2c" ? (
-          <p className="mt-2 text-right text-xs text-zinc-600">MwSt. inklusive</p>
-        ) : null}
       </div>
 
       <div data-invoice-footer>

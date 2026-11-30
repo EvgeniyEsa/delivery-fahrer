@@ -28,4 +28,5 @@ export const EXAMPLE_INVOICE: Invoice = {
   comment: "",
   source: "example",
   taxMode: "separate",
+  segment: "b2b",
 }

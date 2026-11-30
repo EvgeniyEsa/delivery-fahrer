@@ -22,6 +22,7 @@ import { cn } from "cn"
 export function InvoiceBoard({
   invoices,
   clients,
+  waiting = [],
   nextNumber,
   defaultFrom,
   defaultTo,
@@ -30,7 +31,8 @@ export function InvoiceBoard({
   mailing,
 }: {
   invoices: Invoice[]
-  clients: Array<{ key: string; number: number; name: string }>
+  clients: Array<{ key: string; number: number; name: string; segment: "b2c" | "b2b" }>
+  waiting?: Array<{ customerName: string; periodLabel: string; reason: string; segment: "b2c" | "b2b" }>
   nextNumber: string
   defaultFrom: string
   defaultTo: string
@@ -50,7 +52,8 @@ export function InvoiceBoard({
     }>
   }
 }) {
-  const [clientKey, setClientKey] = useState(clients[0]?.key ?? "")
+  const [segment, setSegment] = useState<"b2c" | "b2b">("b2c")
+  const [clientKey, setClientKey] = useState(clients.find((client) => client.segment === "b2c")?.key ?? clients[0]?.key ?? "")
   const [from, setFrom] = useState(defaultFrom)
   const [to, setTo] = useState(defaultTo)
   const [draft, setDraft] = useState<InvoiceDraft | null>(null)
@@ -67,15 +70,39 @@ export function InvoiceBoard({
   const saved = [...invoices, ...extra.filter((invoice) => !known.has(invoice.id))].filter(
     (invoice) => !removed.has(invoice.id),
   )
+  const segmentClients = clients.filter((client) => client.segment === segment)
+  const segmentInvoices = saved.filter((invoice) => invoiceSegment(invoice, clients) === segment)
+  const segmentWaiting = waiting.filter((item) => item.segment === segment)
+  const segmentMailing = {
+    ...mailing,
+    items: mailing.items.filter((item) => {
+      const invoice = saved.find((entry) => entry.id === item.id)
+      return invoice ? invoiceSegment(invoice, clients) === segment : false
+    }),
+  }
   const discountPercent = parsePercent(discount)
   const preview = draft ? draftInvoice(draft, prices, nextNumber, discountPercent ?? 0) : null
-  const shown =
+  const picked =
     selected === "draft" && preview
       ? preview
       : saved.find((invoice) => invoice.id === selected) ?? null
+  const shown = picked && invoiceSegment(picked, clients) === segment ? picked : null
   const missingPrice = draft
     ? draft.lines.filter((line) => parseGross(prices[line.key] ?? "") == null).length
     : 0
+
+  function chooseSegment(next: "b2c" | "b2b") {
+    setSegment(next)
+    const list = clients.filter((client) => client.segment === next)
+    if (!list.some((client) => client.key === clientKey)) setClientKey(list[0]?.key ?? "")
+    if (selected === "draft" && draft?.segment !== next) {
+      setDraft(null)
+      setSelected("")
+      return
+    }
+    const current = saved.find((invoice) => invoice.id === selected)
+    if (current && invoiceSegment(current, clients) !== next) setSelected("")
+  }
 
   function assemble(event: FormEvent) {
     event.preventDefault()
@@ -150,6 +177,21 @@ export function InvoiceBoard({
           }
         }
       `}</style>
+      <div className="flex flex-wrap gap-2 print:hidden">
+        {([
+          ["b2c", "B2C"],
+          ["b2b", "B2B"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => chooseSegment(id)}
+            className={`h-9 rounded-lg px-3 text-sm ${segment === id ? "bg-foreground text-background" : "bg-muted"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <form onSubmit={assemble} className="flex flex-wrap items-end gap-3 print:hidden">
         <div className="flex min-w-56 flex-1 flex-col gap-1 text-sm">
           <Label htmlFor="invoice-client">Клиент</Label>
@@ -159,7 +201,7 @@ export function InvoiceBoard({
             onChange={(event) => setClientKey(event.target.value)}
             className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
           >
-            {clients.map((client) => (
+            {segmentClients.map((client) => (
               <option key={client.key} value={client.key}>
                 {client.number}. {client.name}
               </option>
@@ -174,7 +216,7 @@ export function InvoiceBoard({
           <Label htmlFor="invoice-to">По</Label>
           <Input id="invoice-to" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
         </div>
-        <Button type="submit" disabled={pending || !clientKey}>
+        <Button type="submit" disabled={pending || !segmentClients.some((client) => client.key === clientKey)}>
           Собрать
         </Button>
         <Button type="button" variant="outline" onClick={() => window.print()}>
@@ -182,7 +224,21 @@ export function InvoiceBoard({
         </Button>
       </form>
       {error ? <p className="text-sm text-destructive print:hidden">{error}</p> : null}
-      <InvoiceMailing mailing={mailing} />
+      {segmentWaiting.length > 0 ? (
+        <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm print:hidden">
+          <p className="font-medium">Ждут цену</p>
+          <ul className="flex flex-col gap-2">
+            {segmentWaiting.slice(0, 20).map((item) => (
+              <li key={`${item.customerName}-${item.periodLabel}`}>
+                <span className="font-medium">{item.customerName}</span>
+                <span className="text-muted-foreground"> · {item.periodLabel}</span>
+                <span className="block text-muted-foreground">{item.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <InvoiceMailing mailing={segmentMailing} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-3 print:hidden">
@@ -207,7 +263,7 @@ export function InvoiceBoard({
             />
           ) : null}
           <InvoiceFolder
-            years={invoiceYears(saved, currentYear, currentMonth, newestFirst)}
+            years={invoiceYears(segmentInvoices, currentYear, currentMonth, newestFirst)}
             activeId={shown?.id ?? ""}
             onSelect={setSelected}
           />
@@ -377,6 +433,15 @@ function InvoiceMailing({
       {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
     </section>
   )
+}
+
+function invoiceSegment(
+  invoice: Invoice,
+  clients: Array<{ key: string; segment: "b2c" | "b2b" }>,
+) {
+  if (invoice.segment === "b2b" || invoice.segment === "b2c") return invoice.segment
+  const key = invoice.customerName.trim().toLocaleLowerCase("ru")
+  return clients.find((client) => client.key === key)?.segment ?? "b2c"
 }
 
 function invoiceYears(

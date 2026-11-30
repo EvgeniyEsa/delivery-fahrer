@@ -27,12 +27,23 @@ export function pinInvoiceSheet(article: HTMLElement) {
   const pageHeight = (PAGE_MM / 25.4) * 96
   const footerHeight = footer.getBoundingClientRect().height
   const contentHeight = Math.max(0, article.scrollHeight - block.getBoundingClientRect().height)
+  const onePage = contentHeight > 0 && footerHeight > 0 && contentHeight + footerHeight <= pageHeight
   const remainder = contentHeight % pageHeight
   const room = remainder === 0 ? 0 : pageHeight - remainder
-  const fits = remainder !== 0 && room >= footerHeight
+  const fits = onePage || (remainder !== 0 && room >= footerHeight)
+  const gap = onePage ? pageHeight - contentHeight - footerHeight : room - footerHeight
+
+  if (contentHeight <= 0 || footerHeight <= 0) {
+    return () => {
+      restore(article, previousArticle)
+      restore(block, previousBlock)
+      restore(spacer, previousSpacer)
+      restore(footer, previousFooter)
+    }
+  }
 
   if (fits) {
-    spacer.style.height = `${Math.round(room - footerHeight)}px`
+    spacer.style.height = `${Math.round(Math.max(0, gap))}px`
   } else {
     spacer.style.height = "0px"
     block.style.breakBefore = "page"

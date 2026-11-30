@@ -42,6 +42,7 @@ export type InvoiceWait = {
   customerName: string
   periodLabel: string
   reason: string
+  segment: "b2c" | "b2b"
 }
 
 const NAME_ALIASES: Record<string, string> = {
@@ -66,14 +67,24 @@ type Quote = {
 }
 
 export function invoiceClients(subscribers: Subscriber[]) {
-  const clients: Array<{ key: string; number: number; name: string }> = []
-  const seen = new Set<string>()
+  const clients: Array<{ key: string; number: number; name: string; segment: "b2c" | "b2b" }> = []
+  const seen = new Map<string, (typeof clients)[number]>()
   for (const subscriber of subscribers) {
     if (subscriber.archivedAt) continue
     const key = clientKey(subscriber.name)
-    if (seen.has(key)) continue
-    seen.add(key)
-    clients.push({ key, number: clients.length + 1, name: subscriber.name.trim() })
+    const existing = seen.get(key)
+    if (existing) {
+      if (subscriber.segment === "b2b") existing.segment = "b2b"
+      continue
+    }
+    const client = {
+      key,
+      number: clients.length + 1,
+      name: subscriber.name.trim(),
+      segment: subscriber.segment === "b2b" ? ("b2b" as const) : ("b2c" as const),
+    }
+    clients.push(client)
+    seen.set(key, client)
   }
   return clients
 }
@@ -223,6 +234,7 @@ export async function ensureDueInvoices() {
           customerName: draft.draft.customerName,
           periodLabel: draft.draft.periodLabel,
           reason: missing.map((line) => `${line.name}: ${line.note || "нет цены"}`).join("; "),
+          segment,
         })
         continue
       }

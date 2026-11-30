@@ -46,12 +46,11 @@ async function downloadInvoice(invoice: Invoice) {
         name: `${line.name} · ${line.quantity} × ${line.unitNet == null ? "" : formatEuro(line.unitNet)}${line.discountPercent ? ` · nach ${line.discountPercent}%` : ""}`,
         quantity: line.amount == null ? "" : formatEuro(line.amount),
       })),
-      totalLabel: "Gesamt",
+      totalLabel: invoice.segment === "b2c" ? "Gesamt inkl. MwSt." : "Gesamt",
       total: formatEuro(totals.total),
       notes: [
         `Rechnungsdatum: ${formatInvoiceDate(invoice.issuedOn)}`,
         `Fälligkeitsdatum: ${formatInvoiceDate(invoice.dueOn)}`,
-        ...(invoice.segment === "b2c" ? ["MwSt. inklusive"] : []),
         "Bitte überweisen Sie den Betrag auf das unten genannte Konto.",
         "Evgenii Esaulko, Commerzbank",
         "IBAN DE10 3904 0013 0118 4407 00",

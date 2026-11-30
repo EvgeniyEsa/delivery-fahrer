@@ -75,34 +75,10 @@ async function InvoiceWorkspace() {
   const range = berlinMonthRange()
   const window = mailingWindow(Number(range.year), Number(range.month), Number(range.day))
   return (
-    <>
-    {waiting.length > 0 ? (
-      <Card>
-        <CardHeader>
-          <CardTitle>Ждут цену</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-sm">
-          <p className="text-muted-foreground">
-            Период уже закрыт, но счёт не создан: у позиции нет одной цены в каталоге или не указана доставка.
-          </p>
-          <ul className="flex flex-col gap-2">
-            {waiting.slice(0, 20).map((item) => (
-              <li key={`${item.customerName}-${item.periodLabel}`}>
-                <span className="font-medium">{item.customerName}</span>
-                <span className="text-muted-foreground"> · {item.periodLabel}</span>
-                <span className="block text-muted-foreground">{item.reason}</span>
-              </li>
-            ))}
-          </ul>
-          {waiting.length > 20 ? (
-            <p className="text-muted-foreground">И ещё {waiting.length - 20}.</p>
-          ) : null}
-        </CardContent>
-      </Card>
-    ) : null}
     <InvoiceBoard
       invoices={invoices}
       clients={clients}
+      waiting={waiting}
       nextNumber={await upcomingInvoiceNumber()}
       defaultFrom={range.from}
       defaultTo={range.to}
@@ -116,7 +92,6 @@ async function InvoiceWorkspace() {
         items: mailingItems(invoices, subscribers, window.year, window.month),
       }}
     />
-    </>
   )
 }
 
