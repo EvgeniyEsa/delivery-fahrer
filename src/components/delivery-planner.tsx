@@ -341,7 +341,7 @@ export function DeliveryPlanner({
             </Button>
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          {plan ? <RouteOrder plan={plan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} /> : null}
+          {plan ? <RouteOrder plan={plan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} /> : (
           <div className="flex flex-col gap-2">
             {visibleOrders.map((order) => {
               const hasCoordinates =
@@ -387,6 +387,7 @@ export function DeliveryPlanner({
               )
             })}
           </div>
+          )}
         </CardContent>
       </Card>
       <div className="lg:sticky lg:top-4">
