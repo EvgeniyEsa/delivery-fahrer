@@ -1,6 +1,7 @@
 import { formatOrderClock } from "@/lib/order-changes"
 import { lieferscheinNumber } from "@/lib/b2b-portals"
 import { diffOrderLines } from "@/lib/order-changes"
+import { postSlackText } from "@/lib/slack"
 
 export async function notifyLateHotelChange(input: {
   customerName: string
@@ -10,9 +11,6 @@ export async function notifyLateHotelChange(input: {
   before: Array<{ name: string; quantity: number }>
   after: Array<{ name: string; quantity: number }>
 }) {
-  const webhookUrl = process.env.SLACK_WEBHOOK_URL
-  if (!webhookUrl) return
-
   const number = lieferscheinNumber(input.deliveryDay, input.mark ?? "")
   const rows = diffOrderLines(input.before, input.after)
     .map((row) => `${row.name}: ${row.from} → ${row.to}`)
@@ -27,12 +25,7 @@ export async function notifyLateHotelChange(input: {
     .join("\n")
 
   try {
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-      cache: "no-store",
-    })
+    await postSlackText(text)
   } catch {
     // The hotel change is already saved. A missed Slack message stays on the office page.
   }

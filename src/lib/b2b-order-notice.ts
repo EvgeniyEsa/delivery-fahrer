@@ -1,6 +1,7 @@
 import { lieferscheinMark, lieferscheinNumber, listB2bPortals } from "@/lib/b2b-portals"
 import { listEveningOrderRecords } from "@/lib/evening-orders"
 import { diffOrderLines, formatOrderClock, LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate } from "@/lib/order-changes"
+import { postSlackText } from "@/lib/slack"
 import { listSubscribers } from "@/lib/subscribers"
 
 type NoticeLine = { name: string; quantity: number }
@@ -135,15 +136,8 @@ function formatNoticeDay(isoDate: string) {
 }
 
 async function postSlack(text: string) {
-  const webhookUrl = process.env.SLACK_WEBHOOK_URL
-  if (!webhookUrl || !text.trim()) return
   try {
-    await fetch(webhookUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
-      cache: "no-store",
-    })
+    await postSlackText(text)
   } catch {
     // The order is already saved. A missed Slack message stays on the office list.
   }
