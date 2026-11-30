@@ -51,8 +51,17 @@ export function B2bOrderForm({
   const savedAt = history.at(-1)?.at
   const hasLieferschein = history.length > 0
   const editing = hasLieferschein && quantitiesDiffer(rolls, quantities, committedQuantities(rolls, state, saved))
-  const review = hasLieferschein && !editing
+  const [armed, setArmed] = useState(false)
+  const review = hasLieferschein && !armed
+  const locked = review || !orderOpen
   const notice = useRef<HTMLParagraphElement>(null)
+  const orderList = useRef<HTMLDivElement>(null)
+  const changeButton = useRef<HTMLDivElement>(null)
+  const [lockHint, setLockHint] = useState(false)
+
+  useEffect(() => {
+    if (state?.ok) setArmed(false)
+  }, [state])
 
   useEffect(() => {
     if (!state) return
@@ -69,11 +78,23 @@ export function B2bOrderForm({
     }
   }, [state])
 
+  function askBeforeChange() {
+    if (!orderOpen) return
+    setLockHint(true)
+    changeButton.current?.scrollIntoView({ behavior: "smooth", block: "center" })
+  }
+
+  function beginChange() {
+    setArmed(true)
+    setLockHint(false)
+    orderList.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
+
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="token" value={token} />
       <input type="hidden" name="day" value={day} />
-      <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      <div ref={orderList} className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
         <table className="w-full text-left">
           <thead className="bg-muted/60 text-sm">
             <tr>
@@ -110,6 +131,8 @@ export function B2bOrderForm({
                         name={`qty-${roll.id}`}
                         label={roll.name}
                         value={quantities[roll.id] ?? 0}
+                        locked={locked}
+                        onLocked={askBeforeChange}
                         onChange={(quantity) =>
                           setQuantities((current) => ({ ...current, [roll.id]: quantity }))
                         }
@@ -152,12 +175,18 @@ export function B2bOrderForm({
           {closedMessage}
         </p>
       ) : null}
+      {lockHint ? (
+        <p className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">
+          Der Lieferschein ist schon erstellt. Zum Ändern bitte „Lieferschein ändern“ tippen.
+        </p>
+      ) : null}
+      <div ref={changeButton}>
       <Button
-        type={review || !orderOpen ? "button" : "submit"}
+        type={review || !orderOpen || (armed && !editing) ? "button" : "submit"}
         size="lg"
-        className="h-12 text-base"
-        disabled={pending || !orderOpen}
-        onClick={review && orderOpen ? () => window.scrollTo({ top: 0, behavior: "smooth" }) : undefined}
+        className={`h-12 w-full text-base ${lockHint ? "ring-2 ring-amber-500 ring-offset-2" : ""}`}
+        disabled={pending || !orderOpen || (armed && !editing)}
+        onClick={review && orderOpen ? beginChange : undefined}
       >
         {pending
           ? hasLieferschein
@@ -165,12 +194,13 @@ export function B2bOrderForm({
             : "Wird gesendet…"
           : !orderOpen
             ? "Bestellung geschlossen"
-            : editing
+            : editing || armed
             ? "Lieferschein speichern"
             : hasLieferschein
               ? "Lieferschein ändern"
               : "Bestellung senden"}
       </Button>
+      </div>
     </form>
   )
 }
@@ -194,24 +224,32 @@ function QuantityStepper({
   name,
   label,
   value,
+  locked,
+  onLocked,
   onChange,
 }: {
   name: string
   label: string
   value: number
+  locked: boolean
+  onLocked: () => void
   onChange: (quantity: number) => void
 }) {
   function setQuantity(next: number) {
+    if (locked) {
+      onLocked()
+      return
+    }
     if (!Number.isInteger(next)) return
     onChange(Math.min(999, Math.max(0, next)))
   }
 
   return (
-    <div className="ml-auto flex items-center justify-end gap-2">
+    <div className={`ml-auto flex items-center justify-end gap-2 ${locked ? "opacity-60" : ""}`}>
       <button
         type="button"
         aria-label={`${label} weniger`}
-        disabled={value <= 0}
+        disabled={!locked && value <= 0}
         onClick={() => setQuantity(value - 1)}
         className="size-14 shrink-0 rounded-xl border bg-background text-3xl leading-none disabled:opacity-40"
       >
@@ -221,7 +259,11 @@ function QuantityStepper({
         name={name}
         value={value === 0 ? "" : String(value)}
         inputMode="numeric"
+        readOnly={locked}
         aria-label={`Menge ${label}`}
+        onClick={() => {
+          if (locked) onLocked()
+        }}
         onChange={(event) => {
           const raw = event.target.value.trim()
           if (raw === "") {
