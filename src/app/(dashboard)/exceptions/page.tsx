@@ -5,7 +5,7 @@ import { Suspense } from "react"
 import { ExceptionsBoard } from "@/components/exceptions-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { blockedOrderDays, closureRows } from "@/lib/bakery-closures"
+import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { todayInBerlin } from "@/lib/delivery-date"
 
 export const metadata: Metadata = {
@@ -31,7 +31,8 @@ export default function ExceptionsPage() {
 
 async function ExceptionsBody() {
   await connection()
-  return <ExceptionsBoard rows={closureRows()} blocked={blockedOrderDays()} today={todayInBerlin()} />
+  const store = await readClosureStore()
+  return <ExceptionsBoard rows={closureRows(store)} blocked={blockedOrderDays(store)} today={todayInBerlin()} />
 }
 
 function BoardFallback() {

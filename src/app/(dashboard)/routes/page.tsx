@@ -52,7 +52,7 @@ async function PlannerSection() {
   )
   const token = process.env.MAPBOX_ACCESS_TOKEN?.trim() ?? ""
   const mapboxToken = token.startsWith("sk.") ? "" : token
-  const subscriptions = portalTourStops(
+  const subscriptions = await portalTourStops(
     subscribers,
     eveningOrders,
     eveningRecords,
@@ -74,7 +74,7 @@ async function PlannerSection() {
   )
 }
 
-function portalTourStops(
+async function portalTourStops(
   subscribers: Subscriber[],
   eveningOrders: Map<string, ReturnType<typeof currentEveningLines>>,
   eveningRecords: Awaited<ReturnType<typeof listEveningOrderRecords>>,
@@ -92,7 +92,7 @@ function portalTourStops(
     const extraText = additions.map((line) => `${line.name} × ${line.quantity}`).join(", ")
     return `Основной заказ: ${mainText}. Дозаказ: ${extraText}`
   }
-  const stops = subscriptionStops(subscribers).flatMap((stop) => {
+  const stops = (await subscriptionStops(subscribers)).flatMap((stop) => {
     const match = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/.exec(stop.id)
     if (!match?.[1] || !match[2] || !hotelIds.has(match[1])) return [stop]
     const lines = eveningOrders.get(eveningOrderKey(match[1], match[2])) ?? []

@@ -42,7 +42,7 @@ export async function submitB2bOrder(
     return { ok: false, error: "Bitte mindestens eine Menge eintragen." }
   }
 
-  const day = chosenPortalOrderDay(String(formData.get("day") ?? ""), portal.bakery)
+  const day = await chosenPortalOrderDay(String(formData.get("day") ?? ""), portal.bakery)
   if (String(formData.get("day") ?? "") !== day) {
     return { ok: false, error: "Dieses Datum kann nicht bestellt werden." }
   }

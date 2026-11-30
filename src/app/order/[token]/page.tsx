@@ -6,7 +6,7 @@ import { Suspense } from "react"
 import { B2bOrderForm } from "@/components/b2b-order-form"
 import { OrderDocumentsMenu } from "@/components/order-documents-menu"
 import { OrderCalendar } from "@/components/order-calendar"
-import { blockedOrderDays } from "@/lib/bakery-closures"
+import { blockedOrderDays, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { addDays } from "@/lib/delivery-date"
 import { clientOrderStillOpen } from "@/lib/order-changes"
@@ -32,9 +32,9 @@ export const metadata: Metadata = {
   title: "Bestellung",
 }
 
-function calendarViewMax(orderMax: string) {
+function calendarViewMax(orderMax: string, blocked: string[]) {
   let last = orderMax
-  for (const day of blockedOrderDays()) {
+  for (const day of blocked) {
     if (day > last) last = day
   }
   const [year, month] = last.split("-").map(Number)
@@ -75,8 +75,9 @@ async function OrderBody({
   const subscriber = await portalSubscriber(portal.subscriberId)
   if (!subscriber) notFound()
 
-  const day = chosenPortalOrderDay((await searchParams).date, portal.bakery)
+  const day = await chosenPortalOrderDay((await searchParams).date, portal.bakery)
   const bounds = portalOrderBounds()
+  const closures = await readClosureStore()
   const [rolls, existing, versions, notes] = await Promise.all([
     portalRolls(portal.bakery),
     portalOrder(portal.subscriberId, day),
@@ -85,10 +86,10 @@ async function OrderBody({
   ])
   const saved = portalSavedQuantities(rolls, existing)
   const ordered = notes.map((note) => note.day).filter((date) => date >= bounds.min && date <= bounds.max)
-  const viewMax = calendarViewMax(bounds.max)
+  const viewMax = calendarViewMax(bounds.max, blockedOrderDays(closures))
   const closed = []
   for (let date = `${bounds.min.slice(0, 7)}-01`; date <= viewMax; date = addDays(date, 1)) {
-    if (portalDayClosed(date, portal.bakery)) closed.push(date)
+    if (await portalDayClosed(date, portal.bakery)) closed.push(date)
   }
 
   return (

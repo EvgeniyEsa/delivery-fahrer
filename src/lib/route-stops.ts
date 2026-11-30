@@ -1,4 +1,4 @@
-import { subscriberClosedOn } from "@/lib/bakery-closures"
+import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import type { PlannableOrder } from "@/lib/orders"
 import { describeProduct } from "@/lib/product-article"
 import { listLocatedSubscribers } from "@/lib/subscribers"
@@ -10,11 +10,12 @@ export function subscriptionStopId(subscriberId: string, deliveryDate: string) {
   return `sub:${subscriberId}:${deliveryDate}`
 }
 
-export function subscriptionStops(subscribers: Subscriber[]): PlannableOrder[] {
+export async function subscriptionStops(subscribers: Subscriber[]): Promise<PlannableOrder[]> {
+  const store = await readClosureStore()
   return subscribers.flatMap((subscriber) => {
     if (subscriber.archivedAt) return []
     return subscriber.deliveryDates.flatMap((deliveryDate) => {
-      const stop = toSubscriptionStop(subscriber, deliveryDate)
+      const stop = toSubscriptionStop(subscriber, deliveryDate, store)
       return stop ? [stop] : []
     })
   })
@@ -31,13 +32,14 @@ export async function listSubscriptionStopsByIds(ids: string[]): Promise<Plannab
   const subscribers = new Map(
     (await listLocatedSubscribers()).map((subscriber) => [subscriber.id, subscriber]),
   )
+  const store = await readClosureStore()
 
   return wanted.flatMap((stop) => {
     const subscriber = subscribers.get(stop.subscriberId)
     if (!subscriber || subscriber.archivedAt || !subscriber.deliveryDates.includes(stop.deliveryDate)) {
       return []
     }
-    const planned = toSubscriptionStop(subscriber, stop.deliveryDate)
+    const planned = toSubscriptionStop(subscriber, stop.deliveryDate, store)
     return planned ? [planned] : []
   })
 }
@@ -45,8 +47,9 @@ export async function listSubscriptionStopsByIds(ids: string[]): Promise<Plannab
 function toSubscriptionStop(
   subscriber: Subscriber,
   deliveryDate: string,
+  store: Awaited<ReturnType<typeof readClosureStore>>,
 ): PlannableOrder | null {
-  if (subscriberClosedOn(subscriber, deliveryDate)) return null
+  if (subscriberClosedOn(subscriber, deliveryDate, store)) return null
 
   return {
     id: subscriptionStopId(subscriber.id, deliveryDate),

@@ -1,5 +1,5 @@
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
-import { subscriberClosedOn } from "@/lib/bakery-closures"
+import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import { listDeliveryTimes } from "@/lib/delivery-log"
 import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { readDriverHome, type DriverHome } from "@/lib/driver-home"
@@ -56,7 +56,7 @@ const SUBSCRIPTION_ID = /^sub:([^:]+):/
 const PICKUP_ID = /^pick:([^:]+):/
 
 export async function listDriverStops(day: string): Promise<DriverStop[]> {
-  const [orders, subscribers, partners, catalog, deliveredAt, home, eveningRecords, portals] =
+  const [orders, subscribers, partners, catalog, deliveredAt, home, eveningRecords, portals, closures] =
     await Promise.all([
       listStoredOrders(),
       listSubscribers({ published: true }),
@@ -66,6 +66,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
       readDriverHome(),
       listEveningOrderRecords(),
       listB2bPortals(),
+      readClosureStore(),
     ])
   const eveningOrders = new Map(
     [...eveningRecords].map(([key, record]) => [key, currentEveningLines(record)]),
@@ -151,7 +152,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
       }
     })
 
-  const subscriptions: DriverStop[] = subscriptionStops(subscribers)
+  const subscriptions: DriverStop[] = (await subscriptionStops(subscribers))
     .filter((stop) => stop.deliveryDate === day)
     .flatMap((stop): DriverStop[] => {
       const subscriberId = SUBSCRIPTION_ID.exec(stop.id)?.[1] ?? ""
@@ -220,7 +221,7 @@ export async function listDriverStops(day: string): Promise<DriverStop[]> {
     const id = `sub:${subscriberId}:${day}`
     if (scheduled.has(id)) continue
     const subscriber = subscriberById.get(subscriberId)
-    if (!subscriber || subscriberClosedOn(subscriber, orderDay)) continue
+    if (!subscriber || subscriberClosedOn(subscriber, orderDay, closures)) continue
     const added: DriverStop = {
       id,
       number: "Або",

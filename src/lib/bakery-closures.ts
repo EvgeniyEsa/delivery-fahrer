@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { cache } from "react"
+
 import { bakeryCodeForArticle, splitProductArticle, type BakeryCode } from "@/lib/product-article"
+import { readStoredText, writeDataText } from "@/lib/stored-json"
 import type { Subscriber, SubscriberProduct } from "@/lib/subscriber-types"
 
 export type { BakeryCode }
@@ -52,19 +54,20 @@ const CLOSURE_DAYS: Array<{ month: number; day: number; closed: BakeryCode[] }> 
 ]
 
 const FILE = path.join(process.cwd(), "data", "bakery-closures.json")
+const OBJECT = "bakery-closures.json"
 const BAKERY_CODES: BakeryCode[] = ["H", "M", "K"]
 
-type Store = {
+export type ClosureStore = {
   annual: Record<string, BakeryCode[]>
   blocked: string[]
+  updatedAt: string
 }
 
 const CLOSED_BY_MONTH_DAY = new Map(
   CLOSURE_DAYS.map((entry) => [monthDayKey(entry.month, entry.day), entry.closed]),
 )
 
-export function closureRows() {
-  const store = readStore()
+export function closureRows(store: ClosureStore) {
   return CLOSURE_DAYS.map((entry) => {
     const key = monthDayKey(entry.month, entry.day)
     const closed = store.annual[key] ?? entry.closed
@@ -76,23 +79,22 @@ export function closureRows() {
   })
 }
 
-export function blockedOrderDays() {
-  return readStore().blocked
+export function blockedOrderDays(store: ClosureStore) {
+  return store.blocked
 }
 
-export function closedBakeriesOn(isoDate: string) {
+export function closedBakeriesOn(isoDate: string, store: ClosureStore) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
   if (!match?.[2] || !match[3]) return new Set<BakeryCode>()
-  const store = readStore()
   if (store.blocked.includes(isoDate)) return new Set<BakeryCode>(BAKERY_CODES)
   const key = `${match[2]}-${match[3]}`
   if (Object.prototype.hasOwnProperty.call(store.annual, key)) return new Set(store.annual[key] ?? [])
   return new Set(CLOSED_BY_MONTH_DAY.get(key) ?? [])
 }
 
-export function subscriberClosedOn(subscriber: Subscriber, isoDate: string) {
-  if (blockedOrderDays().includes(isoDate)) return true
-  const closed = closedBakeriesOn(isoDate)
+export function subscriberClosedOn(subscriber: Subscriber, isoDate: string, store: ClosureStore) {
+  if (store.blocked.includes(isoDate)) return true
+  const closed = closedBakeriesOn(isoDate, store)
   if (closed.size === 0) return false
   const codes = subscriberBakeryCodes(subscriber)
   return codes.length > 0 && codes.every((code) => closed.has(code))
@@ -109,7 +111,7 @@ export async function toggleAnnualBakery(monthDay: string, code: BakeryCode) {
     return { ok: false as const, error: "Этот день нельзя переключить." }
   }
   if (!BAKERY_CODES.includes(code)) return { ok: false as const, error: "Пекарня не найдена." }
-  const store = readStore()
+  const store = copyStore(await readClosureStore())
   const current = new Set(store.annual[monthDay] ?? CLOSED_BY_MONTH_DAY.get(monthDay) ?? [])
   if (current.has(code)) current.delete(code)
   else current.add(code)
@@ -121,7 +123,7 @@ export async function toggleAnnualBakery(monthDay: string, code: BakeryCode) {
 
 export async function blockOrderDay(isoDate: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return { ok: false as const, error: "Выберите дату." }
-  const store = readStore()
+  const store = copyStore(await readClosureStore())
   if (!store.blocked.includes(isoDate)) store.blocked.push(isoDate)
   store.blocked.sort()
   const written = await writeStore(store)
@@ -131,18 +133,43 @@ export async function blockOrderDay(isoDate: string) {
 
 export async function unblockOrderDay(isoDate: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return { ok: false as const, error: "Выберите дату." }
-  const store = readStore()
+  const store = copyStore(await readClosureStore())
   store.blocked = store.blocked.filter((day) => day !== isoDate)
   const written = await writeStore(store)
   if (!written) return { ok: false as const, error: "Не удалось открыть день." }
   return { ok: true as const, blocked: store.blocked }
 }
 
-function readStore(): Store {
+export const readClosureStore = cache(async function readClosureStore(): Promise<ClosureStore> {
+  const [localText, remoteText] = await Promise.all([readLocalText(), readStoredText(OBJECT)])
+  return preferNewer(parseStore(localText), parseStore(remoteText))
+})
+
+function preferNewer(local: ClosureStore | null, remote: ClosureStore | null) {
+  if (!local) return remote ?? emptyStore()
+  if (!remote) return local
+  if (remote.updatedAt > local.updatedAt) return remote
+  return local
+}
+
+function emptyStore(): ClosureStore {
+  return { annual: {}, blocked: [], updatedAt: "" }
+}
+
+function copyStore(store: ClosureStore): ClosureStore {
+  return {
+    annual: { ...store.annual },
+    blocked: [...store.blocked],
+    updatedAt: store.updatedAt,
+  }
+}
+
+function parseStore(text: string | null): ClosureStore | null {
+  if (!text) return null
   try {
-    const parsed: unknown = JSON.parse(readFileSync(FILE, "utf8"))
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { annual: {}, blocked: [] }
-    const record = parsed as { annual?: unknown; blocked?: unknown }
+    const parsed: unknown = JSON.parse(text)
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null
+    const record = parsed as { annual?: unknown; blocked?: unknown; updatedAt?: unknown }
     const annual: Record<string, BakeryCode[]> = {}
     if (record.annual && typeof record.annual === "object" && !Array.isArray(record.annual)) {
       for (const [key, value] of Object.entries(record.annual)) {
@@ -153,20 +180,35 @@ function readStore(): Store {
     const blocked = Array.isArray(record.blocked)
       ? record.blocked.filter((day): day is string => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day))
       : []
-    return { annual, blocked: [...new Set(blocked)].sort() }
+    const updatedAt = typeof record.updatedAt === "string" ? record.updatedAt : ""
+    return { annual, blocked: [...new Set(blocked)].sort(), updatedAt }
   } catch {
-    return { annual: {}, blocked: [] }
+    return null
   }
 }
 
-async function writeStore(store: Store) {
+async function readLocalText() {
+  try {
+    return await readFile(FILE, "utf8")
+  } catch {
+    return null
+  }
+}
+
+async function writeStore(store: ClosureStore) {
+  store.updatedAt = new Date().toISOString()
+  const body = `${JSON.stringify(store, null, 2)}\n`
+  let local = false
   try {
     await mkdir(path.dirname(FILE), { recursive: true })
-    await writeFile(FILE, `${JSON.stringify(store, null, 2)}\n`)
-    return true
+    await writeFile(FILE, body)
+    local = true
   } catch {
-    return false
+    local = false
   }
+  const remote = await writeDataText(OBJECT, body)
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY) return remote
+  return local || remote
 }
 
 function subscriberBakeryCodes(subscriber: Subscriber) {

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
-import { closedBakeriesOn, subscriberClosedOn } from "@/lib/bakery-closures"
+import { readClosureStore, closedBakeriesOn, subscriberClosedOn } from "@/lib/bakery-closures"
 import { todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
@@ -214,7 +214,7 @@ export async function ensureDueInvoices() {
           invoice.periodTo === period.to,
       )
       if (exists) continue
-      const draft = composeInvoiceDraft(context, key, period.from, period.to)
+      const draft = await composeInvoiceDraft(context, key, period.from, period.to)
       if (!draft.ok) continue
       const missing = draft.draft.lines.filter((line) => !line.gross)
       if (missing.length > 0) {
@@ -273,7 +273,7 @@ export async function buildInvoiceDraft(input: {
     return { ok: false, error: message }
   }
   const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
-  return composeInvoiceDraft(
+  return await composeInvoiceDraft(
     { subscribers, portals, eveningOrders, index: priceIndex(catalog) },
     input.clientKey,
     input.from,
@@ -281,7 +281,7 @@ export async function buildInvoiceDraft(input: {
   )
 }
 
-function composeInvoiceDraft(
+async function composeInvoiceDraft(
   context: {
     subscribers: Subscriber[]
     portals: Awaited<ReturnType<typeof listB2bPortals>>
@@ -291,8 +291,9 @@ function composeInvoiceDraft(
   clientKeyValue: string,
   from: string,
   to: string,
-): { ok: true; draft: InvoiceDraft } | { ok: false; error: string } {
+): Promise<{ ok: true; draft: InvoiceDraft } | { ok: false; error: string }> {
   const { subscribers, portals, eveningOrders, index } = context
+  const closures = await readClosureStore()
   const named = subscribers.filter((subscriber) => clientKey(subscriber.name) === clientKeyValue)
   if (named.length === 0) return { ok: false, error: "Клиент не найден." }
   const cards = named.filter((subscriber) => !subscriber.archivedAt)
@@ -329,7 +330,7 @@ function composeInvoiceDraft(
       let ordered = false
       for (let date = from; date <= to; date = addDays(date, 1)) {
         const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-        if (lines.length === 0 || lieferscheinClosed(lines, date)) continue
+        if (lines.length === 0 || lieferscheinClosed(lines, date, closures)) continue
         ordered = true
         deliveryDays.add(date)
         for (const line of lines) addProduct(line, 1, "Kockartz")
@@ -339,7 +340,7 @@ function composeInvoiceDraft(
     }
 
     const dates = card.deliveryDates.filter(
-      (date) => date >= from && date <= to && !subscriberClosedOn(card, date),
+      (date) => date >= from && date <= to && !subscriberClosedOn(card, date, closures),
     )
     if (dates.length > 0) {
       active.push(card)
@@ -352,7 +353,7 @@ function composeInvoiceDraft(
     for (let date = from; date <= to; date = addDays(date, 1)) {
       if (standing.has(date)) continue
       const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-      if (lines.length === 0 || lieferscheinClosed(lines, date)) continue
+      if (lines.length === 0 || lieferscheinClosed(lines, date, closures)) continue
       extra = true
       deliveryDays.add(date)
       for (const line of lines) addProduct(line, 1, "Moss")
@@ -477,8 +478,9 @@ export async function removeInvoice(id: string) {
 function lieferscheinClosed(
   lines: Array<{ article: string }>,
   date: string,
+  closures: Awaited<ReturnType<typeof readClosureStore>>,
 ) {
-  const closed = closedBakeriesOn(date)
+  const closed = closedBakeriesOn(date, closures)
   if (closed.size === 0) return false
   const codes = lines.flatMap((line) => {
     const code = bakeryCodeForArticle(line.article)

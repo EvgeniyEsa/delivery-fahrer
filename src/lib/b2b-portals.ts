@@ -1,7 +1,7 @@
 import path from "node:path"
 
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
-import { closedBakeriesOn } from "@/lib/bakery-closures"
+import { closedBakeriesOn, readClosureStore } from "@/lib/bakery-closures"
 import { eveningOrderKey, listEveningOrderRecords, currentEveningLines, type EveningLine } from "@/lib/evening-orders"
 import { mossOrderDeadline } from "@/lib/moss-orders"
 import { clientOrderStillOpen, LANDHAUS_SUBSCRIBER_ID } from "@/lib/order-changes"
@@ -90,32 +90,33 @@ export function portalOrderBounds() {
   return { min: today, max: `${horizon.slice(0, 7)}-${String(endDay).padStart(2, "0")}` }
 }
 
-export function portalDayClosed(isoDate: string, bakery: PortalBakery = "Kockartz") {
-  return closedBakeriesOn(isoDate).has(bakery === "Moss" ? "M" : "K")
+export async function portalDayClosed(isoDate: string, bakery: PortalBakery = "Kockartz") {
+  const closed = closedBakeriesOn(isoDate, await readClosureStore())
+  return closed.has(bakery === "Moss" ? "M" : "K")
 }
 
-export function portalOrderDayAllowed(isoDate: string, bakery: PortalBakery = "Kockartz") {
+export async function portalOrderDayAllowed(isoDate: string, bakery: PortalBakery = "Kockartz") {
   const { min, max } = portalOrderBounds()
-  return /^\d{4}-\d{2}-\d{2}$/.test(isoDate) && isoDate >= min && isoDate <= max && !portalDayClosed(isoDate, bakery)
+  return /^\d{4}-\d{2}-\d{2}$/.test(isoDate) && isoDate >= min && isoDate <= max && !(await portalDayClosed(isoDate, bakery))
 }
 
-export function defaultPortalOrderDay(bakery: PortalBakery = "Kockartz") {
+export async function defaultPortalOrderDay(bakery: PortalBakery = "Kockartz") {
   const tomorrow = tomorrowInBerlin()
   const { max } = portalOrderBounds()
   if (bakery === "Moss") {
     for (let day = tomorrow; day <= max; day = addDays(day, 1)) {
-      if (portalOrderDayAllowed(day, bakery) && clientOrderStillOpen("Moss", day)) return day
+      if ((await portalOrderDayAllowed(day, bakery)) && clientOrderStillOpen("Moss", day)) return day
     }
   }
-  if (portalOrderDayAllowed(tomorrow, bakery)) return tomorrow
+  if (await portalOrderDayAllowed(tomorrow, bakery)) return tomorrow
   for (let day = tomorrow; day <= max; day = addDays(day, 1)) {
-    if (portalOrderDayAllowed(day, bakery)) return day
+    if (await portalOrderDayAllowed(day, bakery)) return day
   }
   return tomorrow
 }
 
-export function chosenPortalOrderDay(requested: string | undefined, bakery: PortalBakery = "Kockartz") {
-  if (requested && portalOrderDayAllowed(requested, bakery)) return requested
+export async function chosenPortalOrderDay(requested: string | undefined, bakery: PortalBakery = "Kockartz") {
+  if (requested && (await portalOrderDayAllowed(requested, bakery))) return requested
   return defaultPortalOrderDay(bakery)
 }
 

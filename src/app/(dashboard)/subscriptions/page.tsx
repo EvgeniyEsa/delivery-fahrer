@@ -6,7 +6,7 @@ import { MossOrderCard } from "@/components/moss-order-card"
 import { SubscriberBoard } from "@/components/subscriber-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { subscriberClosedOn, subscriberUsesMoss } from "@/lib/bakery-closures"
+import { readClosureStore, subscriberClosedOn, subscriberUsesMoss } from "@/lib/bakery-closures"
 import { listB2bPortals } from "@/lib/b2b-portals"
 import { addDays, formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrderRecords, listEveningOrders } from "@/lib/evening-orders"
@@ -67,7 +67,11 @@ async function SubscriberWorkspace() {
     )
   }
 
-  const [catalog, eveningOrders] = await Promise.all([listProducts(), listEveningOrders()])
+  const [catalog, eveningOrders, closures] = await Promise.all([
+    listProducts(),
+    listEveningOrders(),
+    readClosureStore(),
+  ])
   const bakeryOrder = ["Heidbüchel", "Moss", "Kockartz"]
   const products = catalog
     .filter(
@@ -100,7 +104,7 @@ async function SubscriberWorkspace() {
           day,
           label: formatDeliveryDay(day),
           clients: mossClients.flatMap((subscriber) => {
-            if (!subscriber.deliveryDates.includes(day) || subscriberClosedOn(subscriber, day)) return []
+            if (!subscriber.deliveryDates.includes(day) || subscriberClosedOn(subscriber, day, closures)) return []
             const evening = eveningOrders.get(eveningOrderKey(subscriber.id, day))
             const lines = evening && evening.length > 0 ? evening : subscriber.products
             if (lines.length === 0) return []

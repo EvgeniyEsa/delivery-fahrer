@@ -53,6 +53,15 @@ async function LieferscheineBody({ params }: { params: Promise<{ token: string }
     portalRolls(portal.bakery),
     portalLieferscheine(portal.subscriberId),
   ])
+  const editable = new Set<string>()
+  for (const note of notes) {
+    if (
+      (await portalOrderDayAllowed(note.day, portal.bakery)) &&
+      clientOrderStillOpen(portal.bakery, note.day, new Date(), portal.subscriberId)
+    ) {
+      editable.add(note.day)
+    }
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8 print:max-w-none print:gap-0 print:px-0 print:py-0">
@@ -83,8 +92,7 @@ async function LieferscheineBody({ params }: { params: Promise<{ token: string }
                 lines={portalNote(rolls, note.lines)}
                 versions={note.versions}
               />
-              {portalOrderDayAllowed(note.day, portal.bakery) &&
-              clientOrderStillOpen(portal.bakery, note.day, new Date(), portal.subscriberId) ? (
+              {editable.has(note.day) ? (
                 <Button
                   className="h-12 text-base print:hidden"
                   render={<Link href={`/order/${token}?date=${note.day}#top`} />}
