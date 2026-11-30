@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { todayInBerlin } from "@/lib/delivery-date"
 import { hasOfficeSession } from "@/lib/office-session"
-import { addLedgerEntry, ledgerStock, listLedgerEntries, removeLedgerEntry } from "@/lib/printen-ledger"
+import { addLedgerEntry, ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
 import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerKind } from "@/lib/printen-ledger-types"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -55,15 +55,6 @@ export async function setLedgerRemainder(formData: FormData) {
     amount: 0,
   })
   if (!saved.ok) return
-  revalidatePath("/ledger")
-  revalidatePath("/printen")
-}
-
-export async function deleteLedgerEntry(formData: FormData) {
-  if (!(await hasOfficeSession())) return
-  const id = String(formData.get("id") ?? "").trim()
-  if (!id) return
-  await removeLedgerEntry(id)
   revalidatePath("/ledger")
   revalidatePath("/printen")
 }
