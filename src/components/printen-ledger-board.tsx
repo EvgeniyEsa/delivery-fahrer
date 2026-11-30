@@ -40,6 +40,10 @@ export function PrintenLedgerBoard({
 
   return (
     <div className="flex flex-col gap-6">
+      <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+        <p className="text-sm text-muted-foreground">Продажи Amazon</p>
+        <p className="text-xl font-semibold tabular-nums">{formatPrice(0)}</p>
+      </section>
       <section className="grid gap-3 sm:grid-cols-4">
         <Summary label="Закупки" value={formatPrice(purchases)} />
         <Summary label="Расходы" value={formatPrice(expenses)} />
@@ -56,7 +60,7 @@ export function PrintenLedgerBoard({
             <h2 className="font-medium">Остатки</h2>
             <p className="text-sm text-muted-foreground">Bearbeiten пишет, сколько штук ещё лежит.</p>
           </div>
-          <p className="text-sm font-medium whitespace-nowrap">{piecesLeft} шт. на остатке</p>
+          <p className="text-sm font-medium whitespace-nowrap text-green-600">{piecesLeft} шт. на остатке</p>
         </header>
         <div className="flex flex-col pb-2">
           {groupStock(stock).map((group) => (
@@ -303,9 +307,9 @@ function DocumentView({ entry, onClose }: { entry: LedgerEntry; onClose: () => v
 }
 
 function monthTitle(month: string) {
-  const [year, monthNumber] = month.split("-").map(Number)
-  return new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "Europe/Berlin" }).format(
-    new Date(Date.UTC(year, monthNumber - 1, 1, 12)),
+  const monthNumber = Number(month.split("-")[1])
+  return new Intl.DateTimeFormat("ru-RU", { month: "long", timeZone: "Europe/Berlin" }).format(
+    new Date(Date.UTC(2026, monthNumber - 1, 1, 12)),
   )
 }
 
