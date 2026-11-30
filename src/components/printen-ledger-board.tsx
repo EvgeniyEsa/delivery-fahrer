@@ -1,204 +1,35 @@
-"use client"
-
-import { useState } from "react"
-
-import { setLedgerRemainder } from "@/app/(dashboard)/ledger/actions"
-import { Button } from "@/components/ui/button"
-import { type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
-import type { PrintenPrice } from "@/lib/printen-prices"
+import type { LedgerEntry } from "@/lib/printen-ledger-types"
 import { formatPrice } from "@/lib/product-types"
 
-const FILTERS = [
-  { id: "all", label: "Всё" },
-  { id: "purchase", label: "Закупки" },
-  { id: "sale", label: "Продажи" },
-  { id: "expense", label: "Расходы" },
-] as const
+export function PrintenLedgerBoard({ entries }: { entries: LedgerEntry[] }) {
+  const sales = entries.filter((item) => item.kind === "sale" && item.amount > 0)
 
-export function PrintenLedgerBoard({
-  entries,
-  stock,
-  purchases,
-  expenses,
-  sales,
-  spent,
-  prices,
-}: {
-  entries: LedgerEntry[]
-  stock: StockRow[]
-  purchases: number
-  expenses: number
-  sales: number
-  spent: number
-  prices: PrintenPrice[]
-}) {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all")
-  const visible = entries.filter((item) => filter === "all" || item.kind === filter)
-  const piecesLeft = stock.reduce((sum, row) => sum + Math.max(row.left, 0), 0)
+  if (sales.length === 0) {
+    return <p className="text-sm text-muted-foreground">Продаж пока нет.</p>
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <section className="grid gap-3 sm:grid-cols-4">
-        <Summary label="Закупки" value={formatPrice(purchases)} />
-        <Summary label="Расходы" value={formatPrice(expenses)} />
-        <Summary label="Затраты" value={formatPrice(spent)} />
-        <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} hint={`${piecesLeft} шт. на остатке`} />
-      </section>
-
-      <section className="rounded-xl bg-card ring-1 ring-foreground/10">
-        <header className="px-4 py-3">
-          <h2 className="font-medium">Остатки</h2>
-          <p className="text-sm text-muted-foreground">Bearbeiten пишет, сколько штук ещё лежит.</p>
-        </header>
-        <div className="flex flex-col pb-2">
-          {groupStock(stock).map((group) => (
-            <div key={group.party}>
-              <h3 className="px-4 pt-3 pb-1 text-sm font-semibold">{group.party}</h3>
-              {group.rows.map((row) => (
-                <RemainderRow key={row.key} row={row} />
-              ))}
-            </div>
+    <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
+      <table className="w-full text-left text-sm">
+        <thead className="text-muted-foreground">
+          <tr>
+            <th className="px-4 py-2 font-medium">Когда</th>
+            <th className="px-4 py-2 font-medium">Товар</th>
+            <th className="px-4 py-2 text-right font-medium">Шт.</th>
+            <th className="px-4 py-2 text-right font-medium">Сумма</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sales.map((item) => (
+            <tr key={item.id} className="border-t">
+              <td className="px-4 py-2 whitespace-nowrap">{item.label}</td>
+              <td className="px-4 py-2">{item.item}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{item.quantity ?? "—"}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{formatPrice(item.amount)}</td>
+            </tr>
           ))}
-        </div>
-      </section>
-
-      <section className="flex flex-col gap-3">
-        <div className="flex flex-wrap gap-2">
-          {FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setFilter(item.id)}
-              className={`h-9 rounded-lg px-3 text-sm ${filter === item.id ? "bg-foreground text-background" : "bg-muted"}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2 font-medium">Когда</th>
-                <th className="px-4 py-2 font-medium">Что</th>
-                <th className="px-4 py-2 font-medium">Товар</th>
-                <th className="px-4 py-2 text-right font-medium">Шт.</th>
-                <th className="px-4 py-2 text-right font-medium">Сумма</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((item) => (
-                <tr key={item.id} className="border-t">
-                  <td className="px-4 py-2 whitespace-nowrap">{item.label}</td>
-                  <td className="px-4 py-2">
-                    {kindLabel(item.kind)} · {item.party}
-                  </td>
-                  <td className="px-4 py-2">{item.item}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{item.quantity ?? "—"}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{formatPrice(item.amount)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <details className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-        <summary className="cursor-pointer font-medium">Прайс Heidbüchel</summary>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Колонка кг и колонка 200 г. У штучных товаров во второй колонке цена за штуку.
-        </p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="py-2 font-medium">Товар</th>
-                <th className="py-2 text-right font-medium">€/кг</th>
-                <th className="py-2 text-right font-medium">€/200 г или штука</th>
-              </tr>
-            </thead>
-            <tbody>
-              {prices.map((price) => (
-                <tr key={price.item} className="border-t">
-                  <td className="py-2 pr-3">{price.item}</td>
-                  <td className="py-2 text-right tabular-nums">{price.perKg == null ? "—" : formatPrice(price.perKg)}</td>
-                  <td className="py-2 text-right tabular-nums">{price.perBag == null ? "—" : formatPrice(price.perBag)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+        </tbody>
+      </table>
     </div>
   )
-}
-
-const STOCK_ORDER = ["Heidbüchel", "Kockartz", "Moss"]
-
-function groupStock(stock: StockRow[]) {
-  return STOCK_ORDER.flatMap((party) => {
-    const rows = stock.filter((row) => row.party === party)
-    return rows.length > 0 ? [{ party, rows }] : []
-  })
-}
-
-function RemainderRow({ row }: { row: StockRow }) {
-  const [editing, setEditing] = useState(false)
-  const [left, setLeft] = useState(row.left === 0 ? "" : String(row.left))
-
-  return (
-    <div className="flex items-center gap-3 border-t px-4 py-2">
-      <span className="min-w-0 flex-1">{row.item}</span>
-      {editing ? (
-        <form action={setLedgerRemainder} onSubmit={() => setEditing(false)} className="flex items-center gap-2">
-          <input type="hidden" name="party" value={row.party} />
-          <input type="hidden" name="item" value={row.item} />
-          <input
-            name="left"
-            value={left}
-            onChange={(event) => setLeft(event.target.value.replace(/\D/g, "").slice(0, 4))}
-            inputMode="numeric"
-            aria-label={`Остаток ${row.item}`}
-            className="h-9 w-16 rounded-lg border bg-background text-center tabular-nums"
-          />
-          <Button type="submit" size="sm">
-            OK
-          </Button>
-        </form>
-      ) : (
-        <>
-          <span className={`w-10 text-right font-medium tabular-nums ${row.left < 0 ? "text-destructive" : ""}`}>
-            {row.left === 0 ? "" : row.left}
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setLeft(row.left === 0 ? "" : String(row.left))
-              setEditing(true)
-            }}
-          >
-            Bearbeiten
-          </Button>
-        </>
-      )}
-    </div>
-  )
-}
-
-function Summary({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <article className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="text-xl font-semibold tabular-nums">{value}</p>
-      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
-    </article>
-  )
-}
-
-function kindLabel(kind: LedgerKind) {
-  if (kind === "purchase") return "Закупка"
-  if (kind === "sale") return "Продажа"
-  return "Расход"
 }
