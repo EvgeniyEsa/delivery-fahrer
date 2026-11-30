@@ -2,7 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react"
 
-import { deleteLedgerEntry, saveLedgerEntry, type LedgerFormState } from "@/app/(dashboard)/ledger/actions"
+import { deleteLedgerEntry, saveLedgerEntry, setLedgerRemainder, type LedgerFormState } from "@/app/(dashboard)/ledger/actions"
 import { Button } from "@/components/ui/button"
 import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
 import type { PrintenPrice } from "@/lib/printen-prices"
@@ -64,33 +64,17 @@ export function PrintenLedgerBoard({
       <section className="rounded-xl bg-card ring-1 ring-foreground/10">
         <header className="px-4 py-3">
           <h2 className="font-medium">Остатки</h2>
-          <p className="text-sm text-muted-foreground">Куплено минус записанные продажи. Пока продажи не внесены, здесь вся закупка.</p>
+          <p className="text-sm text-muted-foreground">Bearbeiten пишет, сколько штук ещё лежит.</p>
         </header>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr>
-                <th className="px-4 py-2 font-medium">Пекарня</th>
-                <th className="px-4 py-2 font-medium">Товар</th>
-                <th className="px-4 py-2 text-right font-medium">Куплено</th>
-                <th className="px-4 py-2 text-right font-medium">Продано</th>
-                <th className="px-4 py-2 text-right font-medium">Остаток</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stock.map((row) => (
-                <tr key={row.key} className="border-t">
-                  <td className="px-4 py-2">{row.party}</td>
-                  <td className="px-4 py-2">{row.item}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{row.bought}</td>
-                  <td className="px-4 py-2 text-right tabular-nums">{row.sold}</td>
-                  <td className={`px-4 py-2 text-right font-medium tabular-nums ${row.left < 0 ? "text-destructive" : ""}`}>
-                    {row.left}
-                  </td>
-                </tr>
+        <div className="flex flex-col pb-2">
+          {groupStock(stock).map((group) => (
+            <div key={group.party}>
+              <h3 className="px-4 pt-3 pb-1 text-sm font-semibold">{group.party}</h3>
+              {group.rows.map((row) => (
+                <RemainderRow key={row.key} row={row} />
               ))}
-            </tbody>
-          </table>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -234,6 +218,60 @@ export function PrintenLedgerBoard({
           </table>
         </div>
       </details>
+    </div>
+  )
+}
+
+const STOCK_ORDER = ["Heidbüchel", "Kockartz", "Moss"]
+
+function groupStock(stock: StockRow[]) {
+  return STOCK_ORDER.flatMap((party) => {
+    const rows = stock.filter((row) => row.party === party)
+    return rows.length > 0 ? [{ party, rows }] : []
+  })
+}
+
+function RemainderRow({ row }: { row: StockRow }) {
+  const [editing, setEditing] = useState(false)
+  const [left, setLeft] = useState(String(row.left))
+
+  return (
+    <div className="flex items-center gap-3 border-t px-4 py-2">
+      <span className="min-w-0 flex-1">{row.item}</span>
+      {editing ? (
+        <form action={setLedgerRemainder} onSubmit={() => setEditing(false)} className="flex items-center gap-2">
+          <input type="hidden" name="party" value={row.party} />
+          <input type="hidden" name="item" value={row.item} />
+          <input
+            name="left"
+            value={left}
+            onChange={(event) => setLeft(event.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            aria-label={`Остаток ${row.item}`}
+            className="h-9 w-16 rounded-lg border bg-background text-center tabular-nums"
+          />
+          <Button type="submit" size="sm">
+            OK
+          </Button>
+        </form>
+      ) : (
+        <>
+          <span className={`w-10 text-right font-medium tabular-nums ${row.left < 0 ? "text-destructive" : ""}`}>
+            {row.left}
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setLeft(String(row.left))
+              setEditing(true)
+            }}
+          >
+            Bearbeiten
+          </Button>
+        </>
+      )}
     </div>
   )
 }

@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache"
 
+import { todayInBerlin } from "@/lib/delivery-date"
 import { hasOfficeSession } from "@/lib/office-session"
-import { addLedgerEntry, removeLedgerEntry } from "@/lib/printen-ledger"
+import { addLedgerEntry, ledgerStock, listLedgerEntries, removeLedgerEntry } from "@/lib/printen-ledger"
 import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerKind } from "@/lib/printen-ledger-types"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -32,6 +33,30 @@ export async function saveLedgerEntry(_previous: LedgerFormState, formData: Form
   revalidatePath("/ledger")
   revalidatePath("/printen")
   return { ok: true }
+}
+
+export async function setLedgerRemainder(formData: FormData) {
+  if (!(await canEditLedger())) return
+  const party = String(formData.get("party") ?? "").trim()
+  const item = String(formData.get("item") ?? "").trim()
+  const left = readQuantity(String(formData.get("left") ?? ""))
+  if (!(LEDGER_PARTIES as readonly string[]).includes(party) || !item || typeof left !== "number") return
+  const rows = ledgerStock(await listLedgerEntries())
+  const row = rows.find((entry) => entry.party === party && entry.item === item)
+  if (!row) return
+  const delta = row.left - left
+  if (delta === 0) return
+  const saved = await addLedgerEntry({
+    kind: delta > 0 ? "sale" : "purchase",
+    date: todayInBerlin(),
+    party,
+    item,
+    quantity: Math.abs(delta),
+    amount: 0,
+  })
+  if (!saved.ok) return
+  revalidatePath("/ledger")
+  revalidatePath("/printen")
 }
 
 export async function deleteLedgerEntry(formData: FormData) {
