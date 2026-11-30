@@ -92,7 +92,8 @@ export function invoiceNumber(year: number, serial: number) {
 }
 
 export function firstInvoiceSerial(year: number) {
-  return year === 2026 ? 1700 : 1
+  if (year === 2026) return 1765
+  return 1
 }
 
 export function closedBillingPeriods(segment: "b2b" | "b2c", today: string, start = "2026-11-01") {

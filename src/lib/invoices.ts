@@ -620,7 +620,7 @@ export async function upcomingInvoiceNumber() {
 }
 
 function nextSerial(sequence: Record<number, number>, year: number, invoices: Invoice[]) {
-  let serial = sequence[year] ?? firstInvoiceSerial(year)
+  let serial = Math.max(sequence[year] ?? 0, firstInvoiceSerial(year))
   for (const invoice of invoices) {
     const match = /^R(\d+)-(\d+)$/.exec(invoice.number)
     if (!match?.[1] || !match[2]) continue
