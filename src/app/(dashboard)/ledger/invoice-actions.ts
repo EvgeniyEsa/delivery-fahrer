@@ -6,7 +6,8 @@ import { todayInBerlin } from "@/lib/delivery-date"
 import { hasOfficeSession } from "@/lib/office-session"
 import { isPrintenItem, knownPurchaseNames, looseKey, parseExpenseDocument, parsePurchaseDocument, purchaseLineHolds, type ExpenseDraft, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
 import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
-import { addLedgerEntry, addLedgerPurchases, listLedgerEntries } from "@/lib/printen-ledger"
+import { savePrintenDocument } from "@/lib/printen-documents"
+import { addLedgerEntry, addLedgerPurchases, attachLedgerDocument, listLedgerEntries } from "@/lib/printen-ledger"
 import { EXPENSE_PARTIES, LEDGER_PARTIES } from "@/lib/printen-ledger-types"
 
 const MAX_BYTES = 8 * 1024 * 1024
@@ -96,12 +97,29 @@ export async function savePrintenExpense(_previous: InvoiceSaveState, formData: 
   if (!(EXPENSE_PARTIES as readonly string[]).includes(party)) return { ok: false, error: "Не понял рубрику расхода." }
   if (!item || item.length > 120) return { ok: false, error: "В счёте нет названия." }
   if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) return { ok: false, error: "В счёте нет итоговой суммы." }
+  const uploaded = formData.get("invoice")
+  const bytes = uploaded instanceof File && uploaded.size > 0 ? new Uint8Array(await uploaded.arrayBuffer()) : null
+  if (bytes && (bytes.byteLength > MAX_BYTES || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-")) {
+    return { ok: false, error: "Нужен файл PDF не больше 8 МБ." }
+  }
   const current = await listLedgerEntries()
-  const samePayment = current.some(
+  const samePayment = current.find(
     (entry) => entry.kind === "expense" && entry.party === party && entry.sort === date && entry.amount === amount,
   )
-  if (samePayment) return { ok: true, added: 0, skipped: 1 }
-  const saved = await addLedgerEntry({ kind: "expense", date, party, item, quantity: null, amount })
+  if (samePayment) {
+    if (bytes && !samePayment.documentId) {
+      const stored = await savePrintenDocument(samePayment.id, bytes)
+      if (!stored || !(await attachLedgerDocument(samePayment.id))) {
+        return { ok: false, error: "Не удалось сохранить файл счёта." }
+      }
+    }
+    revalidatePath("/ledger")
+    revalidatePath("/printen")
+    return { ok: true, added: 0, skipped: 1 }
+  }
+  const id = crypto.randomUUID()
+  if (bytes && !(await savePrintenDocument(id, bytes))) return { ok: false, error: "Не удалось сохранить файл счёта." }
+  const saved = await addLedgerEntry({ id, kind: "expense", date, party, item, quantity: null, amount, documentId: bytes ? id : null })
   if (!saved.ok) return saved
   revalidatePath("/ledger")
   revalidatePath("/printen")

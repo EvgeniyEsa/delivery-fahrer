@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
 import { setLedgerRemainder } from "@/app/(dashboard)/ledger/actions"
 import { Button } from "@/components/ui/button"
@@ -33,6 +33,8 @@ export function PrintenLedgerBoard({
   prices: PrintenPrice[]
 }) {
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all")
+  const [openMonth, setOpenMonth] = useState<string | null>(null)
+  const [openDocument, setOpenDocument] = useState<LedgerEntry | null>(null)
   const visible = entries.filter((item) => filter === "all" || item.kind === filter)
   const piecesLeft = stock.reduce((sum, row) => sum + Math.max(row.left, 0), 0)
 
@@ -45,7 +47,8 @@ export function PrintenLedgerBoard({
         <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} />
       </section>
 
-      <ExpenseMonths entries={entries} />
+      <ExpenseMonths entries={entries} openMonth={openMonth} onOpenMonth={setOpenMonth} onOpenDocument={setOpenDocument} />
+      {openDocument ? <DocumentView entry={openDocument} onClose={() => setOpenDocument(null)} /> : null}
 
       <section className="rounded-xl bg-card ring-1 ring-foreground/10">
         <header className="flex items-center justify-between gap-3 px-4 py-3">
@@ -201,32 +204,101 @@ function Summary({ label, value }: { label: string; value: string }) {
   )
 }
 
-function ExpenseMonths({ entries }: { entries: LedgerEntry[] }) {
-  const totals = new Map<string, number>()
+function ExpenseMonths({
+  entries,
+  openMonth,
+  onOpenMonth,
+  onOpenDocument,
+}: {
+  entries: LedgerEntry[]
+  openMonth: string | null
+  onOpenMonth: (month: string | null) => void
+  onOpenDocument: (entry: LedgerEntry) => void
+}) {
+  const grouped = new Map<string, LedgerEntry[]>()
   for (const item of entries) {
     if (item.kind !== "expense" || !/^\d{4}-\d{2}-\d{2}$/.test(item.sort)) continue
     const month = item.sort.slice(0, 7)
-    totals.set(month, Math.round(((totals.get(month) ?? 0) + item.amount) * 100) / 100)
+    grouped.set(month, [...(grouped.get(month) ?? []), item])
   }
-  const rows = [...totals.entries()].sort((left, right) => right[0].localeCompare(left[0]))
+  const rows = [...grouped.entries()].sort((left, right) => right[0].localeCompare(left[0]))
   if (rows.length === 0) return null
   return (
     <section className="rounded-xl bg-card ring-1 ring-foreground/10">
       <header className="px-4 py-3">
         <h2 className="font-medium">Расходы по месяцам</h2>
-        <p className="text-sm text-muted-foreground">Месяц берётся из даты оплаты. Сумма месяца — всё, что оплачено в нём.</p>
+        <p className="text-sm text-muted-foreground">Нажмите месяц, чтобы открыть документы. Нажмите документ, чтобы посмотреть его.</p>
       </header>
-      <table className="w-full text-left text-sm">
-        <tbody>
-          {rows.map(([month, amount]) => (
-            <tr key={month} className="border-t">
-              <td className="px-4 py-2 capitalize">{monthTitle(month)}</td>
-              <td className="px-4 py-2 text-right tabular-nums">{formatPrice(amount)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div>
+        {rows.map(([month, documents]) => {
+          const amount = documents.reduce((sum, item) => sum + item.amount, 0)
+          const open = openMonth === month
+          return (
+            <Fragment key={month}>
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => onOpenMonth(open ? null : month)}
+                className="flex w-full items-center justify-between gap-3 border-t px-4 py-2 text-left text-sm"
+              >
+                <span className="capitalize">{monthTitle(month)}</span>
+                <span className="tabular-nums">{formatPrice(Math.round(amount * 100) / 100)}</span>
+              </button>
+              {open ? (
+                <ul className="border-t bg-muted/40">
+                  {documents
+                    .slice()
+                    .sort((left, right) => right.sort.localeCompare(left.sort) || left.item.localeCompare(right.item, "ru"))
+                    .map((item) => (
+                      <li key={item.id} className="border-t first:border-t-0">
+                        <button type="button" onClick={() => onOpenDocument(item)} className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm">
+                          <span>
+                            {item.label} · {item.party} · {item.item}
+                          </span>
+                          <span className="shrink-0 tabular-nums">{formatPrice(item.amount)}</span>
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              ) : null}
+            </Fragment>
+          )
+        })}
+      </div>
     </section>
+  )
+}
+
+function DocumentView({ entry, onClose }: { entry: LedgerEntry; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={entry.item}
+        className="flex h-[min(90vh,900px)] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-card shadow-lg"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-start justify-between gap-3 border-b px-4 py-3">
+          <div>
+            <p className="font-medium">{entry.item}</p>
+            <p className="text-sm text-muted-foreground">
+              {entry.label} · {entry.party} · {formatPrice(entry.amount)}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-sm text-muted-foreground">
+            Закрыть
+          </button>
+        </header>
+        {entry.documentId ? (
+          <iframe title={entry.item} src={`/printen-document?id=${entry.documentId}`} className="min-h-0 flex-1 bg-white" />
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+            Файл этого документа в систему не загружался. В учёте есть только запись: {entry.item}, {formatPrice(entry.amount)}.
+          </div>
+        )}
+      </div>
+    </div>
   )
 }
 

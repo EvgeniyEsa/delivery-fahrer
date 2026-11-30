@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useActionState, useState } from "react"
 
 import { readPrintenInvoice, savePrintenExpense, savePrintenInvoice } from "@/app/(dashboard)/ledger/invoice-actions"
 import { Button } from "@/components/ui/button"
@@ -10,7 +10,14 @@ import { formatPrice } from "@/lib/product-types"
 export function PrintenInvoiceImport() {
   const [read, readAction, reading] = useActionState(readPrintenInvoice, null)
   const [saved, saveAction, saving] = useActionState(savePrintenInvoice, null)
-  const [expenseSaved, saveExpense, savingExpense] = useActionState(savePrintenExpense, null)
+  const [invoiceFile, setInvoiceFile] = useState<File | null>(null)
+  const [expenseSaved, saveExpense, savingExpense] = useActionState(
+    async (previous: Awaited<ReturnType<typeof savePrintenExpense>>, formData: FormData) => {
+      if (invoiceFile) formData.set("invoice", invoiceFile)
+      return savePrintenExpense(previous, formData)
+    },
+    null,
+  )
   const lines = read?.ok && read.document === "purchase" ? read.lines : []
   const needsDate = lines.some((line) => !line.date)
 
@@ -30,6 +37,7 @@ export function PrintenInvoiceImport() {
             type="file"
             accept="application/pdf,.pdf"
             required
+            onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)}
             className="h-10 rounded-lg border bg-background px-2 text-sm file:mr-3 file:border-0 file:bg-transparent file:text-sm"
           />
         </label>

@@ -47,6 +47,7 @@ yarn-error.log*
 /data/office-auth.json
 /data/bakery-closures.json
 /data/printen-ledger.json
+/data/printen-documents/
 /data/printen-access.json
 /data/public-origin.txt
 

@@ -233,18 +233,20 @@ export async function listLedgerEntries() {
 }
 
 export async function addLedgerEntry(input: {
+  id?: string
   kind: LedgerKind
   date: string
   party: string
   item: string
   quantity: number | null
   amount: number
+  documentId?: string | null
 }) {
   const current = await listLedgerEntries()
   const unitPrice =
     input.quantity && input.quantity > 0 ? roundMoney(input.amount / input.quantity) : null
   const next: LedgerEntry = {
-    id: crypto.randomUUID(),
+    id: input.id ?? crypto.randomUUID(),
     kind: input.kind,
     sort: input.date,
     label: formatLedgerDay(input.date),
@@ -253,6 +255,7 @@ export async function addLedgerEntry(input: {
     quantity: input.quantity,
     unitPrice,
     amount: input.amount,
+    documentId: input.documentId ?? null,
   }
   const saved = await writeStore({ updatedAt: "", entries: [next, ...current] })
   return saved ? { ok: true as const } : { ok: false as const, error: "Не удалось сохранить запись." }
@@ -288,6 +291,7 @@ export async function addLedgerPurchases(
       quantity: input.quantity,
       unitPrice: roundMoney(input.amount / input.quantity),
       amount: input.amount,
+      documentId: null,
     })
   }
   if (fresh.length === 0) return { ok: true as const, added: 0, skipped }
@@ -295,6 +299,15 @@ export async function addLedgerPurchases(
   return saved
     ? { ok: true as const, added: fresh.length, skipped }
     : { ok: false as const, error: "Не удалось сохранить накладную." }
+}
+
+export async function attachLedgerDocument(id: string) {
+  const current = await listLedgerEntries()
+  if (!current.some((item) => item.id === id)) return false
+  return writeStore({
+    updatedAt: "",
+    entries: current.map((item) => (item.id === id ? { ...item, documentId: id } : item)),
+  })
 }
 
 export async function removeLedgerEntry(id: string) {
@@ -376,7 +389,8 @@ function parseStore(value: unknown): Store | null {
     if (typeof row.amount !== "number" || !Number.isFinite(row.amount)) return []
     const quantity = typeof row.quantity === "number" && Number.isFinite(row.quantity) ? row.quantity : null
     const unitPrice = typeof row.unitPrice === "number" && Number.isFinite(row.unitPrice) ? row.unitPrice : null
-    return [{ ...row, quantity, unitPrice, amount: row.amount } as LedgerEntry]
+    const documentId = typeof row.documentId === "string" && /^[A-Za-z0-9-]{1,80}$/.test(row.documentId) ? row.documentId : null
+    return [{ ...row, quantity, unitPrice, amount: row.amount, documentId } as LedgerEntry]
   })
   return {
     updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",

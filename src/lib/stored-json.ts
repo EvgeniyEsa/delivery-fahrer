@@ -37,6 +37,24 @@ export async function readDataText(name: string) {
   return data.text()
 }
 
+export async function readStoredBytes(name: string) {
+  const supabase = client()
+  if (!supabase) return null
+  const { data, error } = await supabase.storage.from(BUCKET).download(name)
+  if (error || !data) return null
+  return new Uint8Array(await data.arrayBuffer())
+}
+
+export async function writeStoredBytes(name: string, bytes: Uint8Array, contentType: string) {
+  const supabase = client()
+  if (!supabase) return false
+  const { error } = await supabase.storage.from(BUCKET).upload(name, Buffer.from(bytes), {
+    contentType,
+    upsert: true,
+  })
+  return !error
+}
+
 export async function writeDataText(name: string, body: string) {
   const supabase = client()
   if (!supabase) return false

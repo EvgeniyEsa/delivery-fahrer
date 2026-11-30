@@ -10,6 +10,7 @@ export type LedgerEntry = {
   quantity: number | null
   unitPrice: number | null
   amount: number
+  documentId?: string | null
 }
 
 export type StockRow = {
