@@ -98,11 +98,6 @@ export function InvoiceDocument({
           {COMPANY.map((line) => (
             <div key={line}>{line}</div>
           ))}
-          <p className="mt-3 text-zinc-900">
-            Vielen Dank für Ihre Treue und Ihre Bestellungen bei uns.
-            <br />
-            Ihr Brötli-Team
-          </p>
         </div>
         <div className="sm:text-right">
           <div className="font-semibold text-zinc-900">Bankverbindung</div>
@@ -110,6 +105,11 @@ export function InvoiceDocument({
           <div>IBAN DE10 3904 0013 0118 4407 00</div>
           <div>BIC COBADEFXXX</div>
         </div>
+        <p className="text-zinc-900 sm:col-span-2">
+          Vielen Dank für Ihre Treue und Ihre Bestellungen bei uns.
+          <br />
+          Ihr Brötli-Team
+        </p>
       </footer>
     </article>
   )
