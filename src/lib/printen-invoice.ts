@@ -1,4 +1,4 @@
-import { LEDGER_PARTIES, type LedgerEntry } from "@/lib/printen-ledger-types"
+import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry } from "@/lib/printen-ledger-types"
 
 export type InvoiceParty = (typeof LEDGER_PARTIES)[number]
 
@@ -11,6 +11,53 @@ export type InvoiceLine = {
 }
 
 const MAX_LINES = 80
+
+export type ExpenseDraft = {
+  date: string
+  party: (typeof EXPENSE_PARTIES)[number]
+  item: string
+  amount: number
+  note: string
+}
+
+export function parseExpenseDocument(rows: string[]): { ok: true; expense: ExpenseDraft } | { ok: false; error: string } {
+  const text = rows.join("\n")
+  if (!/lizenzero|verpackungslizenz/i.test(text)) {
+    return { ok: false, error: "Не вижу в файле лицензию. Для пекарни нужна накладная с товаром, штуками и суммой." }
+  }
+  const debit = text.match(/(?:Fälligkeit|Faelligkeit|zahlbar bis|Abbuchung(?:sdatum)?|Valuta)\s*:?\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/i)
+  const issued = text.match(/Datum:\s*(\d{1,2})\.(\d{1,2})\.(\d{4})/)
+  const chosen = debit ?? issued
+  const date = chosen ? expenseDate(chosen[3], chosen[2], chosen[1]) : null
+  if (!date) return { ok: false, error: "В счёте нет даты оплаты." }
+  const gross = text.match(/Gesamtkosten:\s*(\d{1,5}(?:,\d{2})?)\s*€/)
+  const amount = gross ? Number(gross[1].replace(",", ".")) : null
+  if (amount == null || !Number.isFinite(amount) || amount <= 0) return { ok: false, error: "В счёте нет итоговой суммы." }
+  const number = text.match(/Rechnung Nr\.\s*(\d+)/)
+  const shown = `${chosen?.[1]}.${chosen?.[2]}.${chosen?.[3]}`
+  const note = debit
+    ? `Дата оплаты ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € входит в расходы этого месяца.`
+    : `Отдельной даты списания нет. Оплата SEPA Lastschrift, беру дату счёта ${shown}. Вся сумма входит в расходы этого месяца.`
+  return {
+    ok: true,
+    expense: {
+      date,
+      party: "Лицензия",
+      item: number ? `Verpackungslizenz, Rechnung ${number[1]}` : "Verpackungslizenz",
+      amount: Math.round(amount * 100) / 100,
+      note,
+    },
+  }
+}
+
+function expenseDate(year: string, month: string, day: string) {
+  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
+  const check = new Date(`${iso}T12:00:00Z`)
+  if (check.getUTCFullYear() !== Number(year) || check.getUTCMonth() + 1 !== Number(month) || check.getUTCDate() !== Number(day)) {
+    return null
+  }
+  return iso
+}
 
 export function parsePurchaseDocument(
   rows: string[],

@@ -4,15 +4,16 @@ import { revalidatePath } from "next/cache"
 
 import { todayInBerlin } from "@/lib/delivery-date"
 import { hasOfficeSession } from "@/lib/office-session"
-import { isPrintenItem, knownPurchaseNames, looseKey, parsePurchaseDocument, purchaseLineHolds, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
+import { isPrintenItem, knownPurchaseNames, looseKey, parseExpenseDocument, parsePurchaseDocument, purchaseLineHolds, type ExpenseDraft, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
 import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
-import { addLedgerPurchases, listLedgerEntries } from "@/lib/printen-ledger"
-import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
+import { addLedgerEntry, addLedgerPurchases, listLedgerEntries } from "@/lib/printen-ledger"
+import { EXPENSE_PARTIES, LEDGER_PARTIES } from "@/lib/printen-ledger-types"
 
 const MAX_BYTES = 8 * 1024 * 1024
 
 export type InvoiceReadState =
-  | { ok: true; party: InvoiceParty | null; lines: InvoiceLine[] }
+  | { ok: true; document: "purchase"; party: InvoiceParty | null; lines: InvoiceLine[] }
+  | { ok: true; document: "expense"; expense: ExpenseDraft }
   | { ok: false; error: string }
   | null
 
@@ -38,9 +39,13 @@ export async function readPrintenInvoice(_previous: InvoiceReadState, formData: 
   if (rows.length === 0) {
     return { ok: false, error: "В PDF нет текста. Нужна накладная, из которой можно скопировать текст, а не снимок." }
   }
+  const expense = parseExpenseDocument(rows)
+  if (expense.ok) return { ok: true, document: "expense", expense: expense.expense }
   const year = Number(todayInBerlin().slice(0, 4))
   const known = knownPurchaseNames(await listLedgerEntries(), null)
-  return parsePurchaseDocument(rows, known, year)
+  const purchase = parsePurchaseDocument(rows, known, year)
+  if (!purchase.ok) return purchase
+  return { ok: true, document: "purchase", party: purchase.party, lines: purchase.lines }
 }
 
 export async function savePrintenInvoice(_previous: InvoiceSaveState, formData: FormData): Promise<InvoiceSaveState> {
@@ -79,4 +84,26 @@ export async function savePrintenInvoice(_previous: InvoiceSaveState, formData: 
   revalidatePath("/ledger")
   revalidatePath("/printen")
   return saved
+}
+
+export async function savePrintenExpense(_previous: InvoiceSaveState, formData: FormData): Promise<InvoiceSaveState> {
+  if (!(await hasOfficeSession())) return { ok: false, error: "Нет доступа." }
+  const date = String(formData.get("date") ?? "")
+  const party = String(formData.get("party") ?? "")
+  const item = String(formData.get("item") ?? "").trim()
+  const amount = Math.round(Number(formData.get("amount")) * 100) / 100
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "В счёте нет даты оплаты." }
+  if (!(EXPENSE_PARTIES as readonly string[]).includes(party)) return { ok: false, error: "Не понял рубрику расхода." }
+  if (!item || item.length > 120) return { ok: false, error: "В счёте нет названия." }
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) return { ok: false, error: "В счёте нет итоговой суммы." }
+  const current = await listLedgerEntries()
+  const samePayment = current.some(
+    (entry) => entry.kind === "expense" && entry.party === party && entry.sort === date && entry.amount === amount,
+  )
+  if (samePayment) return { ok: true, added: 0, skipped: 1 }
+  const saved = await addLedgerEntry({ kind: "expense", date, party, item, quantity: null, amount })
+  if (!saved.ok) return saved
+  revalidatePath("/ledger")
+  revalidatePath("/printen")
+  return { ok: true, added: 1, skipped: 0 }
 }

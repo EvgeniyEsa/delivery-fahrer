@@ -2,7 +2,7 @@
 
 import { useActionState } from "react"
 
-import { readPrintenInvoice, savePrintenInvoice } from "@/app/(dashboard)/ledger/invoice-actions"
+import { readPrintenInvoice, savePrintenExpense, savePrintenInvoice } from "@/app/(dashboard)/ledger/invoice-actions"
 import { Button } from "@/components/ui/button"
 import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
 import { formatPrice } from "@/lib/product-types"
@@ -10,7 +10,8 @@ import { formatPrice } from "@/lib/product-types"
 export function PrintenInvoiceImport() {
   const [read, readAction, reading] = useActionState(readPrintenInvoice, null)
   const [saved, saveAction, saving] = useActionState(savePrintenInvoice, null)
-  const lines = read?.ok ? read.lines : []
+  const [expenseSaved, saveExpense, savingExpense] = useActionState(savePrintenExpense, null)
+  const lines = read?.ok && read.document === "purchase" ? read.lines : []
   const needsDate = lines.some((line) => !line.date)
 
   return (
@@ -18,7 +19,7 @@ export function PrintenInvoiceImport() {
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">Накладная</h2>
         <p className="text-sm text-muted-foreground">
-          PDF одной пекарни. Система читает товар, штуки и сумму. В учёт это попадает после «Записать закупки».
+          Пекарня: в закупки попадает только Printen. Лицензия и другие счета садятся в расходы месяца по дате оплаты.
         </p>
       </div>
       <form action={readAction} className="flex flex-wrap items-end gap-3">
@@ -45,7 +46,29 @@ export function PrintenInvoiceImport() {
         </p>
       ) : null}
       {saved && !saved.ok ? <p className="text-sm text-destructive">{saved.error}</p> : null}
-      {read?.ok ? (
+      {expenseSaved?.ok ? (
+        <p className="text-sm text-green-700">
+          {expenseSaved.added > 0 ? "Расход записан в месяц оплаты." : "Этот расход уже есть в учёте."}
+        </p>
+      ) : null}
+      {expenseSaved && !expenseSaved.ok ? <p className="text-sm text-destructive">{expenseSaved.error}</p> : null}
+      {read?.ok && read.document === "expense" ? (
+        <form action={saveExpense} className="flex flex-col gap-3">
+          <input type="hidden" name="date" value={read.expense.date} />
+          <input type="hidden" name="party" value={read.expense.party} />
+          <input type="hidden" name="item" value={read.expense.item} />
+          <input type="hidden" name="amount" value={read.expense.amount} />
+          <p className="text-sm">
+            {read.expense.party}: {read.expense.item}. {formatPrice(read.expense.amount)}. {read.expense.note}
+          </p>
+          <div>
+            <Button type="submit" disabled={savingExpense}>
+              {savingExpense ? "Записываю…" : "Записать в расходы"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {read?.ok && read.document === "purchase" ? (
         <form action={saveAction} className="flex flex-col gap-3">
           <div className="flex flex-wrap gap-3">
             {read.party ? (

@@ -45,6 +45,8 @@ export function PrintenLedgerBoard({
         <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} hint={`${piecesLeft} шт. на остатке`} />
       </section>
 
+      <ExpenseMonths entries={entries} />
+
       <section className="rounded-xl bg-card ring-1 ring-foreground/10">
         <header className="px-4 py-3">
           <h2 className="font-medium">Остатки</h2>
@@ -194,6 +196,42 @@ function Summary({ label, value, hint }: { label: string; value: string; hint?: 
       <p className="text-xl font-semibold tabular-nums">{value}</p>
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </article>
+  )
+}
+
+function ExpenseMonths({ entries }: { entries: LedgerEntry[] }) {
+  const totals = new Map<string, number>()
+  for (const item of entries) {
+    if (item.kind !== "expense" || !/^\d{4}-\d{2}-\d{2}$/.test(item.sort)) continue
+    const month = item.sort.slice(0, 7)
+    totals.set(month, Math.round(((totals.get(month) ?? 0) + item.amount) * 100) / 100)
+  }
+  const rows = [...totals.entries()].sort((left, right) => right[0].localeCompare(left[0]))
+  if (rows.length === 0) return null
+  return (
+    <section className="rounded-xl bg-card ring-1 ring-foreground/10">
+      <header className="px-4 py-3">
+        <h2 className="font-medium">Расходы по месяцам</h2>
+        <p className="text-sm text-muted-foreground">Месяц берётся из даты оплаты. Сумма месяца — всё, что оплачено в нём.</p>
+      </header>
+      <table className="w-full text-left text-sm">
+        <tbody>
+          {rows.map(([month, amount]) => (
+            <tr key={month} className="border-t">
+              <td className="px-4 py-2 capitalize">{monthTitle(month)}</td>
+              <td className="px-4 py-2 text-right tabular-nums">{formatPrice(amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+function monthTitle(month: string) {
+  const [year, monthNumber] = month.split("-").map(Number)
+  return new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "Europe/Berlin" }).format(
+    new Date(Date.UTC(year, monthNumber - 1, 1, 12)),
   )
 }
 
