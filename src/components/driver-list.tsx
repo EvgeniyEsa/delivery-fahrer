@@ -256,7 +256,7 @@ function routePoints(stops: DriverStop[], home: DriverHome): RouteMapPoint[] {
         id: stop.id,
         latitude: stop.latitude,
         longitude: stop.longitude,
-        kind: "stop" as const,
+        kind: stop.id.startsWith("pick:") ? "pickup" as const : "stop" as const,
         label: String(index + 1),
         title: stop.customer,
         detail: stop.address,

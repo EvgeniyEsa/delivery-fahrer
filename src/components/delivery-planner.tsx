@@ -73,6 +73,19 @@ function ordersOnDay(orders: PlannableOrder[], day: string) {
     })
 }
 
+function deliveryCount(stops: DeliveryStop[]) {
+  const count = stops.filter((stop) => !stop.id.startsWith("pick:")).length
+  const mod10 = count % 10
+  const mod100 = count % 100
+  const word =
+    mod10 === 1 && mod100 !== 11
+      ? "доставка"
+      : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)
+        ? "доставки"
+        : "доставок"
+  return `${count} ${word}`
+}
+
 function formatDistance(meters: number) {
   return `${(meters / 1000).toFixed(1)} км`
 }
@@ -168,8 +181,8 @@ export function DeliveryPlanner({
       id: depot.id,
       latitude: depot.latitude,
       longitude: depot.longitude,
-      kind: "depot",
-      label: "B",
+      kind: "home",
+      label: "Д",
       title: depot.name,
       detail: depot.address,
     }
@@ -178,7 +191,7 @@ export function DeliveryPlanner({
           id: stop.id,
           latitude: stop.latitude,
           longitude: stop.longitude,
-          kind: "stop",
+          kind: stop.id.startsWith("pick:") ? "pickup" : "stop",
           label: String(index + 1),
           title: `${index + 1}. ${stop.number} · ${stop.customer}`,
           detail: stop.address,
@@ -396,7 +409,7 @@ export function DeliveryPlanner({
             <CardTitle>Карта</CardTitle>
             <CardDescription>
               {plan
-                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${plan.stops.length} остановок · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам, с учётом односторонних" : ""}`
+                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${deliveryCount(plan.stops)} · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам, с учётом односторонних" : ""}`
                 : "На карте пекарня и выбранные адреса этого дня."}
             </CardDescription>
           </CardHeader>
@@ -444,11 +457,13 @@ function RouteOrder({
         Потяните номер заказа, чтобы поменять остановки местами. Ниже последней остановки отпустите на «Возврат».
       </p>
       <ol className="flex flex-col gap-2">
-        <li className="rounded-lg border px-3 py-2 text-sm">
+        <li className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm">
           <span className="font-medium">{plan.depotName}</span>
           <span className="mt-0.5 block text-muted-foreground">Старт · {plan.depotAddress}</span>
         </li>
-        {plan.stops.map((stop, index) => stop.id.startsWith("pick:") ? null : (
+        {plan.stops.map((stop, index) => {
+          const pickup = stop.id.startsWith("pick:")
+          return (
           <li
             key={stop.id}
             onDragOver={(event) => {
@@ -463,8 +478,10 @@ function RouteOrder({
               setOverId(null)
             }}
             className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
-              overId === stop.id ? "border-foreground bg-muted" : ""
-            } ${draggingId === stop.id ? "opacity-50" : ""}`}
+              pickup ? "border-orange-300 bg-orange-50" : ""
+            } ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
+              draggingId === stop.id ? "opacity-50" : ""
+            }`}
           >
             <button
               type="button"
@@ -478,7 +495,9 @@ function RouteOrder({
                 setDraggingId(null)
                 setOverId(null)
               }}
-              className="flex shrink-0 cursor-grab items-center gap-2 rounded-md bg-foreground px-2 py-1 font-medium text-background active:cursor-grabbing"
+              className={`flex shrink-0 cursor-grab items-center gap-2 rounded-md px-2 py-1 font-medium text-white active:cursor-grabbing ${
+                pickup ? "bg-orange-700" : "bg-foreground"
+              }`}
               aria-label={`Перетащить ${stop.number}, сейчас ${index + 1}-й`}
             >
               <span>{index + 1}</span>
@@ -492,7 +511,8 @@ function RouteOrder({
               </span>
             </span>
           </li>
-        ))}
+          )
+        })}
         <li
           onDragOver={(event) => {
             event.preventDefault()
@@ -505,7 +525,7 @@ function RouteOrder({
             setDraggingId(null)
             setOverId(null)
           }}
-          className={`rounded-lg border px-3 py-2 text-sm ${overId === "return" ? "border-foreground bg-muted" : ""}`}
+          className={`rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm ${overId === "return" ? "border-foreground" : ""}`}
         >
           <span className="font-medium">{plan.depotName}</span>
           <span className="mt-0.5 block text-muted-foreground">Возврат · {plan.depotAddress}</span>

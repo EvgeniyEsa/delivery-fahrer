@@ -18,16 +18,22 @@ export type RouteMapPoint = {
   id: string
   latitude: number
   longitude: number
-  kind: "depot" | "stop" | "home"
+  kind: "depot" | "stop" | "home" | "pickup"
   label: string
   title: string
   detail: string
 }
 
+export function routeMarkerColor(kind: RouteMapPoint["kind"]) {
+  if (kind === "pickup") return "#c2410c"
+  if (kind === "home") return "#1d4ed8"
+  if (kind === "depot") return "#b45309"
+  return "#171717"
+}
+
 function markerIcon(point: RouteMapPoint) {
-  const size = point.kind === "stop" ? 28 : 34
-  const background =
-    point.kind === "depot" ? "#b45309" : point.kind === "home" ? "#1d4ed8" : "#171717"
+  const size = point.kind === "stop" || point.kind === "pickup" ? 28 : 34
+  const background = routeMarkerColor(point.kind)
 
   return L.divIcon({
     className: "route-marker",
