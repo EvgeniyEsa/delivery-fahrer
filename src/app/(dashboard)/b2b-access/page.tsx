@@ -39,7 +39,7 @@ async function AccessBoard() {
   ])
   const origin = await customerOrigin()
   const pathById = new Map(portals.map((portal) => [portal.subscriberId, `/order/${portal.token}`]))
-  const clients = subscribers
+  const cards = subscribers
     .filter((subscriber) => subscriber.segment === "b2b" && !subscriber.archivedAt)
     .map((subscriber) => ({
       id: subscriber.id,
@@ -47,6 +47,16 @@ async function AccessBoard() {
       address: subscriber.address,
       email: subscriber.email.trim().toLowerCase(),
     }))
+  const grouped = new Map<string, typeof cards>()
+  for (const card of cards) {
+    const key = `${card.name.trim().toLocaleLowerCase("ru")}|${card.address.trim().toLocaleLowerCase("ru")}`
+    const group = grouped.get(key) ?? []
+    group.push(card)
+    grouped.set(key, group)
+  }
+  const clients = [...grouped.values()].map((group) => {
+    return group.find((card) => passwords[card.id]) ?? group[0]
+  }).filter((client): client is NonNullable<typeof client> => Boolean(client))
   const emailCount = new Map<string, number>()
   for (const client of clients) {
     if (!client.email) continue
