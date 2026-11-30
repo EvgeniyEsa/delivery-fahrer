@@ -18,7 +18,7 @@ export default function LedgerPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Учёт Printen</h1>
         <p className="text-sm text-muted-foreground">
-          Закупки трёх пекарен, упаковка, комиссия и реклама Amazon. Продажу записываете, когда отгрузили: остаток сразу уменьшается.
+          Закупки приходят из накладной. Продажи будут приходить из Amazon.
         </p>
       </div>
       <PrintenInvoiceImport />

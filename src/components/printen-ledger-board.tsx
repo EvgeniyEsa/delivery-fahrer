@@ -1,10 +1,10 @@
 "use client"
 
-import { useActionState, useMemo, useState } from "react"
+import { useState } from "react"
 
-import { saveLedgerEntry, setLedgerRemainder, type LedgerFormState } from "@/app/(dashboard)/ledger/actions"
+import { setLedgerRemainder } from "@/app/(dashboard)/ledger/actions"
 import { Button } from "@/components/ui/button"
-import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
+import { type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
 import type { PrintenPrice } from "@/lib/printen-prices"
 import { formatPrice } from "@/lib/product-types"
 
@@ -32,25 +32,9 @@ export function PrintenLedgerBoard({
   spent: number
   prices: PrintenPrice[]
 }) {
-  const [kind, setKind] = useState<LedgerKind>("sale")
-  const [party, setParty] = useState<string>("Heidbüchel")
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all")
-  const [state, action, pending] = useActionState(saveLedgerEntry, null)
-  const parties = kind === "expense" ? EXPENSE_PARTIES : LEDGER_PARTIES
-  const knownItems = useMemo(
-    () =>
-      [...new Set(entries.filter((item) => item.party === party && item.kind === "purchase").map((item) => item.item))].sort(
-        (left, right) => left.localeCompare(right, "de"),
-      ),
-    [entries, party],
-  )
   const visible = entries.filter((item) => filter === "all" || item.kind === filter)
   const piecesLeft = stock.reduce((sum, row) => sum + Math.max(row.left, 0), 0)
-
-  function chooseKind(next: LedgerKind) {
-    setKind(next)
-    setParty(next === "expense" ? EXPENSE_PARTIES[0] : LEDGER_PARTIES[0])
-  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -77,70 +61,6 @@ export function PrintenLedgerBoard({
           ))}
         </div>
       </section>
-
-      <form action={action} className="grid gap-3 rounded-xl bg-card p-4 ring-1 ring-foreground/10 sm:grid-cols-6">
-        <label className="flex flex-col gap-1 text-sm sm:col-span-1">
-          Запись
-          <select
-            name="kind"
-            value={kind}
-            onChange={(event) => chooseKind(event.target.value as LedgerKind)}
-            className="h-10 rounded-lg border bg-background px-2"
-          >
-            <option value="sale">Продажа</option>
-            <option value="purchase">Закупка</option>
-            <option value="expense">Расход</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Дата
-          <input name="date" type="date" required className="h-10 rounded-lg border bg-background px-2" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {kind === "expense" ? "Статья" : "Пекарня"}
-          <select
-            name="party"
-            value={(parties as readonly string[]).includes(party) ? party : parties[0]}
-            onChange={(event) => setParty(event.target.value)}
-            className="h-10 rounded-lg border bg-background px-2"
-          >
-            {parties.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          Товар
-          <input
-            name="item"
-            required
-            list="ledger-items"
-            placeholder={kind === "expense" ? "Что оплатили" : "Что пришло или ушло"}
-            className="h-10 rounded-lg border bg-background px-2"
-          />
-          <datalist id="ledger-items">
-            {knownItems.map((item) => (
-              <option key={item} value={item} />
-            ))}
-          </datalist>
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Штук
-          <input name="quantity" inputMode="numeric" className="h-10 rounded-lg border bg-background px-2" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">
-          Сумма, €
-          <input name="amount" required inputMode="decimal" placeholder="0,00" className="h-10 rounded-lg border bg-background px-2" />
-        </label>
-        <div className="flex items-end sm:col-span-2">
-          <Button type="submit" className="h-10" disabled={pending}>
-            {pending ? "Сохраняю…" : "Записать"}
-          </Button>
-        </div>
-        <FormNotice state={state} />
-      </form>
 
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2">
@@ -275,12 +195,6 @@ function Summary({ label, value, hint }: { label: string; value: string; hint?: 
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </article>
   )
-}
-
-function FormNotice({ state }: { state: LedgerFormState }) {
-  if (!state) return null
-  if (state.ok) return <p className="text-sm text-green-700 sm:col-span-6">Записано. Остаток пересчитан.</p>
-  return <p className="text-sm text-destructive sm:col-span-6">{state.error}</p>
 }
 
 function kindLabel(kind: LedgerKind) {
