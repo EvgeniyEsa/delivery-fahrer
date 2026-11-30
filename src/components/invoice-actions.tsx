@@ -77,7 +77,6 @@ function printInvoice(button: HTMLButtonElement, number: string) {
   if (!(copy instanceof HTMLElement)) return
   copy.querySelectorAll("button").forEach((node) => node.remove())
   host.append(copy)
-  const releaseSheet = pinInvoiceSheet(copy)
   const style = document.createElement("style")
   style.textContent = `
     @page { size: A4; margin: 10mm; }
@@ -85,11 +84,17 @@ function printInvoice(button: HTMLButtonElement, number: string) {
       html, body { height: auto !important; min-height: 0 !important; }
       body > *:not(#rechnung-print) { display: none !important; }
       #rechnung-print { display: block !important; }
-      #rechnung-print article { break-after: auto !important; page-break-after: auto !important; }
+      #rechnung-print article {
+        break-after: auto !important;
+        page-break-after: auto !important;
+        width: 190mm !important;
+        max-width: none !important;
+      }
     }
   `
   document.head.append(style)
   document.body.append(host)
+  const releaseSheet = pinInvoiceSheet(copy)
   const done = () => {
     document.title = previousTitle
     releaseSheet()

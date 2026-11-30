@@ -1,14 +1,20 @@
-const PAGE_HEIGHT = Math.floor(((297 - 20) * 96) / 25.4) - 4
+const PAGE_MM = 272
 
 export function pinInvoiceSheet(article: HTMLElement) {
   const block = article.querySelector("[data-invoice-footer]")
   const footer = block?.querySelector("footer")
   const spacer = block?.querySelector("[data-invoice-spacer]")
-  if (!(block instanceof HTMLElement) || !(footer instanceof HTMLElement) || !(spacer instanceof HTMLElement)) {
+  if (
+    !article.isConnected ||
+    !(block instanceof HTMLElement) ||
+    !(footer instanceof HTMLElement) ||
+    !(spacer instanceof HTMLElement)
+  ) {
     return () => {}
   }
 
   const previousArticle = article.getAttribute("style")
+  const previousBlock = block.getAttribute("style")
   const previousSpacer = spacer.getAttribute("style")
   const previousFooter = footer.getAttribute("style")
 
@@ -16,24 +22,39 @@ export function pinInvoiceSheet(article: HTMLElement) {
   article.style.width = "190mm"
   article.style.maxWidth = "none"
   article.style.paddingBottom = "0px"
+  void article.offsetHeight
+
+  const pageHeight = (PAGE_MM / 25.4) * 96
   const footerHeight = footer.getBoundingClientRect().height
   const contentHeight = Math.max(0, article.scrollHeight - block.getBoundingClientRect().height)
-  const remainder = contentHeight % PAGE_HEIGHT
-  const room = remainder === 0 ? 0 : PAGE_HEIGHT - remainder
-  const spacerHeight = room >= footerHeight ? room - footerHeight : room + PAGE_HEIGHT - footerHeight
+  const remainder = contentHeight % pageHeight
+  const room = remainder === 0 ? 0 : pageHeight - remainder
+  const fits = remainder !== 0 && room >= footerHeight
 
-  article.style.width = ""
-  article.style.maxWidth = ""
-  spacer.style.height = `${Math.max(0, Math.round(spacerHeight))}px`
+  if (fits) {
+    spacer.style.height = `${Math.round(room - footerHeight)}px`
+  } else {
+    spacer.style.height = "0px"
+    block.style.breakBefore = "page"
+    block.style.pageBreakBefore = "always"
+    block.style.boxSizing = "border-box"
+    block.style.minHeight = `${PAGE_MM}mm`
+    block.style.display = "flex"
+    block.style.flexDirection = "column"
+    block.style.justifyContent = "flex-end"
+  }
   footer.style.breakInside = "avoid"
   footer.style.pageBreakInside = "avoid"
 
   return () => {
-    if (previousArticle == null) article.removeAttribute("style")
-    else article.setAttribute("style", previousArticle)
-    if (previousSpacer == null) spacer.removeAttribute("style")
-    else spacer.setAttribute("style", previousSpacer)
-    if (previousFooter == null) footer.removeAttribute("style")
-    else footer.setAttribute("style", previousFooter)
+    restore(article, previousArticle)
+    restore(block, previousBlock)
+    restore(spacer, previousSpacer)
+    restore(footer, previousFooter)
   }
+}
+
+function restore(element: HTMLElement, previous: string | null) {
+  if (previous == null) element.removeAttribute("style")
+  else element.setAttribute("style", previous)
 }
