@@ -315,7 +315,8 @@ async function composeInvoiceDraft(
     if (product.quantity <= 0 || times <= 0) return
     const described = describeProduct(product)
     const name = described.name || product.name.trim()
-    const key = `product:${normalizeName(name)}`
+    const article = normalizeArticle(described.article || product.article || "")
+    const key = article ? `product:${article}:${normalizeName(name)}` : `product:${normalizeName(name)}`
     const vendor = described.bakery || hint
     const quotes = quotesFor(index, product, vendor)
     const bucket = buckets.get(key) ?? { key, name, quantity: 0, quotes: [], missing: false }
