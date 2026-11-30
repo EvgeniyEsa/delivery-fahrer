@@ -63,7 +63,7 @@ const SEED: LedgerEntry[] = [
   buy("h06", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Nußprinten dkl.", 4, 6.8, 20.4),
   buy("h07", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Dinkelprinten mit Cranberries", 5, 4.65, 17.44),
   buy("h08", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Mandel-Nougat", 1, 7.8, 5.85),
-  buy("h09", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Printenholzkiste 2er", 1, 5, 5),
+  buy("h09", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Holzkiste 2er", 1, 5, 5),
   buy("h10", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Kräuterprinten", 16, 4, 48),
   buy("h11", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Printenmischung", 4, 7, 21),
   buy("h12", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Prinzessprinten", 8, 4.2, 25.2),
@@ -173,6 +173,7 @@ export function ledgerItemName(party: string, item: string) {
   const mapped = STOCK_NAMES[`${party}\u0000${stockName(item)}`]
   if (mapped) return mapped
   if (party === "Heidbüchel" && /mitgenommen/i.test(item) && /wei[sß]/i.test(item)) return "Nußprinten weiß"
+  if (party === "Heidbüchel" && /printenholzkiste/i.test(item) && /\b2er\b/i.test(item)) return "Holzkiste 2er"
   return item
 }
 
