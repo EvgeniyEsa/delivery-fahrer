@@ -16,18 +16,17 @@ export function StableDetails({ style, onPointerDown, ...props }: ComponentProps
     }
     const finish = () => {
       window.removeEventListener("pointermove", movedAway)
+      window.removeEventListener("pointercancel", cancel)
       if (!moved) keepSummaryInPlace(summary, top, lock)
+    }
+    const cancel = () => {
+      moved = true
+      window.removeEventListener("pointermove", movedAway)
+      window.removeEventListener("pointerup", finish)
     }
     window.addEventListener("pointermove", movedAway, { passive: true })
     window.addEventListener("pointerup", finish, { once: true })
-    window.addEventListener(
-      "pointercancel",
-      () => {
-        moved = true
-        window.removeEventListener("pointermove", movedAway)
-      },
-      { once: true },
-    )
+    window.addEventListener("pointercancel", cancel, { once: true })
   }
 
   return (

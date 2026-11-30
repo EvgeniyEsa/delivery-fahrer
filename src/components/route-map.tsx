@@ -110,6 +110,17 @@ function FitToPoints({ points }: { points: RouteMapPoint[] }) {
   return null
 }
 
+function ReleasePageScroll() {
+  const map = useMap()
+  useEffect(() => {
+    map.dragging.disable()
+    map.touchZoom.disable()
+    map.scrollWheelZoom.disable()
+    map.getContainer().style.touchAction = "pan-y"
+  }, [map])
+  return null
+}
+
 export function RouteMap({
   points,
   path,
@@ -127,8 +138,12 @@ export function RouteMap({
   }
 
   return (
-    <div className={`isolate overflow-hidden rounded-lg border ${interactive ? "" : "touch-pan-y"} ${className ?? "h-[32rem]"}`}>
-      <style>{".route-marker{background:transparent;border:none}.leaflet-container{touch-action:pan-y pinch-zoom}"}</style>
+    <div className={`isolate overflow-hidden rounded-lg border ${interactive ? "touch-none" : "touch-pan-y"} ${className ?? "h-[32rem]"}`}>
+      <style>
+        {interactive
+          ? ".route-marker{background:transparent;border:none}"
+          : ".route-marker{background:transparent;border:none}.leaflet-container,.leaflet-container.leaflet-touch-drag,.leaflet-container.leaflet-touch-zoom,.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom{touch-action:pan-y pinch-zoom !important}.leaflet-container img.leaflet-tile{mix-blend-mode:normal !important}"}
+      </style>
       <MapContainer
         center={[center.latitude, center.longitude]}
         zoom={12}
@@ -138,6 +153,7 @@ export function RouteMap({
         scrollWheelZoom={interactive}
         tapHold={false}
       >
+        {interactive ? null : <ReleasePageScroll />}
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
