@@ -15,6 +15,7 @@ export async function createInvoice(input: {
   from: string
   to: string
   prices: Record<string, string>
+  discountPercent: number
 }) {
   await requireOfficeSession()
   const result = await saveInvoice(input)

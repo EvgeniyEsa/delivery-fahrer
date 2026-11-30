@@ -246,6 +246,9 @@ export function SubscriberBoard({
                             style: "currency",
                             currency: "EUR",
                           }).format(subscriber.deliveryPrice)}
+                      {subscriber.discountPercent ? (
+                        <div className="text-xs text-muted-foreground">скидка {subscriber.discountPercent}%</div>
+                      ) : null}
                     </TableCell>
                     <TableCell className="max-w-56 whitespace-pre-wrap text-muted-foreground">
                       {subscriber.comment || "—"}

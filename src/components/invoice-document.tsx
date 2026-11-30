@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react"
 
 import { InvoiceActions } from "@/components/invoice-actions"
 import {
+  formatDiscountNote,
   formatEuro,
   formatInvoiceDate,
   invoiceTotals,
@@ -111,7 +112,12 @@ export function InvoiceDocument({
               <td className="px-3 py-3 whitespace-normal">{line.name}</td>
               <td className="px-3 py-3 text-right tabular-nums">{line.quantity}</td>
               <td className="px-3 py-3 text-right tabular-nums">{money(line.unitNet, 2)}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{money(line.amount, 2)}</td>
+              <td className="px-3 py-3 text-right tabular-nums">
+                <div>{money(line.amount, 2)}</div>
+                {line.discountPercent ? (
+                  <div className="text-[11px] font-normal text-zinc-500">{formatDiscountNote(line.discountPercent)}</div>
+                ) : null}
+              </td>
             </tr>
           ))}
         </tbody>

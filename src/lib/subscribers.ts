@@ -71,6 +71,7 @@ function parseSubscribers(parsed: unknown): Subscriber[] {
         products: readProducts(record.products),
         deliveryDates: readDates(record.deliveryDates),
         deliveryPrice: readDeliveryPrice(record.deliveryPrice),
+        discountPercent: readDiscountPercent(record.discountPercent),
         latitude: typeof record.latitude === "number" ? record.latitude : null,
         longitude: typeof record.longitude === "number" ? record.longitude : null,
         createdAt: item.createdAt ? String(item.createdAt) : null,
@@ -158,6 +159,7 @@ export async function listSubscribers(options?: {
     products: [],
     deliveryDates: [],
     deliveryPrice: null,
+    discountPercent: null,
     latitude: null,
     longitude: null,
     createdAt: row.created_at ?? null,
@@ -211,7 +213,7 @@ export async function createSubscriber(
   if (!prepared.ok) return prepared
 
   const supabase = createSubscribersClient()
-  const { name, phone, email, address, comment, products, deliveryDates, deliveryPrice } = prepared
+  const { name, phone, email, address, comment, products, deliveryDates, deliveryPrice, discountPercent } = prepared
   const { error } = await supabase.from("subscribers").insert({
     name,
     phone: phone || null,
@@ -236,6 +238,7 @@ export async function createSubscriber(
       products,
       deliveryDates,
       deliveryPrice,
+      discountPercent,
       latitude: null,
       longitude: null,
       createdAt: new Date().toISOString(),
@@ -286,6 +289,7 @@ export async function updateSubscriber(
     products: prepared.products,
     deliveryDates: prepared.deliveryDates,
     deliveryPrice: prepared.deliveryPrice,
+    discountPercent: prepared.discountPercent,
     latitude: current.address === prepared.address ? current.latitude : null,
     longitude: current.address === prepared.address ? current.longitude : null,
   }
@@ -391,6 +395,7 @@ function prepareSubscriber(input: SubscriberInput) {
     products: products.products,
     deliveryDates: normalizeDates(input.deliveryDates),
     deliveryPrice: normalizeDeliveryPrice(input.deliveryPrice),
+    discountPercent: normalizeDiscountPercent(input.discountPercent),
   }
 }
 
@@ -412,6 +417,16 @@ function readDeliveryPrice(value: unknown) {
 function normalizeDeliveryPrice(value: number | null) {
   if (value === null || value === undefined) return null
   if (!Number.isFinite(value) || value < 0) return null
+  return Math.round(value * 100) / 100
+}
+
+function readDiscountPercent(value: unknown) {
+  return normalizeDiscountPercent(typeof value === "number" ? value : null)
+}
+
+function normalizeDiscountPercent(value: number | null) {
+  if (value === null || value === undefined) return null
+  if (!Number.isFinite(value) || value <= 0 || value > 100) return null
   return Math.round(value * 100) / 100
 }
 

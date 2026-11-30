@@ -43,7 +43,7 @@ async function downloadInvoice(invoice: Invoice) {
       customer: invoice.customerName,
       address: invoice.customerLines.join(", "),
       rows: invoice.lines.map((line) => ({
-        name: `${line.name} · ${line.quantity} × ${line.unitNet == null ? "" : formatEuro(line.unitNet)}`,
+        name: `${line.name} · ${line.quantity} × ${line.unitNet == null ? "" : formatEuro(line.unitNet)}${line.discountPercent ? ` · nach ${line.discountPercent}%` : ""}`,
         quantity: line.amount == null ? "" : formatEuro(line.amount),
       })),
       totalLabel: "Gesamt",

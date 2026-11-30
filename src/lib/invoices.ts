@@ -14,7 +14,7 @@ import {
   formatGrossInput,
   formatPeriod,
   invoiceNumber,
-  lineFromGross,
+  invoiceLineFromDraft,
   parseGross,
   type Invoice,
   type InvoiceDraft,
@@ -228,7 +228,7 @@ export async function ensureDueInvoices() {
       }
       const lines = draft.draft.lines.flatMap((line) => {
         const gross = parseGross(line.gross)
-        return gross == null ? [] : [lineFromGross(line.name, line.quantity, gross)]
+        return gross == null ? [] : [invoiceLineFromDraft(line, gross, draft.draft.discountPercent)]
       })
       if (lines.length !== draft.draft.lines.length) continue
       const year = Number(draft.draft.issuedOn.slice(0, 4))
@@ -394,6 +394,10 @@ async function composeInvoiceDraft(
     }
   })
 
+  const discounts = [
+    ...new Set(active.map((card) => card.discountPercent).filter((percent) => percent != null)),
+  ]
+  const discountPercent = discounts.length === 1 && discounts[0] != null ? discounts[0] : 0
   lines.push({
     key: "versand",
     name: "Versand",
@@ -415,6 +419,7 @@ async function composeInvoiceDraft(
   const warnings = [
     addresses.length > 1 ? "У клиента несколько адресов. В счёте указан первый." : "",
     addresses.length === 0 ? "В абонементе нет адреса." : "",
+    discounts.length > 1 ? "На карточках разная скидка. Укажите одну в поле скидки." : "",
   ].filter(Boolean)
 
   return {
@@ -432,6 +437,7 @@ async function composeInvoiceDraft(
       periodLabel: formatPeriod(periodFrom, periodTo),
       lines,
       warnings,
+      discountPercent,
     },
   }
 }
@@ -441,15 +447,19 @@ export async function saveInvoice(input: {
   from: string
   to: string
   prices: Record<string, string>
+  discountPercent: number
 }): Promise<{ ok: true; invoice: Invoice } | { ok: false; error: string }> {
   const built = await buildInvoiceDraft(input)
   if (!built.ok) return built
+  if (!Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100) {
+    return { ok: false, error: "Укажите скидку от 0 до 100." }
+  }
 
   const lines: InvoiceLine[] = []
   for (const line of built.draft.lines) {
     const gross = parseGross(input.prices[line.key] ?? "")
     if (gross == null) return { ok: false, error: `Укажите цену: ${line.name}.` }
-    lines.push(lineFromGross(line.name, line.quantity, gross))
+    lines.push(invoiceLineFromDraft(line, gross, input.discountPercent))
   }
 
   const ledger = await loadLedger()
@@ -709,6 +719,8 @@ function parseInvoice(value: unknown): Invoice | null {
         unitNet: item.unitNet,
         tax: typeof item.tax === "number" ? item.tax : null,
         amount: item.amount,
+        discountPercent:
+          typeof item.discountPercent === "number" && item.discountPercent > 0 ? item.discountPercent : null,
       },
     ]
   })

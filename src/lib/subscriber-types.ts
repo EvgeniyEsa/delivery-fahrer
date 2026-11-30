@@ -17,6 +17,7 @@ export type Subscriber = {
   products: SubscriberProduct[]
   deliveryDates: string[]
   deliveryPrice: number | null
+  discountPercent: number | null
   latitude: number | null
   longitude: number | null
   createdAt: string | null
@@ -32,6 +33,7 @@ export type SubscriberInput = {
   products: SubscriberProduct[]
   deliveryDates: string[]
   deliveryPrice: number | null
+  discountPercent: number | null
 }
 
 export type SaveSubscriberResult =

@@ -6,6 +6,7 @@ export type InvoiceLine = {
   unitNet: number | null
   tax: number | null
   amount: number | null
+  discountPercent?: number | null
 }
 
 export type Invoice = {
@@ -47,6 +48,7 @@ export type InvoiceDraft = {
   periodLabel: string
   lines: InvoiceDraftLine[]
   warnings: string[]
+  discountPercent: number
 }
 
 export function roundMoney(value: number, digits = 2) {
@@ -137,14 +139,44 @@ export function formatGrossInput(value: number) {
   return value.toFixed(2).replace(".", ",")
 }
 
-export function lineFromGross(name: string, quantity: number, gross: number): InvoiceLine {
+export function parsePercent(value: string) {
+  const cleaned = value.trim().replaceAll("%", "").replaceAll(" ", "").replace(",", ".")
+  if (!cleaned) return 0
+  const percent = Number(cleaned)
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null
+  return percent
+}
+
+export function formatDiscountNote(percent: number) {
+  const text = Number.isInteger(percent) ? String(percent) : String(percent).replace(".", ",")
+  return `nach ${text}% Rabatt`
+}
+
+export function lineFromGross(
+  name: string,
+  quantity: number,
+  gross: number,
+  discountPercent = 0,
+): InvoiceLine {
+  const percent = discountPercent > 0 && discountPercent <= 100 ? discountPercent : 0
+  const full = roundMoney(quantity * gross)
+  const amount = percent === 0 ? full : roundMoney(full - roundMoney((full * percent) / 100))
   return {
     name,
     quantity,
     unitNet: gross,
     tax: null,
-    amount: roundMoney(quantity * gross),
+    amount,
+    discountPercent: percent > 0 ? percent : null,
   }
+}
+
+export function invoiceLineFromDraft(
+  line: { key: string; name: string; quantity: number },
+  gross: number,
+  discountPercent: number,
+) {
+  return lineFromGross(line.name, line.quantity, gross, line.key === "versand" ? 0 : discountPercent)
 }
 
 export function invoiceTotals(lines: InvoiceLine[]) {

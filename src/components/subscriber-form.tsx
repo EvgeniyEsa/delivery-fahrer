@@ -34,6 +34,14 @@ function parseDeliveryPrice(value: string) {
   return price
 }
 
+function parseDiscount(value: string) {
+  const trimmed = value.trim().replace("%", "").replace(",", ".")
+  if (!trimmed) return null
+  const percent = Number(trimmed)
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) return null
+  return percent
+}
+
 function productRow(key: string, name = "", quantity = "1", article = ""): ProductRow {
   return { key, name, quantity, article }
 }
@@ -78,6 +86,9 @@ export function SubscriberForm({
   const [deliveryPrice, setDeliveryPrice] = useState(
     subscriber?.deliveryPrice == null ? "" : String(subscriber.deliveryPrice).replace(".", ","),
   )
+  const [discountPercent, setDiscountPercent] = useState(
+    subscriber?.discountPercent == null ? "" : String(subscriber.discountPercent).replace(".", ","),
+  )
 
   function updateProduct(key: string, patch: Partial<ProductRow>) {
     setProducts((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)))
@@ -86,6 +97,10 @@ export function SubscriberForm({
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
+    if (discountPercent.trim() && parseDiscount(discountPercent) == null) {
+      setError("Скидка на товары — число больше 0 и не больше 100. Пустое поле значит без скидки.")
+      return
+    }
     const input = {
       name,
       phone,
@@ -99,6 +114,7 @@ export function SubscriberForm({
       })),
       deliveryDates,
       deliveryPrice: parseDeliveryPrice(deliveryPrice),
+      discountPercent: parseDiscount(discountPercent),
     }
     startTransition(async () => {
       const result = subscriber
@@ -187,6 +203,17 @@ export function SubscriberForm({
               inputMode="decimal"
               placeholder="0,50"
               onChange={(event) => setDeliveryPrice(event.target.value)}
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="subscriber-discount">Скидка на товары, %</Label>
+            <Input
+              id="subscriber-discount"
+              name="discountPercent"
+              value={discountPercent}
+              inputMode="decimal"
+              placeholder="5"
+              onChange={(event) => setDiscountPercent(event.target.value)}
             />
           </div>
           <div className="grid gap-1.5 sm:col-span-2">

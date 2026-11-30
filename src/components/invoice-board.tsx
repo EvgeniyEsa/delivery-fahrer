@@ -10,9 +10,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   formatEuro,
+  invoiceLineFromDraft,
   invoiceTotals,
-  lineFromGross,
   parseGross,
+  parsePercent,
   type Invoice,
   type InvoiceDraft,
 } from "@/lib/invoice-math"
@@ -53,6 +54,7 @@ export function InvoiceBoard({
   const [from, setFrom] = useState(defaultFrom)
   const [to, setTo] = useState(defaultTo)
   const [draft, setDraft] = useState<InvoiceDraft | null>(null)
+  const [discount, setDiscount] = useState("")
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState("")
   const [extra, setExtra] = useState<Invoice[]>([])
@@ -65,7 +67,8 @@ export function InvoiceBoard({
   const saved = [...invoices, ...extra.filter((invoice) => !known.has(invoice.id))].filter(
     (invoice) => !removed.has(invoice.id),
   )
-  const preview = draft ? draftInvoice(draft, prices, nextNumber) : null
+  const discountPercent = parsePercent(discount)
+  const preview = draft ? draftInvoice(draft, prices, nextNumber, discountPercent ?? 0) : null
   const shown =
     selected === "draft" && preview
       ? preview
@@ -85,12 +88,18 @@ export function InvoiceBoard({
       }
       setDraft(result.draft)
       setPrices(Object.fromEntries(result.draft.lines.map((line) => [line.key, line.gross])))
+      setDiscount(result.draft.discountPercent > 0 ? String(result.draft.discountPercent).replace(".", ",") : "")
       setSelected("draft")
     })
   }
 
   function save() {
     if (!draft) return
+    const percent = parsePercent(discount)
+    if (percent == null) {
+      setError("Укажите скидку от 0 до 100.")
+      return
+    }
     setError("")
     startTransition(async () => {
       const result = await createInvoice({
@@ -98,6 +107,7 @@ export function InvoiceBoard({
         from: draft.from,
         to: draft.to,
         prices,
+        discountPercent: percent,
       })
       if (!result.ok) {
         setError(result.error)
@@ -211,6 +221,20 @@ export function InvoiceBoard({
                   {warning}
                 </p>
               ))}
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="invoice-discount">Скидка на товары, %</Label>
+                  <Input
+                    id="invoice-discount"
+                    value={discount}
+                    inputMode="decimal"
+                    placeholder="0"
+                    className="w-24"
+                    onChange={(event) => setDiscount(event.target.value)}
+                  />
+                </div>
+                <p className="pb-2 text-xs text-muted-foreground">Доставка без скидки.</p>
+              </div>
               <div className="grid grid-cols-[minmax(0,1fr)_4rem_7rem] gap-2 text-xs text-muted-foreground">
                 <span>Позиция</span>
                 <span className="text-right">Кол-во</span>
@@ -234,11 +258,11 @@ export function InvoiceBoard({
                 </div>
               ))}
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" disabled={pending || missingPrice > 0} onClick={save}>
+                <Button type="button" disabled={pending || missingPrice > 0 || discountPercent == null} onClick={save}>
                   Сохранить счёт
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Цена как на сайте. В счёте она такая же.
+                  Цена как на сайте. Скидка считается от неё и не касается доставки.
                 </p>
               </div>
             </div>
@@ -476,7 +500,12 @@ function InvoicePick({
   )
 }
 
-function draftInvoice(draft: InvoiceDraft, prices: Record<string, string>, nextNumber: string): Invoice {
+function draftInvoice(
+  draft: InvoiceDraft,
+  prices: Record<string, string>,
+  nextNumber: string,
+  discountPercent: number,
+): Invoice {
   return {
     id: "draft",
     number: nextNumber,
@@ -492,7 +521,7 @@ function draftInvoice(draft: InvoiceDraft, prices: Record<string, string>, nextN
       if (gross == null) {
         return { name: line.name, quantity: line.quantity, unitNet: null, tax: null, amount: null }
       }
-      return lineFromGross(line.name, line.quantity, gross)
+      return invoiceLineFromDraft(line, gross, discountPercent)
     }),
     comment: "",
     source: "subscription",
