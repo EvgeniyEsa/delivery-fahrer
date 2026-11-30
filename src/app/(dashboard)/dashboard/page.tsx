@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 
+import { B2bOrderNotices } from "@/components/b2b-order-notices"
 import { ImportOrdersButton } from "@/components/import-orders-button"
 import { LiveOrderSync } from "@/components/live-order-sync"
 import { StoredOrdersCard } from "@/components/stored-orders-card"
@@ -27,6 +28,9 @@ export default function DashboardPage() {
         <ImportOrdersButton />
       </div>
       <LiveOrderSync />
+      <Suspense fallback={<OrdersFallback />}>
+        <B2bOrderNotices />
+      </Suspense>
       <Suspense fallback={<OrdersFallback />}>
         <StoredOrdersCard title="Заказы" />
       </Suspense>

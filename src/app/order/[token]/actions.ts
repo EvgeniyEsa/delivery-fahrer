@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { portalByToken, portalClosedMessage, portalDayOrder, portalNote, portalRolls, portalSubscriber, chosenPortalOrderDay, lieferscheinMark, type PortalNoteLine } from "@/lib/b2b-portals"
 import { saveEveningOrder } from "@/lib/evening-orders"
+import { notifyOnTimeB2bOrder } from "@/lib/b2b-order-notice"
 import { notifyLateHotelChange } from "@/lib/hotel-change-notice"
 import {
   orderChangeIsLate,
@@ -61,21 +62,29 @@ export async function submitB2bOrder(
   const latest = versions.at(-1)
   const at = latest?.at
   const landhaus = portal.subscriberId === LANDHAUS_SUBSCRIBER_ID
-  if (saved.changed && at && orderChangeIsLate(day, at) && (previous.length > 0 || landhaus)) {
+  if (saved.changed && at && latest) {
     const subscriber = await portalSubscriber(portal.subscriberId)
-    await notifyLateHotelChange({
-      customerName: subscriber?.name ?? "Hotel",
+    const notice = {
+      customerName: subscriber?.name ?? "B2B",
       deliveryDay: day,
       mark: lieferscheinMark(portal.subscriberId),
       at,
       before: previous.at(-1)?.lines ?? [],
       after: latest.lines,
-    })
+      first: previous.length === 0,
+    }
+    if (orderChangeIsLate(day, at) && (previous.length > 0 || landhaus)) {
+      await notifyLateHotelChange(notice)
+    } else {
+      await notifyOnTimeB2bOrder(notice)
+    }
   }
 
   revalidatePath("/driver")
   revalidatePath("/routes")
   revalidatePath("/subscriptions")
+  revalidatePath("/orders")
+  revalidatePath("/dashboard")
   revalidatePath(`/order/${token}`)
   revalidatePath(`/order/${token}/lieferscheine`)
   return {
