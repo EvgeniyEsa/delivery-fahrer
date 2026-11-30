@@ -135,6 +135,7 @@ function isoDate(year: number, month: number, day: number) {
 
 function canonicalItem(item: string, knownItems: string[]) {
   if (looseKey(item) === looseKey("Dinkelprinten")) return "Dinkelprinten mit Cranberries"
+  if (/mitgenommen/i.test(item) && /wei[sß]/i.test(item)) return "Nußprinten weiß"
   const key = looseKey(item)
   const hits = knownItems.filter((name) => looseKey(name) === key)
   if (hits.length === 0) return item

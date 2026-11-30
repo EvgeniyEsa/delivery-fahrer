@@ -75,7 +75,7 @@ const SEED: LedgerEntry[] = [
   buy("h18", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Holzkiste 2er", 3, 5, 15),
   buy("h19", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Kräuterprinten", 17, 4, 51),
   buy("h20", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Prinzessprinten", 9, 4.2, 28.35),
-  buy("h21", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Nußprinten weiß, mitgenommen 29.10", 1, 6.8, 5.1),
+  buy("h21", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Nußprinten weiß", 1, 6.8, 5.1),
   buy("h22", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Nußprinten weiß", 2, 6.8, 10.2),
   buy("h23", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Delikatessprintenmischung", 2, 7.85, 11.78),
   buy("h24", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Dinkelprinten mit Cranberries", 6, 4.65, 20.93),
@@ -170,7 +170,10 @@ const ALWAYS_IN_STOCK = [
 ] as const
 
 export function ledgerItemName(party: string, item: string) {
-  return STOCK_NAMES[`${party}\u0000${stockName(item)}`] ?? item
+  const mapped = STOCK_NAMES[`${party}\u0000${stockName(item)}`]
+  if (mapped) return mapped
+  if (party === "Heidbüchel" && /mitgenommen/i.test(item) && /wei[sß]/i.test(item)) return "Nußprinten weiß"
+  return item
 }
 
 export function ledgerStock(entries: LedgerEntry[]): StockRow[] {
