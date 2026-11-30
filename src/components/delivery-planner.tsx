@@ -447,7 +447,7 @@ function RouteOrder({
           <span className="font-medium">{plan.depotName}</span>
           <span className="mt-0.5 block text-muted-foreground">Старт · {plan.depotAddress}</span>
         </li>
-        {plan.stops.map((stop, index) => (
+        {plan.stops.map((stop, index) => stop.id.startsWith("pick:") ? null : (
           <li
             key={stop.id}
             onDragOver={(event) => {
