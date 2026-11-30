@@ -61,7 +61,7 @@ const SEED: LedgerEntry[] = [
   buy("h04", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Prinzessprinten", 7, 4.2, 22.05),
   buy("h05", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Schokoprinten weiß", 1, 5.4, 4.05),
   buy("h06", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Nußprinten dkl.", 4, 6.8, 20.4),
-  buy("h07", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Dinkelprinten", 5, 4.65, 17.44),
+  buy("h07", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Dinkelprinten mit Cranberries", 5, 4.65, 17.44),
   buy("h08", "2026-10-25", "16.10.–25.10", "Heidbüchel", "Mandel-Nougat", 1, 7.8, 5.85),
   buy("h09", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Printenholzkiste 2er", 1, 5, 5),
   buy("h10", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Kräuterprinten", 16, 4, 48),
@@ -70,7 +70,7 @@ const SEED: LedgerEntry[] = [
   buy("h13", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Nußprinten dkl.", 1, 6.8, 5.1),
   buy("h14", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Schokoprinten voll.", 1, 5.4, 4.05),
   buy("h15", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Delikatessprintenmischung", 2, 7.85, 11.78),
-  buy("h16", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Dinkelprinten", 4, 4.65, 13.95),
+  buy("h16", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Dinkelprinten mit Cranberries", 4, 4.65, 13.95),
   buy("h17", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Mandel-Nougat", 2, 7.8, 11.7),
   buy("h18", "2026-10-30", "26.10.–30.10", "Heidbüchel", "Holzkiste 2er", 3, 5, 15),
   buy("h19", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Kräuterprinten", 17, 4, 51),
@@ -78,7 +78,7 @@ const SEED: LedgerEntry[] = [
   buy("h21", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Nußprinten weiß, mitgenommen 29.10", 1, 6.8, 5.1),
   buy("h22", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Nußprinten weiß", 2, 6.8, 10.2),
   buy("h23", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Delikatessprintenmischung", 2, 7.85, 11.78),
-  buy("h24", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Dinkelprinten", 6, 4.65, 20.93),
+  buy("h24", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Dinkelprinten mit Cranberries", 6, 4.65, 20.93),
   buy("h25", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Weichprinten gemischt", 3, 6.8, 15.3),
   buy("h26", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Holzkiste 2er", 3, 5, 15),
   buy("h27", "2026-11-03", "30.10.–3.11", "Heidbüchel", "Holzkiste 3er", 2, 5.6, 11.2),
@@ -87,7 +87,7 @@ const SEED: LedgerEntry[] = [
   buy("h30", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Nußprinten dkl.", 2, 6.8, 10.2),
   buy("h31", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Nußprinten weiß", 3, 6.8, 15.3),
   buy("h32", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Delikatessprintenmischung", 14, 7.85, 82.43),
-  buy("h33", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Dinkelprinten", 3, 4.65, 10.46),
+  buy("h33", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Dinkelprinten mit Cranberries", 3, 4.65, 10.46),
   buy("h34", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Weichprinten gemischt", 7, 6.8, 35.7),
   buy("h35", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Holzkiste 2er", 5, 5, 25),
   buy("h36", "2026-11-09", "4.11.–9.11", "Heidbüchel", "Holzkiste 3er", 7, 5.6, 39.2),
@@ -158,15 +158,31 @@ export function ledgerTotals(entries: LedgerEntry[]) {
   return { purchases, expenses, sales, spent: roundMoney(purchases + expenses) }
 }
 
+const STOCK_NAMES: Record<string, string> = {
+  "Heidbüchel\u0000dinkelprinten": "Dinkelprinten mit Cranberries",
+}
+
+const ALWAYS_IN_STOCK = [
+  ["Heidbüchel", "Honigprinten Weißschokolade"],
+  ["Heidbüchel", "Honigprinten Milchschokolade"],
+  ["Heidbüchel", "Honigprinten Dunkelschokolade"],
+  ["Heidbüchel", "Honigprinten Mischung"],
+] as const
+
+export function ledgerItemName(party: string, item: string) {
+  return STOCK_NAMES[`${party}\u0000${stockName(item)}`] ?? item
+}
+
 export function ledgerStock(entries: LedgerEntry[]): StockRow[] {
   const rows = new Map<string, StockRow>()
   for (const item of entries) {
     if (item.kind === "expense" || item.quantity == null) continue
-    const key = `${item.party}\u0000${stockName(item.item)}`
+    const name = ledgerItemName(item.party, item.item)
+    const key = `${item.party}\u0000${stockName(name)}`
     const row = rows.get(key) ?? {
       key,
       party: item.party,
-      item: item.item,
+      item: name,
       bought: 0,
       sold: 0,
       left: 0,
@@ -175,16 +191,36 @@ export function ledgerStock(entries: LedgerEntry[]): StockRow[] {
     if (item.kind === "purchase") {
       row.bought += item.quantity
       row.boughtAmount = roundMoney(row.boughtAmount + item.amount)
-      if (item.item.length > row.item.length) row.item = item.item
+      if (name.length > row.item.length) row.item = name
     } else {
       row.sold += item.quantity
     }
     row.left = row.bought - row.sold
     rows.set(key, row)
   }
+  for (const [party, item] of ALWAYS_IN_STOCK) {
+    const key = `${party}\u0000${stockName(item)}`
+    if (rows.has(key)) continue
+    rows.set(key, { key, party, item, bought: 0, sold: 0, left: 0, boughtAmount: 0 })
+  }
   return [...rows.values()].sort(
     (left, right) => left.party.localeCompare(right.party, "ru") || left.item.localeCompare(right.item, "de"),
   )
+}
+
+export async function applyLedgerNames() {
+  const store = await readStore()
+  if (!store) return { changed: 0 }
+  let changed = 0
+  const entries = store.entries.map((entry) => {
+    const item = ledgerItemName(entry.party, entry.item)
+    if (item === entry.item) return entry
+    changed += 1
+    return { ...entry, item }
+  })
+  if (changed === 0) return { changed: 0 }
+  const saved = await writeStore({ updatedAt: store.updatedAt, entries })
+  return saved ? { changed } : { changed: 0 }
 }
 
 export async function listLedgerEntries() {

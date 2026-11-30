@@ -21,7 +21,7 @@ export const HEIDBUCHEL_PRICES: PrintenPrice[] = [
   { item: "Mandelspekulatius", perKg: 28.85, perBag: 5.8 },
   { item: "Schokospekulatius", perKg: 28.85, perBag: 5.8 },
   { item: "Butterspekulatius", perKg: 26.8, perBag: 5.35 },
-  { item: "Dinkelprinten", perKg: 23.2, perBag: 4.65 },
+  { item: "Dinkelprinten mit Cranberries", perKg: 23.2, perBag: 4.65 },
   { item: "Öcher Florentiner", perKg: 35, perBag: 7 },
   { item: "Makronen", perKg: 23.8, perBag: 4.75 },
   { item: "Spritzgebäck", perKg: 27.05, perBag: 5.4 },
