@@ -3,8 +3,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { hasB2bSession } from "@/lib/b2b-session"
+import { readStoredText, writeDataText } from "@/lib/stored-json"
 
 const FILE = path.join(process.cwd(), "data", "b2b-passwords.json")
+const OBJECT = "b2b-passwords.json"
 
 export type B2bPasswordRecord = {
   subscriberId: string
@@ -106,8 +108,23 @@ function verifyPassword(password: string, salt: string, hash: string) {
 }
 
 async function readStore(): Promise<Store> {
+  const [localText, remoteText] = await Promise.all([readLocalText(), readStoredText(OBJECT)])
+  return mergeStores(parseStore(localText), parseStore(remoteText))
+}
+
+function mergeStores(local: Store, remote: Store) {
+  const merged: Store = { ...remote }
+  for (const [subscriberId, record] of Object.entries(local)) {
+    const current = merged[subscriberId]
+    if (!current || record.updatedAt >= current.updatedAt) merged[subscriberId] = record
+  }
+  return merged
+}
+
+function parseStore(text: string | null): Store {
+  if (!text) return {}
   try {
-    const parsed = JSON.parse(await readFile(FILE, "utf8")) as unknown
+    const parsed = JSON.parse(text) as unknown
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {}
     return Object.fromEntries(
       Object.entries(parsed).flatMap(([subscriberId, value]) => {
@@ -127,12 +144,25 @@ async function readStore(): Promise<Store> {
   }
 }
 
+async function readLocalText() {
+  try {
+    return await readFile(FILE, "utf8")
+  } catch {
+    return null
+  }
+}
+
 async function writeStore(store: Store) {
+  const body = `${JSON.stringify(store, null, 2)}\n`
+  let local = false
   try {
     await mkdir(path.dirname(FILE), { recursive: true })
-    await writeFile(FILE, `${JSON.stringify(store, null, 2)}\n`)
-    return true
+    await writeFile(FILE, body)
+    local = true
   } catch {
-    return false
+    local = false
   }
+  const remote = await writeDataText(OBJECT, body)
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_SERVICE_ROLE_KEY) return remote
+  return local || remote
 }
