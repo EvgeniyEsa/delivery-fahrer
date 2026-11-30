@@ -1,52 +1,137 @@
 "use client"
 
-import { useActionState, useEffect } from "react"
+import { useActionState, useEffect, useState } from "react"
+import { startAuthentication } from "@simplewebauthn/browser"
 
-import { loginOfficeWithCode } from "@/app/office/actions"
+import {
+  beginOfficeFingerprintLogin,
+  finishOfficeFingerprintLogin,
+  loginOfficeWithPassword,
+} from "@/app/office/actions"
 import { buttonVariants } from "@/components/ui/button"
 import { markOfficeTab } from "@/lib/office-tab"
 import { cn } from "cn"
 
-export function OfficeLoginForm({ qr }: { qr: string }) {
-  const [error, action, pending] = useActionState(loginOfficeWithCode, null)
-  const signedIn = error === "signed-in"
+export function OfficeLoginForm({
+  hasPassword,
+  login,
+  hasFingerprint,
+  qr,
+}: {
+  hasPassword: boolean
+  login: string
+  hasFingerprint: boolean
+  qr: string
+}) {
+  const [error, action, pending] = useActionState(loginOfficeWithPassword, null)
+  const [fingerprintError, setFingerprintError] = useState("")
+  const [fingerprintPending, setFingerprintPending] = useState(false)
+  const signedIn = error === "signed-in" || error === "add-fingerprint"
 
   useEffect(() => {
-    if (signedIn) window.location.assign("/dashboard")
-  }, [signedIn])
+    if (error === "signed-in") window.location.assign("/dashboard")
+    if (error === "add-fingerprint") window.location.assign("/office/fingerprint")
+  }, [error])
 
   return (
-    <form
-      action={action}
-      className="flex flex-col gap-4"
-      onSubmit={() => {
-        try {
-          markOfficeTab()
-        } catch {
-          // Opening the admin over the plain network address must still send the code.
-        }
-      }}
-    >
-      <label className="flex flex-col gap-1.5 text-sm">
-        6 цифр из Google Authenticator
-        <input
-          name="code"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          maxLength={6}
-          required
-          className="h-12 w-full rounded-lg border border-input bg-transparent px-2.5 text-center text-2xl tracking-[0.3em] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-        />
-      </label>
-      {error && !signedIn ? <p className="text-sm text-destructive">{error}</p> : null}
-      <button
-        type="submit"
-        className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
-        disabled={pending || signedIn}
+    <div className="flex flex-col gap-4">
+      <form
+        action={action}
+        className="flex flex-col gap-4"
+        onSubmit={() => {
+          try {
+            markOfficeTab()
+          } catch {
+            // Opening the admin over the plain network address must still send the form.
+          }
+        }}
       >
-        {pending || signedIn ? "Проверяем…" : "Войти"}
-      </button>
-      <img src={qr} alt="" className="mx-auto size-52 rounded-xl bg-white p-2" />
-    </form>
+        <label className="flex flex-col gap-1.5 text-sm">
+          Почта
+          <input
+            name="login"
+            type="email"
+            autoComplete="username"
+            defaultValue={login}
+            required
+            className="h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        </label>
+        <label className="flex flex-col gap-1.5 text-sm">
+          Пароль
+          <input
+            name="password"
+            type="password"
+            autoComplete={hasPassword ? "current-password" : "new-password"}
+            minLength={8}
+            required
+            className="h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        </label>
+        {hasPassword ? null : (
+          <label className="flex flex-col gap-1.5 text-sm">
+            6 цифр из Google Authenticator, один раз
+            <input
+              name="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              required
+              className="h-12 w-full rounded-lg border border-input bg-transparent px-2.5 text-center text-2xl tracking-[0.3em] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            />
+          </label>
+        )}
+        {error && !signedIn ? <p className="text-sm text-destructive">{error}</p> : null}
+        <button
+          type="submit"
+          className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
+          disabled={pending || signedIn}
+        >
+          {pending || signedIn ? "Проверяем…" : hasPassword ? "Войти" : "Сохранить и войти"}
+        </button>
+      </form>
+      {hasFingerprint ? (
+        <button
+          type="button"
+          className={cn(buttonVariants({ size: "lg", variant: "outline" }), "h-12 w-full text-base")}
+          disabled={fingerprintPending || signedIn}
+          onClick={() => {
+            setFingerprintError("")
+            setFingerprintPending(true)
+            void signInWithFingerprint()
+              .then((message) => {
+                if (message) setFingerprintError(message)
+              })
+              .finally(() => setFingerprintPending(false))
+          }}
+        >
+          {fingerprintPending ? "Ждём отпечаток…" : "Войти по отпечатку"}
+        </button>
+      ) : null}
+      {fingerprintError ? <p className="text-sm text-destructive">{fingerprintError}</p> : null}
+      <details className="text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Код из Google Authenticator</summary>
+        <img src={qr} alt="" className="mx-auto mt-3 size-52 rounded-xl bg-white p-2" />
+      </details>
+    </div>
   )
+}
+
+async function signInWithFingerprint() {
+  try {
+    markOfficeTab()
+  } catch {
+    // The fingerprint prompt can still continue.
+  }
+  const started = await beginOfficeFingerprintLogin()
+  if (!started.ok) return started.error
+  try {
+    const credential = await startAuthentication({ optionsJSON: started.options })
+    const finished = await finishOfficeFingerprintLogin(credential)
+    if (!finished.ok) return finished.error
+    window.location.assign("/dashboard")
+    return ""
+  } catch {
+    return "Отпечаток не подтверждён."
+  }
 }

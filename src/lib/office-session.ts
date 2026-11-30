@@ -4,7 +4,9 @@ import { redirect } from "next/navigation"
 import { officeIsProtected, readOfficeAuth } from "@/lib/office-store"
 
 export const OFFICE_COOKIE = "office_session"
+const CHALLENGE_COOKIE = "office_webauthn"
 const MAX_AGE_SECONDS = 60 * 60 * 12
+const CHALLENGE_SECONDS = 5 * 60
 
 export async function hasOfficeSession() {
   const token = (await cookies()).get(OFFICE_COOKIE)?.value
@@ -28,6 +30,31 @@ export async function openOfficeSession() {
 export async function closeOfficeSession() {
   const jar = await cookies()
   jar.set(OFFICE_COOKIE, "", cookieOptions(0))
+}
+
+export async function saveOfficeChallenge(kind: "register" | "login", challenge: string) {
+  const token = await signPayload({
+    role: "challenge",
+    kind,
+    challenge,
+    exp: Date.now() + CHALLENGE_SECONDS * 1000,
+  })
+  if (!token) return false
+  const jar = await cookies()
+  jar.set(CHALLENGE_COOKIE, token, cookieOptions(CHALLENGE_SECONDS))
+  return true
+}
+
+export async function readOfficeChallenge(kind: "register" | "login") {
+  const token = (await cookies()).get(CHALLENGE_COOKIE)?.value
+  const payload = await readPayload(token)
+  if (!payload || payload.role !== "challenge" || payload.kind !== kind) return null
+  return typeof payload.challenge === "string" ? payload.challenge : null
+}
+
+export async function clearOfficeChallenge() {
+  const jar = await cookies()
+  jar.set(CHALLENGE_COOKIE, "", cookieOptions(0))
 }
 
 async function createOfficeToken() {
