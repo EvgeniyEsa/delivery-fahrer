@@ -42,15 +42,18 @@ export function PrintenLedgerBoard({
         <Summary label="Закупки" value={formatPrice(purchases)} />
         <Summary label="Расходы" value={formatPrice(expenses)} />
         <Summary label="Затраты" value={formatPrice(spent)} />
-        <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} hint={`${piecesLeft} шт. на остатке`} />
+        <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} />
       </section>
 
       <ExpenseMonths entries={entries} />
 
       <section className="rounded-xl bg-card ring-1 ring-foreground/10">
-        <header className="px-4 py-3">
-          <h2 className="font-medium">Остатки</h2>
-          <p className="text-sm text-muted-foreground">Bearbeiten пишет, сколько штук ещё лежит.</p>
+        <header className="flex items-center justify-between gap-3 px-4 py-3">
+          <div>
+            <h2 className="font-medium">Остатки</h2>
+            <p className="text-sm text-muted-foreground">Bearbeiten пишет, сколько штук ещё лежит.</p>
+          </div>
+          <p className="text-sm font-medium whitespace-nowrap">{piecesLeft} шт. на остатке</p>
         </header>
         <div className="flex flex-col pb-2">
           {groupStock(stock).map((group) => (
@@ -189,12 +192,11 @@ function RemainderRow({ row }: { row: StockRow }) {
   )
 }
 
-function Summary({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Summary({ label, value }: { label: string; value: string }) {
   return (
     <article className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="text-xl font-semibold tabular-nums">{value}</p>
-      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </article>
   )
 }
