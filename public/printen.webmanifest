@@ -1,0 +1,20 @@
+{
+  "name": "Учёт Printen",
+  "short_name": "Printen",
+  "description": "Учёт Printen",
+  "id": "/printen",
+  "start_url": "/printen",
+  "scope": "/printen",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "ru",
+  "icons": [
+    {
+      "src": "/brand/brotli-mark.png",
+      "sizes": "134x134",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
