@@ -2,12 +2,15 @@
 
 import { revalidatePath } from "next/cache"
 
+import { hasOfficeSession } from "@/lib/office-session"
 import { addLedgerEntry, removeLedgerEntry } from "@/lib/printen-ledger"
 import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerKind } from "@/lib/printen-ledger-types"
+import { hasPrintenSession } from "@/lib/printen-session"
 
 export type LedgerFormState = { ok: true } | { ok: false; error: string } | null
 
 export async function saveLedgerEntry(_previous: LedgerFormState, formData: FormData): Promise<LedgerFormState> {
+  if (!(await canEditLedger())) return { ok: false, error: "Нет доступа." }
   const kind = String(formData.get("kind") ?? "")
   if (kind !== "purchase" && kind !== "sale" && kind !== "expense") {
     return { ok: false, error: "Выберите, что записываем." }
@@ -27,14 +30,21 @@ export async function saveLedgerEntry(_previous: LedgerFormState, formData: Form
   const saved = await addLedgerEntry({ kind: kind as LedgerKind, date, party, item, quantity, amount })
   if (!saved.ok) return saved
   revalidatePath("/ledger")
+  revalidatePath("/printen")
   return { ok: true }
 }
 
 export async function deleteLedgerEntry(formData: FormData) {
+  if (!(await canEditLedger())) return
   const id = String(formData.get("id") ?? "").trim()
   if (!id) return
   await removeLedgerEntry(id)
   revalidatePath("/ledger")
+  revalidatePath("/printen")
+}
+
+async function canEditLedger() {
+  return (await hasOfficeSession()) || (await hasPrintenSession())
 }
 
 function readQuantity(raw: string) {
