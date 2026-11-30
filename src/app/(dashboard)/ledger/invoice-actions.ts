@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 
 import { todayInBerlin } from "@/lib/delivery-date"
 import { hasOfficeSession } from "@/lib/office-session"
-import { knownPurchaseNames, looseKey, parsePurchaseDocument, purchaseLineHolds, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
+import { isPrintenItem, knownPurchaseNames, looseKey, parsePurchaseDocument, purchaseLineHolds, type InvoiceLine, type InvoiceParty } from "@/lib/printen-invoice"
 import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
 import { addLedgerPurchases, listLedgerEntries } from "@/lib/printen-ledger"
 import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
@@ -64,6 +64,7 @@ export async function savePrintenInvoice(_previous: InvoiceSaveState, formData: 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, error: "Укажите дату накладной." }
     const item = items[index].trim()
     if (!item || item.length > 120) return { ok: false, error: "В строке нет названия товара." }
+    if (!isPrintenItem(item)) return { ok: false, error: "В Printen записываются только позиции Printen." }
     const quantity = Number(quantities[index])
     const unit = Number(units[index])
     const amount = Number(amounts[index])

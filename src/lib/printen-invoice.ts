@@ -25,6 +25,7 @@ export function parsePurchaseDocument(
   const year = documentYear(text, fallbackYear)
   const lines: InvoiceLine[] = []
   let currentDate: string | null = null
+  let sawOtherBakery = false
   for (const row of rows) {
     const line = cleanLine(row)
     if (!line || /https?:|amazon\.|у меня|должен быть/i.test(line)) continue
@@ -32,6 +33,10 @@ export function parsePurchaseDocument(
     if (headed.date) currentDate = headed.date
     const parsed = headed.rest ? parseBody(headed.rest) : null
     if (!parsed) continue
+    if (!isPrintenItem(parsed.item)) {
+      sawOtherBakery = true
+      continue
+    }
     lines.push({
       date: headed.date ?? currentDate,
       item: canonicalItem(parsed.item, knownItems),
@@ -46,10 +51,16 @@ export function parsePurchaseDocument(
   if (lines.length === 0) {
     return {
       ok: false,
-      error: "Не вижу строк с товаром, штуками, ценой и суммой. Нужна накладная одной пекарни.",
+      error: sawOtherBakery
+        ? "В накладной нет позиций Printen. Остальную выпечку не записываю."
+        : "Не вижу строк с товаром, штуками, ценой и суммой. Нужна накладная одной пекарни.",
     }
   }
   return { ok: true, party, lines }
+}
+
+export function isPrintenItem(item: string) {
+  return /printe|m[oö]ppchen/i.test(item)
 }
 
 export function purchaseLineHolds(quantity: number, unit: number, amount: number) {
@@ -62,8 +73,12 @@ export function purchaseLineHolds(quantity: number, unit: number, amount: number
 }
 
 function parseBody(rest: string): { item: string; quantity: number; unit: number; amount: number } | null {
-  if (numberCount(rest) > 6) return null
-  const match = rest.match(/^(.+?)\s+(\d{1,4})\s+(\d{1,5}(?:[.,]\d{1,2})?)\s+(\d{1,5}(?:[.,]\d{1,2})?)$/)
+  const text = rest.replace(/\s+\d{1,2}\s*%$/, "").trim()
+  if (numberCount(text) > 6) return null
+  const moss = text.match(/^(.+?)\s+(\d{1,4})\s+(\d{1,4})\s+(\d{1,5}(?:[.,]\d{1,2})?)\s+(\d{1,5}(?:[.,]\d{1,2})?)$/)
+  const match = moss && moss[2] === moss[3]
+    ? [moss[0], moss[1].replace(/^\d{1,6}\s+/, ""), moss[3], moss[4], moss[5]]
+    : text.match(/^(.+?)\s+(\d{1,4})\s+(\d{1,5}(?:[.,]\d{1,2})?)\s+(\d{1,5}(?:[.,]\d{1,2})?)$/)
   if (!match) return null
   const item = tidy(match[1])
   const quantity = Number(match[2])
