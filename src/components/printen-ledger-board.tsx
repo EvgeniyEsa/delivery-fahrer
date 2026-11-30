@@ -35,7 +35,7 @@ export function PrintenLedgerBoard({
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all")
   const [openMonth, setOpenMonth] = useState<string | null>(null)
   const [openDocument, setOpenDocument] = useState<LedgerEntry | null>(null)
-  const visible = entries.filter((item) => filter === "all" || item.kind === filter)
+  const visible = entries.filter((item) => item.kind !== "sale" && (filter === "all" || item.kind === filter))
   const piecesLeft = stock.reduce((sum, row) => sum + Math.max(row.left, 0), 0)
 
   return (
@@ -87,6 +87,9 @@ export function PrintenLedgerBoard({
             </button>
           ))}
         </div>
+        {filter === "sale" ? (
+          <div className="min-h-64 rounded-xl bg-card ring-1 ring-foreground/10" />
+        ) : (
         <div className="overflow-x-auto rounded-xl bg-card ring-1 ring-foreground/10">
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
@@ -113,6 +116,7 @@ export function PrintenLedgerBoard({
             </tbody>
           </table>
         </div>
+        )}
       </section>
 
       <details className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
