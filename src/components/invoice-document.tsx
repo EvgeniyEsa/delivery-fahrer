@@ -1,3 +1,7 @@
+"use client"
+
+import { useEffect, useRef } from "react"
+
 import { InvoiceActions } from "@/components/invoice-actions"
 import {
   formatEuro,
@@ -6,6 +10,7 @@ import {
   type Invoice,
   type InvoiceLine,
 } from "@/lib/invoice-math"
+import { pinInvoiceSheet } from "@/lib/invoice-sheet-layout"
 
 const SELLER = ["Brötli", "Wolferskaul 4", "52078 Aachen"]
 
@@ -14,7 +19,7 @@ const COMPANY = [
   "Wolferskaul 4, 52078 Aachen",
   "USt-IdNr. DE329269618",
   "info@broetli.com",
-  "+49 241 95 87 4000",
+  "+49 241 95 87 4000 WhatsApp",
 ]
 
 export function InvoiceDocument({
@@ -25,9 +30,33 @@ export function InvoiceDocument({
   htmlId?: string | null
 }) {
   const totals = invoiceTotals(invoice.lines)
+  const sheetRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    const sheet = sheetRef.current
+    if (!sheet) return
+    let restore = () => {}
+    const pin = () => {
+      restore()
+      restore = pinInvoiceSheet(sheet)
+    }
+    const release = () => restore()
+    const style = document.createElement("style")
+    style.textContent = "@page { size: A4; margin: 10mm; }"
+    document.head.append(style)
+    window.addEventListener("beforeprint", pin)
+    window.addEventListener("afterprint", release)
+    return () => {
+      window.removeEventListener("beforeprint", pin)
+      window.removeEventListener("afterprint", release)
+      style.remove()
+      restore()
+    }
+  }, [])
 
   return (
     <article
+      ref={sheetRef}
       id={htmlId ?? undefined}
       className="mx-auto w-full max-w-[52rem] bg-white px-5 py-8 text-zinc-900 shadow-sm ring-1 ring-zinc-200 sm:px-12 sm:py-10 print:max-w-none print:break-after-page print:shadow-none print:ring-0"
     >
@@ -92,7 +121,10 @@ export function InvoiceDocument({
         <TotalRow label="Gesamt" value={formatEuro(totals.total)} bold />
       </div>
 
-      <footer className="mt-12 grid gap-6 border-t border-zinc-200 pt-4 text-xs leading-5 text-zinc-600 sm:grid-cols-2">
+      <div data-invoice-footer>
+        <div data-invoice-spacer />
+        <footer className="pt-12">
+        <div className="grid gap-6 border-t border-zinc-200 pt-4 text-xs leading-5 text-zinc-600 sm:grid-cols-2">
         <div>
           <div className="font-semibold text-zinc-900">Brötli</div>
           {COMPANY.map((line) => (
@@ -106,11 +138,16 @@ export function InvoiceDocument({
           <div>BIC COBADEFXXX</div>
         </div>
         <p className="text-zinc-900 sm:col-span-2">
+          Sie können uns jederzeit über den WhatsApp-Chat kontaktieren.
+        </p>
+        <p className="text-zinc-900 sm:col-span-2">
           Vielen Dank für Ihre Treue und Ihre Bestellungen bei uns.
           <br />
           Ihr Brötli-Team
         </p>
-      </footer>
+        </div>
+        </footer>
+      </div>
     </article>
   )
 }

@@ -2,6 +2,7 @@
 
 import { ArrowDown, Printer } from "lucide-react"
 
+import { pinInvoiceSheet } from "@/lib/invoice-sheet-layout"
 import { buildNotePdf, type NoteLogo } from "@/lib/note-pdf"
 import { formatEuro, formatInvoiceDate, invoiceTotals, type Invoice } from "@/lib/invoice-math"
 
@@ -76,8 +77,10 @@ function printInvoice(button: HTMLButtonElement, number: string) {
   if (!(copy instanceof HTMLElement)) return
   copy.querySelectorAll("button").forEach((node) => node.remove())
   host.append(copy)
+  const releaseSheet = pinInvoiceSheet(copy)
   const style = document.createElement("style")
   style.textContent = `
+    @page { size: A4; margin: 10mm; }
     @media print {
       html, body { height: auto !important; min-height: 0 !important; }
       body > *:not(#rechnung-print) { display: none !important; }
@@ -89,6 +92,7 @@ function printInvoice(button: HTMLButtonElement, number: string) {
   document.body.append(host)
   const done = () => {
     document.title = previousTitle
+    releaseSheet()
     host.remove()
     style.remove()
     window.removeEventListener("afterprint", done)
