@@ -27,9 +27,6 @@ export default function RoutesPage() {
         <h1 className="text-2xl font-semibold tracking-tight">
           Планирование доставок
         </h1>
-        <p className="text-sm text-muted-foreground">
-          Сначала заезд в Heidbüchel, потом в Moss, потом в Kockartz. Между пекарнями можно завезти только то, что уже забрано. Остальное — после последнего заезда.
-        </p>
       </div>
       <LiveOrderSync />
       <Suspense fallback={<PlannerFallback />}>

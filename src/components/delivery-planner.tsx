@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
-import { useMemo, useState, useTransition } from "react"
+import { useMemo, useState, useTransition, type DragEvent } from "react"
 import { Loader2 } from "lucide-react"
 
 import {
@@ -124,7 +124,7 @@ export function DeliveryPlanner({
   const [overId, setOverId] = useState<string | null>(null)
   const selectedSet = useMemo(() => new Set(selected), [selected])
   const visibleOrders = useMemo(
-    () => ordersOnDay(orders, day),
+    () => ordersOnDay(orders, day).filter((order) => order.source !== "pickup"),
     [orders, day],
   )
   const selectable = visibleOrders.filter(
@@ -133,6 +133,7 @@ export function DeliveryPlanner({
   const days = useMemo(() => {
     const counts = new Map<string, number>()
     for (const order of orders) {
+      if (order.source === "pickup") continue
       const key = deliveryKey(order)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
@@ -209,15 +210,8 @@ export function DeliveryPlanner({
     [plan],
   )
 
-  function moveStop(fromId: string, toId: string) {
-    if (!plan || fromId === toId) return
-    const stops = [...plan.stops]
-    const from = stops.findIndex((stop) => stop.id === fromId)
-    const to = stops.findIndex((stop) => stop.id === toId)
-    if (from < 0 || to < 0) return
-    const [moved] = stops.splice(from, 1)
-    if (!moved) return
-    stops.splice(to, 0, moved)
+  function commitStops(stops: DeliveryStop[]) {
+    if (!plan) return
     const orderKey = stops.map((stop) => stop.id).join("|")
     setPlan(withMeasuredOrder(plan, stops))
     if (!mapboxToken) return
@@ -241,10 +235,37 @@ export function DeliveryPlanner({
     })
   }
 
+  function moveStop(fromId: string, toId: string) {
+    if (!plan || fromId === toId) return
+    const stops = [...plan.stops]
+    const from = stops.findIndex((stop) => stop.id === fromId)
+    const to = stops.findIndex((stop) => stop.id === toId)
+    if (from < 0 || to < 0) return
+    const [moved] = stops.splice(from, 1)
+    if (!moved) return
+    stops.splice(to, 0, moved)
+    commitStops(stops)
+  }
+
+  function moveStopToEnd(fromId: string) {
+    if (!plan) return
+    const stops = [...plan.stops]
+    const from = stops.findIndex((stop) => stop.id === fromId)
+    if (from < 0 || from === stops.length - 1) return
+    const [moved] = stops.splice(from, 1)
+    if (!moved) return
+    stops.push(moved)
+    commitStops(stops)
+  }
+
   function buildPlan() {
     setError(null)
+    const pickupIds = ordersOnDay(orders, day)
+      .filter((order) => order.source === "pickup" && order.latitude !== null && order.longitude !== null)
+      .map((order) => order.id)
+    const ids = [...selected.filter((id) => !id.startsWith("pick:")), ...pickupIds]
     startTransition(async () => {
-      const result = await planDeliveries(selected)
+      const result = await planDeliveries(ids)
 
       if (!result.ok) {
         setPlan(null)
@@ -270,14 +291,14 @@ export function DeliveryPlanner({
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,36rem)_minmax(0,1fr)]">
       <Card>
         <CardHeader>
           <CardTitle>Доставки</CardTitle>
           <CardDescription>
             {day ? formatDeliveryDay(day) : "Без даты доставки"}. Выбрано{" "}
-            {selected.length} из {selectable.length}. У клиента можно убрать этот день
-            или перенести его. Пекарни остаются.
+            {selected.filter((id) => selectable.some((order) => order.id === id)).length} из{" "}
+            {selectable.length}. У клиента можно убрать этот день или перенести его.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -320,7 +341,8 @@ export function DeliveryPlanner({
             </Button>
           </div>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          <div className="flex max-h-[32rem] flex-col gap-2 overflow-y-auto pr-1">
+          {plan ? <RouteOrder plan={plan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} /> : null}
+          <div className="flex flex-col gap-2">
             {visibleOrders.map((order) => {
               const hasCoordinates =
                 order.latitude !== null && order.longitude !== null
@@ -367,7 +389,7 @@ export function DeliveryPlanner({
           </div>
         </CardContent>
       </Card>
-      <div className="flex flex-col gap-6 lg:sticky lg:top-4">
+      <div className="lg:sticky lg:top-4">
         <Card>
           <CardHeader>
             <CardTitle>Карта</CardTitle>
@@ -389,90 +411,110 @@ export function DeliveryPlanner({
             )}
           </CardContent>
         </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Порядок</CardTitle>
-            <CardDescription>
-              {plan
-                ? "Потяните номер заказа, чтобы поменять остановки местами."
-                : "Сначала постройте маршрут — потом порядок можно поменять вручную."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {plan ? (
-              <ol className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
-                <li className="rounded-lg border px-3 py-2 text-sm">
-                  <span className="font-medium">{plan.depotName}</span>
-                  <span className="mt-0.5 block text-muted-foreground">
-                    Старт · {plan.depotAddress}
-                  </span>
-                </li>
-                {plan.stops.map((stop, index) => (
-                  <li
-                    key={stop.id}
-                    onDragOver={(event) => {
-                      event.preventDefault()
-                      setOverId(stop.id)
-                    }}
-                    onDrop={(event) => {
-                      event.preventDefault()
-                      const fromId =
-                        draggingId || event.dataTransfer.getData("text/plain")
-                      if (fromId) moveStop(fromId, stop.id)
-                      setDraggingId(null)
-                      setOverId(null)
-                    }}
-                    className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
-                      overId === stop.id ? "border-foreground bg-muted" : ""
-                    } ${draggingId === stop.id ? "opacity-50" : ""}`}
-                  >
-                    <button
-                      type="button"
-                      draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = "move"
-                        event.dataTransfer.setData("text/plain", stop.id)
-                        setDraggingId(stop.id)
-                      }}
-                      onDragEnd={() => {
-                        setDraggingId(null)
-                        setOverId(null)
-                      }}
-                      className="flex shrink-0 cursor-grab items-center gap-2 rounded-md bg-foreground px-2 py-1 font-medium text-background active:cursor-grabbing"
-                      aria-label={`Перетащить ${stop.number}, сейчас ${index + 1}-й`}
-                    >
-                      <span>{index + 1}</span>
-                      <span>{stop.number}</span>
-                    </button>
-                    <span className="min-w-0">
-                      <span className="block font-medium">{stop.customer}</span>
-                      <span className="mt-0.5 block text-muted-foreground">
-                        {stop.address}
-                        {stop.phone ? ` · ${stop.phone}` : ""}
-                      </span>
-                    </span>
-                  </li>
-                ))}
-                <li className="rounded-lg border px-3 py-2 text-sm">
-                  <span className="font-medium">{plan.depotName}</span>
-                  <span className="mt-0.5 block text-muted-foreground">
-                    Возврат · {plan.depotAddress}
-                  </span>
-                </li>
-              </ol>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Соседние адреса собираются в один заход, без лишних крюков по городу.
-              </p>
-            )}
-            {plan && plan.skippedWithoutCoordinates > 0 ? (
-              <p className="mt-3 text-sm text-muted-foreground">
-                Без координат пропущено: {plan.skippedWithoutCoordinates}.
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
       </div>
+    </div>
+  )
+}
+
+function RouteOrder({
+  plan,
+  draggingId,
+  overId,
+  setDraggingId,
+  setOverId,
+  moveStop,
+  moveStopToEnd,
+}: {
+  plan: ReadyPlan
+  draggingId: string | null
+  overId: string | null
+  setDraggingId: (id: string | null) => void
+  setOverId: (id: string | null) => void
+  moveStop: (fromId: string, toId: string) => void
+  moveStopToEnd: (fromId: string) => void
+}) {
+  function droppedId(event: DragEvent) {
+    return draggingId || event.dataTransfer.getData("text/plain")
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted-foreground">
+        Потяните номер заказа, чтобы поменять остановки местами. Ниже последней остановки отпустите на «Возврат».
+      </p>
+      <ol className="flex flex-col gap-2">
+        <li className="rounded-lg border px-3 py-2 text-sm">
+          <span className="font-medium">{plan.depotName}</span>
+          <span className="mt-0.5 block text-muted-foreground">Старт · {plan.depotAddress}</span>
+        </li>
+        {plan.stops.map((stop, index) => (
+          <li
+            key={stop.id}
+            onDragOver={(event) => {
+              event.preventDefault()
+              setOverId(stop.id)
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              const fromId = droppedId(event)
+              if (fromId) moveStop(fromId, stop.id)
+              setDraggingId(null)
+              setOverId(null)
+            }}
+            className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
+              overId === stop.id ? "border-foreground bg-muted" : ""
+            } ${draggingId === stop.id ? "opacity-50" : ""}`}
+          >
+            <button
+              type="button"
+              draggable
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move"
+                event.dataTransfer.setData("text/plain", stop.id)
+                setDraggingId(stop.id)
+              }}
+              onDragEnd={() => {
+                setDraggingId(null)
+                setOverId(null)
+              }}
+              className="flex shrink-0 cursor-grab items-center gap-2 rounded-md bg-foreground px-2 py-1 font-medium text-background active:cursor-grabbing"
+              aria-label={`Перетащить ${stop.number}, сейчас ${index + 1}-й`}
+            >
+              <span>{index + 1}</span>
+              <span>{stop.number}</span>
+            </button>
+            <span className="min-w-0">
+              <span className="block font-medium">{stop.customer}</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                {stop.address}
+                {stop.phone ? ` · ${stop.phone}` : ""}
+              </span>
+            </span>
+          </li>
+        ))}
+        <li
+          onDragOver={(event) => {
+            event.preventDefault()
+            setOverId("return")
+          }}
+          onDrop={(event) => {
+            event.preventDefault()
+            const fromId = droppedId(event)
+            if (fromId) moveStopToEnd(fromId)
+            setDraggingId(null)
+            setOverId(null)
+          }}
+          className={`rounded-lg border px-3 py-2 text-sm ${overId === "return" ? "border-foreground bg-muted" : ""}`}
+        >
+          <span className="font-medium">{plan.depotName}</span>
+          <span className="mt-0.5 block text-muted-foreground">Возврат · {plan.depotAddress}</span>
+        </li>
+      </ol>
+      {plan.skippedWithoutCoordinates > 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Без координат пропущено: {plan.skippedWithoutCoordinates}.
+        </p>
+      ) : null}
     </div>
   )
 }
