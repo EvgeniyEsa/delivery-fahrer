@@ -123,8 +123,13 @@ export function InvoiceDocument({
         </tbody>
       </table>
 
-      <div className="mt-6 ml-auto w-full max-w-xs border border-zinc-300 text-sm">
-        <TotalRow label="Gesamt" value={formatEuro(totals.total)} bold />
+      <div className="mt-6 ml-auto w-full max-w-xs text-sm">
+        <div className="border border-zinc-300">
+          <TotalRow label="Gesamt" value={formatEuro(totals.total)} bold />
+        </div>
+        {invoice.segment === "b2c" ? (
+          <p className="mt-2 text-right text-xs text-zinc-600">MwSt. inklusive</p>
+        ) : null}
       </div>
 
       <div data-invoice-footer>

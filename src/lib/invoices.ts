@@ -248,6 +248,7 @@ export async function ensureDueInvoices() {
         comment: "",
         source: "subscription",
         taxMode: "included",
+        segment: draft.draft.segment,
       })
       created += 1
     }
@@ -438,6 +439,7 @@ async function composeInvoiceDraft(
       lines,
       warnings,
       discountPercent,
+      segment,
     },
   }
 }
@@ -480,6 +482,7 @@ export async function saveInvoice(input: {
     comment: "",
     source: "subscription",
     taxMode: "included",
+    segment: built.draft.segment,
   }
   ledger.invoices.push(invoice)
   await persistLedger(ledger)
@@ -739,6 +742,7 @@ function parseInvoice(value: unknown): Invoice | null {
     comment: record.comment ? String(record.comment) : "",
     source: "subscription",
     taxMode: record.taxMode === "separate" ? "separate" : "included",
+    segment: record.segment === "b2b" || record.segment === "b2c" ? record.segment : undefined,
     sentAt: record.sentAt ? String(record.sentAt) : null,
     sentTo: record.sentTo ? String(record.sentTo) : "",
   }

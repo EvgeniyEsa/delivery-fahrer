@@ -51,6 +51,7 @@ async function downloadInvoice(invoice: Invoice) {
       notes: [
         `Rechnungsdatum: ${formatInvoiceDate(invoice.issuedOn)}`,
         `Fälligkeitsdatum: ${formatInvoiceDate(invoice.dueOn)}`,
+        ...(invoice.segment === "b2c" ? ["MwSt. inklusive"] : []),
         "Bitte überweisen Sie den Betrag auf das unten genannte Konto.",
         "Evgenii Esaulko, Commerzbank",
         "IBAN DE10 3904 0013 0118 4407 00",

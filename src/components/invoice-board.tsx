@@ -526,5 +526,6 @@ function draftInvoice(
     comment: "",
     source: "subscription",
     taxMode: "included",
+    segment: draft.segment,
   }
 }

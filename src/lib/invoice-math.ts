@@ -23,6 +23,7 @@ export type Invoice = {
   comment: string
   source: "example" | "subscription"
   taxMode: "separate" | "included"
+  segment?: "b2c" | "b2b"
   sentAt?: string | null
   sentTo?: string
 }
@@ -49,6 +50,7 @@ export type InvoiceDraft = {
   lines: InvoiceDraftLine[]
   warnings: string[]
   discountPercent: number
+  segment: "b2c" | "b2b"
 }
 
 export function roundMoney(value: number, digits = 2) {
