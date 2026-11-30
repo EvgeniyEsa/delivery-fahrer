@@ -8,6 +8,7 @@ import { todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
   addDays,
+  addWorkingDays,
   closedBillingPeriods,
   firstInvoiceSerial,
   formatGrossInput,
@@ -366,8 +367,17 @@ async function composeInvoiceDraft(
   }
 
   const days = [...deliveryDays].sort()
-  const periodFrom = days[0] ?? from
-  const periodTo = days[days.length - 1] ?? to
+  const segment = cards.some((card) => card.segment === "b2b") ? "b2b" : "b2c"
+  const issuedOn = todayInBerlin()
+  const dueOn = segment === "b2c" ? addWorkingDays(issuedOn, 7) : addDays(issuedOn, 7)
+  let periodFrom = days[0] ?? from
+  let periodTo = days[days.length - 1] ?? to
+  if (segment === "b2c") {
+    const [year, month] = from.split("-")
+    const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+    periodFrom = `${year}-${month}-01`
+    periodTo = `${year}-${month}-${String(last).padStart(2, "0")}`
+  }
   const deliveryPrices = [
     ...new Set(active.map((card) => card.deliveryPrice).filter((price) => price != null)),
   ]
@@ -414,8 +424,8 @@ async function composeInvoiceDraft(
       to,
       customerName: active[0]?.name.trim() || cards[0]?.name.trim() || "",
       customerLines: addressLines(addresses[0] ?? ""),
-      issuedOn: periodTo,
-      dueOn: addDays(periodTo, 7),
+      issuedOn,
+      dueOn,
       periodFrom,
       periodTo,
       periodLabel: formatPeriod(periodFrom, periodTo),
@@ -587,6 +597,12 @@ function invoiceOrder(number: string) {
   const match = /^R(\d+)-(\d+)$/.exec(number)
   if (!match?.[1] || !match[2]) return 0
   return Number(match[1]) * 100000 + Number(match[2])
+}
+
+export async function upcomingInvoiceNumber() {
+  const ledger = await loadLedger()
+  const year = Number(todayInBerlin().slice(0, 4))
+  return invoiceNumber(year, nextSerial(ledger.sequence, year, ledger.invoices))
 }
 
 function nextSerial(sequence: Record<number, number>, year: number, invoices: Invoice[]) {

@@ -12,12 +12,13 @@ import {
   mailingItems,
   mailingWindow,
   monthName,
+  upcomingInvoiceNumber,
   type InvoiceWait,
 } from "@/lib/invoices"
 import { listSubscribers } from "@/lib/subscribers"
 
 export const metadata: Metadata = {
-  title: "Счета",
+  title: "Rechnungen",
 }
 
 export default function InvoicesPage() {
@@ -102,6 +103,7 @@ async function InvoiceWorkspace() {
     <InvoiceBoard
       invoices={invoices}
       clients={clients}
+      nextNumber={await upcomingInvoiceNumber()}
       defaultFrom={range.from}
       defaultTo={range.to}
       currentYear={Number(range.year)}

@@ -25,7 +25,7 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
         aria-label="Drucken"
         title="Drucken"
         className={square}
-        onClick={(event) => printInvoice(event.currentTarget)}
+        onClick={(event) => printInvoice(event.currentTarget, invoice.number)}
       >
         <Printer className="size-4" aria-hidden />
       </button>
@@ -67,7 +67,7 @@ async function downloadInvoice(invoice: Invoice) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function printInvoice(button: HTMLButtonElement) {
+function printInvoice(button: HTMLButtonElement, number: string) {
   const article = button.closest("article")
   if (!article) return
   const host = document.createElement("div")
@@ -88,10 +88,13 @@ function printInvoice(button: HTMLButtonElement) {
   document.head.append(style)
   document.body.append(host)
   const done = () => {
+    document.title = previousTitle
     host.remove()
     style.remove()
     window.removeEventListener("afterprint", done)
   }
+  const previousTitle = document.title
+  document.title = `Rechnung ${number}`
   window.addEventListener("afterprint", done)
   window.print()
 }

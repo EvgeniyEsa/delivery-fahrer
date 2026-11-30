@@ -112,6 +112,19 @@ export function addDays(iso: string, days: number) {
   return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
 }
 
+export function addWorkingDays(iso: string, days: number) {
+  const [year, month, day] = iso.split("-").map(Number)
+  if (!year || !month || !day || days < 1) return iso
+  const date = new Date(Date.UTC(year, month - 1, day))
+  let left = days
+  while (left > 0) {
+    date.setUTCDate(date.getUTCDate() + 1)
+    const weekday = date.getUTCDay()
+    if (weekday !== 0 && weekday !== 6) left -= 1
+  }
+  return date.toISOString().slice(0, 10)
+}
+
 export function parseGross(value: string) {
   const cleaned = value.trim().replaceAll("€", "").replaceAll(" ", "").replace(",", ".")
   if (!cleaned) return null

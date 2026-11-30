@@ -21,6 +21,7 @@ import { cn } from "cn"
 export function InvoiceBoard({
   invoices,
   clients,
+  nextNumber,
   defaultFrom,
   defaultTo,
   currentYear,
@@ -29,6 +30,7 @@ export function InvoiceBoard({
 }: {
   invoices: Invoice[]
   clients: Array<{ key: string; number: number; name: string }>
+  nextNumber: string
   defaultFrom: string
   defaultTo: string
   currentYear: number
@@ -63,7 +65,7 @@ export function InvoiceBoard({
   const saved = [...invoices, ...extra.filter((invoice) => !known.has(invoice.id))].filter(
     (invoice) => !removed.has(invoice.id),
   )
-  const preview = draft ? draftInvoice(draft, prices) : null
+  const preview = draft ? draftInvoice(draft, prices, nextNumber) : null
   const shown =
     selected === "draft" && preview
       ? preview
@@ -474,10 +476,10 @@ function InvoicePick({
   )
 }
 
-function draftInvoice(draft: InvoiceDraft, prices: Record<string, string>): Invoice {
+function draftInvoice(draft: InvoiceDraft, prices: Record<string, string>, nextNumber: string): Invoice {
   return {
     id: "draft",
-    number: "—",
+    number: nextNumber,
     issuedOn: draft.issuedOn,
     dueOn: draft.dueOn,
     periodFrom: draft.periodFrom,

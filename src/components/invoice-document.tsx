@@ -7,18 +7,11 @@ import {
   type InvoiceLine,
 } from "@/lib/invoice-math"
 
-const SELLER = [
-  "Brötli",
-  "Wolferskaul 4",
-  "52078 Aachen",
-  "NRW Deutschland",
-  "DE VAT DE329269618",
-]
+const SELLER = ["Brötli", "Wolferskaul 4", "52078 Aachen"]
 
 const COMPANY = [
   "Evgenii Esaulko",
   "Wolferskaul 4, 52078 Aachen",
-  "NRW Deutschland",
   "USt-IdNr. DE329269618",
   "info@broetli.com",
   "+49 241 95 87 4000",
@@ -74,12 +67,7 @@ export function InvoiceDocument({
         </dl>
       </div>
 
-      <div className="mt-8 flex items-baseline justify-between border-t border-zinc-900 pt-2 text-sm">
-        <span className="font-semibold">Gesamt</span>
-        <span className="font-semibold tabular-nums">{formatEuro(totals.total)}</span>
-      </div>
-
-      <table className="mt-4 w-full border-collapse text-sm">
+      <table className="mt-8 w-full border-collapse text-sm">
         <thead>
           <tr className="bg-zinc-100 text-left text-[11px] tracking-wide text-zinc-600">
             <th className="px-3 py-2 font-medium">PRODUKTE & DIENSTLEISTUNGEN</th>
@@ -104,15 +92,24 @@ export function InvoiceDocument({
         <TotalRow label="Gesamt" value={formatEuro(totals.total)} bold />
       </div>
 
-      <footer className="mt-12 border-t border-zinc-200 pt-4 text-xs leading-5 text-zinc-600">
-        <div className="font-semibold text-zinc-900">Brötli</div>
-        {COMPANY.map((line) => (
-          <div key={line}>{line}</div>
-        ))}
-        <div className="mt-3 font-semibold text-zinc-900">Bankverbindung</div>
-        <div>Evgenii Esaulko, Commerzbank</div>
-        <div>IBAN DE10 3904 0013 0118 4407 00</div>
-        <div>BIC COBADEFXXX</div>
+      <footer className="mt-12 grid gap-6 border-t border-zinc-200 pt-4 text-xs leading-5 text-zinc-600 sm:grid-cols-2">
+        <div>
+          <div className="font-semibold text-zinc-900">Brötli</div>
+          {COMPANY.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+          <p className="mt-3 text-zinc-900">
+            Vielen Dank für Ihre Treue und Ihre Bestellungen bei uns.
+            <br />
+            Ihr Brötli-Team
+          </p>
+        </div>
+        <div className="sm:text-right">
+          <div className="font-semibold text-zinc-900">Bankverbindung</div>
+          <div>Evgenii Esaulko, Commerzbank</div>
+          <div>IBAN DE10 3904 0013 0118 4407 00</div>
+          <div>BIC COBADEFXXX</div>
+        </div>
       </footer>
     </article>
   )
