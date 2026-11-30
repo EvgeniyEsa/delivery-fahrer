@@ -23,6 +23,7 @@ export function PrintenLedgerBoard({
   sales,
   spent,
   prices,
+  canDelete = true,
 }: {
   entries: LedgerEntry[]
   stock: StockRow[]
@@ -31,6 +32,7 @@ export function PrintenLedgerBoard({
   sales: number
   spent: number
   prices: PrintenPrice[]
+  canDelete?: boolean
 }) {
   const [kind, setKind] = useState<LedgerKind>("sale")
   const [party, setParty] = useState<string>("Heidbüchel")
@@ -164,7 +166,7 @@ export function PrintenLedgerBoard({
                 <th className="px-4 py-2 font-medium">Товар</th>
                 <th className="px-4 py-2 text-right font-medium">Шт.</th>
                 <th className="px-4 py-2 text-right font-medium">Сумма</th>
-                <th className="px-4 py-2" />
+                {canDelete ? <th className="px-4 py-2" /> : null}
               </tr>
             </thead>
             <tbody>
@@ -177,14 +179,16 @@ export function PrintenLedgerBoard({
                   <td className="px-4 py-2">{item.item}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{item.quantity ?? "—"}</td>
                   <td className="px-4 py-2 text-right tabular-nums">{formatPrice(item.amount)}</td>
-                  <td className="px-4 py-2 text-right">
-                    <form action={deleteLedgerEntry}>
-                      <input type="hidden" name="id" value={item.id} />
-                      <button type="submit" className="text-muted-foreground underline-offset-2 hover:underline">
-                        Удалить
-                      </button>
-                    </form>
-                  </td>
+                  {canDelete ? (
+                    <td className="px-4 py-2 text-right">
+                      <form action={deleteLedgerEntry}>
+                        <input type="hidden" name="id" value={item.id} />
+                        <button type="submit" className="text-muted-foreground underline-offset-2 hover:underline">
+                          Удалить
+                        </button>
+                      </form>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

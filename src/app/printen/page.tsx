@@ -57,6 +57,7 @@ async function PrintenBody() {
         sales={totals.sales}
         spent={totals.spent}
         prices={HEIDBUCHEL_PRICES}
+        canDelete={false}
       />
     </main>
   )

@@ -60,7 +60,7 @@ export async function setLedgerRemainder(formData: FormData) {
 }
 
 export async function deleteLedgerEntry(formData: FormData) {
-  if (!(await canEditLedger())) return
+  if (!(await hasOfficeSession())) return
   const id = String(formData.get("id") ?? "").trim()
   if (!id) return
   await removeLedgerEntry(id)
