@@ -114,26 +114,28 @@ export function RouteMap({
   points,
   path,
   className,
+  interactive = true,
 }: {
   points: RouteMapPoint[]
   path: Array<[number, number]>
   className?: string
+  interactive?: boolean
 }) {
   const center = points[0] ?? {
-    latitude: 50.7554848,
-    longitude: 6.1676347,
+    latitude: 50.7475055,
+    longitude: 6.15996,
   }
 
   return (
-    <div className={`isolate overflow-hidden rounded-lg border touch-none ${className ?? "h-[32rem]"}`}>
-      <style>{".route-marker{background:transparent;border:none}"}</style>
+    <div className={`isolate overflow-hidden rounded-lg border ${interactive ? "" : "touch-pan-y"} ${className ?? "h-[32rem]"}`}>
+      <style>{".route-marker{background:transparent;border:none}.leaflet-container{touch-action:pan-y pinch-zoom}"}</style>
       <MapContainer
         center={[center.latitude, center.longitude]}
         zoom={12}
         className="h-full w-full"
-        dragging
-        touchZoom
-        scrollWheelZoom
+        dragging={interactive}
+        touchZoom={interactive}
+        scrollWheelZoom={interactive}
         tapHold={false}
       >
         <TileLayer

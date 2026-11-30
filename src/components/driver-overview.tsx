@@ -20,5 +20,5 @@ export function DriverOverview({
   path: Array<[number, number]>
 }) {
   if (points.length < 2) return null
-  return <OverviewMap points={points} path={path} className="h-72" />
+  return <OverviewMap points={points} path={path} className="h-72" interactive={false} />
 }

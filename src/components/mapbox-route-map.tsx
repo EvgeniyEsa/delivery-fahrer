@@ -58,7 +58,7 @@ export function MapboxRouteMap({
     const map = new mapboxgl.Map({
       container,
       style: "mapbox://styles/mapbox/streets-v12",
-      center: [6.1676347, 50.7554848],
+      center: [6.15996, 50.7475055],
       zoom: 11,
     })
     map.addControl(

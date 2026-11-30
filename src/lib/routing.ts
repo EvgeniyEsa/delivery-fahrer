@@ -4,8 +4,8 @@ export const depot = {
   id: "depot",
   name: "Brötli",
   address: "Wolferskaul 4, 52078 Aachen",
-  latitude: 50.7554848,
-  longitude: 6.1676347,
+  latitude: 50.7475055,
+  longitude: 6.15996,
 }
 
 export type RouteStop = {

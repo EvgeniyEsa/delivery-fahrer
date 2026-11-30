@@ -8,22 +8,26 @@ export function StableDetails({ style, onPointerDown, ...props }: ComponentProps
   function hold(event: PointerEvent<HTMLDetailsElement>) {
     const summary = event.currentTarget.querySelector("summary")
     if (!summary || !(event.target instanceof Node) || !summary.contains(event.target)) return
+    const startY = event.clientY
     const top = summary.getBoundingClientRect().top
-    const id = lock.current + 1
-    lock.current = id
-    let frames = 0
-    const correct = () => {
-      if (lock.current !== id) return
-      const delta = summary.getBoundingClientRect().top - top
-      if (Math.abs(delta) > 1) {
-        const scroller = scrollingParent(summary)
-        if (scroller) scroller.scrollTop += delta
-        else window.scrollBy(0, delta)
-      }
-      frames += 1
-      if (frames < 12) requestAnimationFrame(correct)
+    let moved = false
+    const movedAway = (move: globalThis.PointerEvent) => {
+      if (Math.abs(move.clientY - startY) > 6) moved = true
     }
-    requestAnimationFrame(correct)
+    const finish = () => {
+      window.removeEventListener("pointermove", movedAway)
+      if (!moved) keepSummaryInPlace(summary, top, lock)
+    }
+    window.addEventListener("pointermove", movedAway, { passive: true })
+    window.addEventListener("pointerup", finish, { once: true })
+    window.addEventListener(
+      "pointercancel",
+      () => {
+        moved = true
+        window.removeEventListener("pointermove", movedAway)
+      },
+      { once: true },
+    )
   }
 
   return (
@@ -36,6 +40,28 @@ export function StableDetails({ style, onPointerDown, ...props }: ComponentProps
       }}
     />
   )
+}
+
+function keepSummaryInPlace(
+  summary: HTMLElement,
+  top: number,
+  lock: { current: number },
+) {
+  const id = lock.current + 1
+  lock.current = id
+  let frames = 0
+  const correct = () => {
+    if (lock.current !== id) return
+    const delta = summary.getBoundingClientRect().top - top
+    if (Math.abs(delta) > 1) {
+      const scroller = scrollingParent(summary)
+      if (scroller) scroller.scrollTop += delta
+      else window.scrollBy(0, delta)
+    }
+    frames += 1
+    if (frames < 12) requestAnimationFrame(correct)
+  }
+  requestAnimationFrame(correct)
 }
 
 function scrollingParent(node: HTMLElement) {

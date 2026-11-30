@@ -267,8 +267,8 @@ function routePoints(stops: DriverStop[], home: DriverHome): RouteMapPoint[] {
   return [
     {
       id: "depot",
-      latitude: 50.7554848,
-      longitude: 6.1676347,
+      latitude: 50.7475055,
+      longitude: 6.15996,
       kind: "depot",
       label: "B",
       title: "Brötli",
