@@ -30,13 +30,22 @@ export default function LedgerPage() {
             Закупки приходят из накладной. Продажи будут приходить из Amazon.
           </p>
         </div>
-        <Button
-          variant="outline"
-          className="h-11"
-          render={<Link href="/printen" target="_blank" rel="noreferrer" />}
-        >
-          Заказы сотрудника
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            className="h-11"
+            render={<Link href="/printen" target="_blank" rel="noreferrer" />}
+          >
+            Заказы сотрудника
+          </Button>
+          <Button
+            variant="outline"
+            className="h-11"
+            render={<Link href="/printen/mail" target="_blank" rel="noreferrer" />}
+          >
+            Почта Тараса
+          </Button>
+        </div>
       </div>
       <PrintenInvoiceImport />
       <Suspense fallback={<LedgerFallback />}>

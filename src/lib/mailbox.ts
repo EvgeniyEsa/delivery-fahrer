@@ -36,6 +36,12 @@ export function mailUid(value: string | undefined): string | null {
   return /^[1-9]\d{0,11}$/.test(uid) ? uid : null
 }
 
+export const PRINTEN_MAILBOX = "tarasbulba" as const satisfies MailboxUser
+
+export function printenMailHref(uid?: string | null): string {
+  return uid && mailUid(uid) ? `/printen/mail?letter=${uid}` : "/printen/mail"
+}
+
 export function letterHref(user: MailboxUser, uid: string): string {
   const tab = mailboxTabHref(user)
   return `${tab}${tab.includes("?") ? "&" : "?"}letter=${uid}`

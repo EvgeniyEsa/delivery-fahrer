@@ -20,6 +20,8 @@ import {
   mailBanner,
   mailboxAddress,
   mailboxPassword,
+  PRINTEN_MAILBOX,
+  printenMailHref,
   mailboxTabHref,
   mxPointsHere,
   parseImapFetch,
@@ -299,6 +301,12 @@ describe("invoice mailbox", () => {
     assert.match(forwarded, /Тема: Sold/)
     assert.match(forwarded, /> Order 123/)
     assert.equal(forwardBody("", "", "", ""), "\n\n---------- Пересланное письмо ----------\nОт: —\nДата: —\nТема: без темы")
+    assert.equal(PRINTEN_MAILBOX, "tarasbulba")
+    assert.equal(MAILBOX_USERS.includes(PRINTEN_MAILBOX), true)
+    assert.equal(printenMailHref(), "/printen/mail")
+    assert.equal(printenMailHref("15"), "/printen/mail?letter=15")
+    assert.equal(printenMailHref("0"), "/printen/mail")
+    assert.equal(printenMailHref("abc"), "/printen/mail")
     assert.equal(
       letterText("Content-Type: text/plain; charset=utf-8\n\nHallo Herr Esaulko"),
       "Hallo Herr Esaulko",

@@ -17,6 +17,9 @@ export function PrintenPortalNav({ active }: { active: string }) {
       <Link href="/printen" className={tabClass(active === "bestellungen")}>
         Bestellungen
       </Link>
+      <Link href="/printen/mail" className={tabClass(active === "mail")}>
+        Почта
+      </Link>
       {FILTERS.map((item) => (
         <Link key={item.id} href={`/printen?tab=${item.id}`} className={tabClass(active === item.id)}>
           {item.label}
