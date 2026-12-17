@@ -4,14 +4,25 @@ import { redirect } from "next/navigation"
 import { Suspense } from "react"
 
 import { logoutPrinten } from "@/app/printen/actions"
+import { ComposeForm } from "@/app/(dashboard)/mail/compose-form"
 import { MailRefresh } from "@/app/(dashboard)/mail/mail-refresh"
 import { PrintenPortalNav } from "@/components/printen-portal-nav"
 import { MailPane } from "@/components/mail-pane"
 import { AMAZON_FORWARD_TO } from "@/lib/amazon-forward"
 import {
   emptyInboxText,
+  forwardBody,
+  forwardSubject,
   mailboxAddress,
+  mailList,
+  mailUid,
+  printenComposeHref,
+  printenMailQuery,
   PRINTEN_MAILBOX,
+  replyAddress,
+  replyBody,
+  replySubject,
+  type MailList,
 } from "@/lib/mailbox"
 import { loadLetters, loadMailbox } from "@/lib/mailbox-read"
 import { hasOfficeSession } from "@/lib/office-session"
@@ -24,7 +35,12 @@ export const metadata: Metadata = {
 export default function PrintenMailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ letter?: string | string[] }>
+  searchParams: Promise<{
+    letter?: string | string[]
+    folder?: string | string[]
+    compose?: string | string[]
+    forward?: string | string[]
+  }>
 }) {
   return (
     <Suspense fallback={<p className="px-4 py-8 text-sm text-muted-foreground">Почта загружается…</p>}>
@@ -33,18 +49,33 @@ export default function PrintenMailPage({
   )
 }
 
+function firstValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value
+}
+
 async function PrintenMail({
   searchParams,
 }: {
-  searchParams: Promise<{ letter?: string | string[] }>
+  searchParams: Promise<{
+    letter?: string | string[]
+    folder?: string | string[]
+    compose?: string | string[]
+    forward?: string | string[]
+  }>
 }) {
   await connection()
   if (!(await hasPrintenSession()) && !(await hasOfficeSession())) redirect("/printen")
-  await searchParams
+  const params = await searchParams
+  const list = mailList(firstValue(params.folder))
+  const composing = firstValue(params.compose) === "1"
+  const forwarding = firstValue(params.forward) === "1"
+  const letterId = mailUid(firstValue(params.letter))
   const [view, letters] = await Promise.all([
-    loadMailbox(PRINTEN_MAILBOX),
-    loadLetters(PRINTEN_MAILBOX),
+    loadMailbox(PRINTEN_MAILBOX, process.env, list),
+    loadLetters(PRINTEN_MAILBOX, process.env, list),
   ])
+  const opened = (letters ?? []).find((item) => item.uid === letterId) ?? null
+  const back = printenMailQuery(list)
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8">
@@ -75,14 +106,86 @@ async function PrintenMail({
           >
             {view.banner.text}
           </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <PrintenFolders list={list} />
+            {composing ? (
+              <a href={back} className="text-sm underline">
+                Закрыть
+              </a>
+            ) : (
+              <a
+                href={printenComposeHref(list)}
+                className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground"
+              >
+                Написать письмо
+              </a>
+            )}
+          </div>
           <MailPane
             letters={letters ?? []}
-            party="from"
-            empty={letters ? emptyInboxText(view.sshOk, view.mxHere) : "Список писем не загрузился."}
-          />
+            party={list === "sent" ? "to" : "from"}
+            empty={
+              letters
+                ? list === "sent" && view.sshOk
+                  ? "Отправленных писем пока нет."
+                  : emptyInboxText(view.sshOk, view.mxHere)
+                : "Список писем не загрузился."
+            }
+            initialUid={letterId}
+            user={PRINTEN_MAILBOX}
+            list={list}
+            office
+            home="printen"
+            back={back}
+          >
+            {composing ? (
+              <ComposeForm
+                user={PRINTEN_MAILBOX}
+                lockFrom
+                back={back}
+                to={opened && !forwarding ? replyAddress(list === "sent" ? opened.to : opened.from) : ""}
+                subject={opened ? (forwarding ? forwardSubject(opened.subject) : replySubject(opened.subject)) : ""}
+                body={
+                  opened
+                    ? forwarding
+                      ? forwardBody(opened.from, opened.date, opened.subject, opened.body)
+                      : replyBody(opened.body)
+                    : ""
+                }
+              />
+            ) : null}
+          </MailPane>
           <p className="text-sm text-muted-foreground">Обновлено {when}</p>
         </div>
       </div>
     </main>
+  )
+}
+
+function PrintenFolders({ list }: { list: MailList }) {
+  const items = [
+    ["inbox", "Полученные"],
+    ["sent", "Отправленные"],
+  ] as const
+  return (
+    <nav className="flex flex-wrap gap-2" aria-label="Папки">
+      {items.map(([name, label]) => {
+        const selected = name === list
+        return (
+          <a
+            key={name}
+            href={printenMailQuery(name)}
+            aria-current={selected ? "page" : undefined}
+            className={
+              selected
+                ? "inline-flex items-center rounded-full bg-foreground px-3 py-1 text-sm text-background"
+                : "inline-flex items-center rounded-full border px-3 py-1 text-sm"
+            }
+          >
+            {label}
+          </a>
+        )
+      })}
+    </nav>
   )
 }

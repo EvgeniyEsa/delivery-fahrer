@@ -14,29 +14,43 @@ export function ComposeForm({
   to = "",
   subject = "",
   body = "",
+  lockFrom = false,
+  back,
 }: {
   user: MailboxUser
   to?: string
   subject?: string
   body?: string
+  lockFrom?: boolean
+  back?: string
 }) {
   const [state, action, pending] = useActionState(sendMailboxLetter, null as MailSendState)
   return (
     <form action={action} className="flex flex-col gap-3 rounded-lg border p-4">
+      {back ? <input type="hidden" name="back" value={back} /> : null}
       <div className="flex flex-col gap-1">
         <Label htmlFor="mail-from">От кого</Label>
-        <select
-          id="mail-from"
-          name="from"
-          defaultValue={user}
-          className="h-8 rounded-lg border bg-transparent px-2 text-sm"
-        >
-          {MAILBOX_USERS.map((name) => (
-            <option key={name} value={name}>
-              {mailboxAddress(name)}
-            </option>
-          ))}
-        </select>
+        {lockFrom ? (
+          <>
+            <input type="hidden" name="from" value={user} />
+            <p id="mail-from" className="text-sm">
+              {mailboxAddress(user)}
+            </p>
+          </>
+        ) : (
+          <select
+            id="mail-from"
+            name="from"
+            defaultValue={user}
+            className="h-8 rounded-lg border bg-transparent px-2 text-sm"
+          >
+            {MAILBOX_USERS.map((name) => (
+              <option key={name} value={name}>
+                {mailboxAddress(name)}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="mail-to">Кому</Label>

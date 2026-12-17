@@ -52,6 +52,39 @@ export function printenMailHref(uid?: string | null): string {
   return uid && mailUid(uid) ? `/printen/mail?letter=${uid}` : "/printen/mail"
 }
 
+export function printenMailQuery(list: MailList = "inbox", extra: Record<string, string> = {}): string {
+  const params = new URLSearchParams()
+  if (list === "sent") params.set("folder", "sent")
+  for (const [key, value] of Object.entries(extra)) params.set(key, value)
+  const query = params.toString()
+  return query ? `/printen/mail?${query}` : "/printen/mail"
+}
+
+export function printenComposeHref(list: MailList = "inbox"): string {
+  return printenMailQuery(list, { compose: "1" })
+}
+
+export function printenReplyHref(uid: string, list: MailList = "inbox"): string {
+  return printenMailQuery(list, { letter: uid, compose: "1" })
+}
+
+export function printenForwardHref(uid: string, list: MailList = "inbox"): string {
+  return printenMailQuery(list, { letter: uid, compose: "1", forward: "1" })
+}
+
+export function safeMailBack(value: string): string | null {
+  if (value === "/printen/mail" || value === "/printen/mail?folder=sent") return value
+  return null
+}
+
+export function mailboxActionAllowed(
+  user: MailboxUser,
+  actor: { office: boolean; printen: boolean },
+): boolean {
+  if (actor.office) return true
+  return actor.printen && user === PRINTEN_MAILBOX
+}
+
 export function letterHref(user: MailboxUser, uid: string, list: MailList = "inbox"): string {
   const tab = mailboxTabHref(user, list)
   return `${tab}${tab.includes("?") ? "&" : "?"}letter=${uid}`

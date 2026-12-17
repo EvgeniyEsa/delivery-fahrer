@@ -24,6 +24,12 @@ import {
   mailboxPassword,
   PRINTEN_MAILBOX,
   printenMailHref,
+  printenComposeHref,
+  printenReplyHref,
+  printenForwardHref,
+  printenMailQuery,
+  safeMailBack,
+  mailboxActionAllowed,
   letterHref,
   mailList,
   mailboxTabHref,
@@ -327,6 +333,19 @@ describe("invoice mailbox", () => {
     assert.equal(printenMailHref("15"), "/printen/mail?letter=15")
     assert.equal(printenMailHref("0"), "/printen/mail")
     assert.equal(printenMailHref("abc"), "/printen/mail")
+    assert.equal(printenMailQuery("sent"), "/printen/mail?folder=sent")
+    assert.equal(printenComposeHref("inbox"), "/printen/mail?compose=1")
+    assert.equal(printenComposeHref("sent"), "/printen/mail?folder=sent&compose=1")
+    assert.equal(printenReplyHref("15", "inbox"), "/printen/mail?letter=15&compose=1")
+    assert.equal(printenForwardHref("15", "sent"), "/printen/mail?folder=sent&letter=15&compose=1&forward=1")
+    assert.equal(safeMailBack("/printen/mail"), "/printen/mail")
+    assert.equal(safeMailBack("/printen/mail?folder=sent"), "/printen/mail?folder=sent")
+    assert.equal(safeMailBack("/mail"), null)
+    assert.equal(safeMailBack("https://example.com"), null)
+    assert.equal(mailboxActionAllowed("tarasbulba", { office: false, printen: true }), true)
+    assert.equal(mailboxActionAllowed("info", { office: false, printen: true }), false)
+    assert.equal(mailboxActionAllowed("info", { office: true, printen: false }), true)
+    assert.equal(mailboxActionAllowed("tarasbulba", { office: false, printen: false }), false)
     assert.equal(
       letterText("Content-Type: text/plain; charset=utf-8\n\nHallo Herr Esaulko"),
       "Hallo Herr Esaulko",

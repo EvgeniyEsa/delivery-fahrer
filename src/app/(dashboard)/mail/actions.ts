@@ -2,18 +2,42 @@
 
 import { redirect } from "next/navigation"
 
-import { requireOfficeSession } from "@/lib/office-session"
-import { mailboxTabHref, mailList, mailUid, parseCompose, selectedMailbox, type ComposeFailure } from "@/lib/mailbox"
+import { hasOfficeSession, requireOfficeSession } from "@/lib/office-session"
+import { hasPrintenSession } from "@/lib/printen-session"
+import {
+  mailboxActionAllowed,
+  mailboxTabHref,
+  mailList,
+  mailUid,
+  parseCompose,
+  safeMailBack,
+  selectedMailbox,
+  type ComposeFailure,
+  type MailboxUser,
+} from "@/lib/mailbox"
 import { moveToSpam, moveToTrash } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
 
+async function allowMailbox(user: MailboxUser, formData: FormData): Promise<ComposeFailure | null> {
+  const office = await hasOfficeSession()
+  const printen = await hasPrintenSession()
+  if (mailboxActionAllowed(user, { office, printen })) return null
+  if (printen) return { ok: false, error: "С этой страницы можно отправить только с ящика Тараса." }
+  if (safeMailBack(String(formData.get("back") ?? ""))) redirect("/printen")
+  await requireOfficeSession()
+  return { ok: false, error: "Сначала войдите." }
+}
+
+function backOrTab(formData: FormData, user: MailboxUser, list: ReturnType<typeof mailList>): string {
+  return safeMailBack(String(formData.get("back") ?? "")) ?? mailboxTabHref(user, list)
+}
+
 export async function sendMailboxLetter(
   _previous: MailSendState,
   formData: FormData,
 ): Promise<Exclude<MailSendState, null>> {
-  await requireOfficeSession()
   const parsed = parseCompose({
     from: String(formData.get("from") ?? ""),
     to: String(formData.get("to") ?? ""),
@@ -21,6 +45,8 @@ export async function sendMailboxLetter(
     body: String(formData.get("body") ?? ""),
   })
   if (!parsed.ok) return parsed
+  const denied = await allowMailbox(parsed.draft.from, formData)
+  if (denied) return denied
   return sendFromMailbox(parsed.draft)
 }
 
@@ -28,26 +54,28 @@ export async function markSpam(
   _previous: ComposeFailure | null,
   formData: FormData,
 ): Promise<ComposeFailure | null> {
-  await requireOfficeSession()
   const user = selectedMailbox(String(formData.get("box") ?? ""))
   const list = mailList(String(formData.get("folder") ?? ""))
+  const denied = await allowMailbox(user, formData)
+  if (denied) return denied
   const uid = mailUid(String(formData.get("uid") ?? ""))
   if (!uid) return { ok: false, error: "Письмо не найдено." }
   const moved = await moveToSpam(user, uid, process.env, list)
   if (!moved.ok) return moved
-  redirect(mailboxTabHref(user, list))
+  redirect(backOrTab(formData, user, list))
 }
 
 export async function markDeleted(
   _previous: ComposeFailure | null,
   formData: FormData,
 ): Promise<ComposeFailure | null> {
-  await requireOfficeSession()
   const user = selectedMailbox(String(formData.get("box") ?? ""))
   const list = mailList(String(formData.get("folder") ?? ""))
+  const denied = await allowMailbox(user, formData)
+  if (denied) return denied
   const uid = mailUid(String(formData.get("uid") ?? ""))
   if (!uid) return { ok: false, error: "Письмо не найдено." }
   const moved = await moveToTrash(user, uid, process.env, list)
   if (!moved.ok) return moved
-  redirect(mailboxTabHref(user, list))
+  redirect(backOrTab(formData, user, list))
 }

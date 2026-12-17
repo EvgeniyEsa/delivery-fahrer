@@ -6,6 +6,8 @@ import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
   forwardHref,
   letterWhen,
+  printenForwardHref,
+  printenReplyHref,
   replyHref,
   type ListedLetter,
   type MailboxUser,
@@ -20,6 +22,8 @@ export function MailPane({
   user,
   list = "inbox",
   office = false,
+  home = "office",
+  back,
   children,
 }: {
   letters: ListedLetter[]
@@ -29,6 +33,8 @@ export function MailPane({
   user?: MailboxUser
   list?: MailList
   office?: boolean
+  home?: "office" | "printen"
+  back?: string
   children?: ReactNode
 }) {
   const [uid, setUid] = useState(initialUid)
@@ -39,6 +45,14 @@ export function MailPane({
     panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })
   }, [uid])
   const label = party === "to" ? "Получатель" : "Отправитель"
+  const replyLink =
+    user && home === "printen" ? printenReplyHref(letter?.uid ?? "", list) : user ? replyHref(user, letter?.uid ?? "", list) : ""
+  const forwardLink =
+    user && home === "printen"
+      ? printenForwardHref(letter?.uid ?? "", list)
+      : user
+        ? forwardHref(user, letter?.uid ?? "", list)
+        : ""
   return (
     <div className="grid items-start gap-4 md:grid-cols-2">
       <div className="min-w-0 overflow-hidden rounded-lg border">
@@ -85,17 +99,17 @@ export function MailPane({
               </div>
               {office && user ? (
                 <div className="flex flex-wrap items-center gap-3">
-                  <a href={replyHref(user, letter.uid, list)} className="text-sm underline">
+                  <a href={replyLink} className="text-sm underline">
                     Ответить
                   </a>
-                  <a href={forwardHref(user, letter.uid, list)} className="text-sm underline">
+                  <a href={forwardLink} className="text-sm underline">
                     Переслать
                   </a>
                   <button type="button" onClick={() => setUid(null)} className="text-sm underline">
                     Закрыть
                   </button>
-                  <SpamButton user={user} uid={letter.uid} list={list} />
-                  <DeleteButton user={user} uid={letter.uid} list={list} />
+                  <SpamButton user={user} uid={letter.uid} list={list} back={back} />
+                  <DeleteButton user={user} uid={letter.uid} list={list} back={back} />
                 </div>
               ) : (
                 <button type="button" onClick={() => setUid(null)} className="text-sm underline">
