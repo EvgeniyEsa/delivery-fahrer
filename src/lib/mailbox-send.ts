@@ -51,9 +51,11 @@ export async function sendFromMailbox(
   env: NodeJS.ProcessEnv = process.env,
   send: SiteSender = sendTextMail,
   keep: (draft: ComposeDraft, env: NodeJS.ProcessEnv) => Promise<void> = saveSentCopy,
+  copyWaitMs = 2_000,
 ): Promise<{ ok: true } | ComposeFailure> {
   const sent = await send(draft.to, draft.subject, draft.body, undefined, mailboxAddress(draft.from))
   if (!sent.ok) return { ok: false, error: sent.error }
-  await keep(draft, env).catch(() => undefined)
+  const copy = keep(draft, env).catch(() => undefined)
+  await Promise.race([copy, new Promise((resolve) => setTimeout(resolve, copyWaitMs))])
   return { ok: true }
 }

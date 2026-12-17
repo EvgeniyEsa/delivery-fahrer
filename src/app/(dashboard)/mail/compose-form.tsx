@@ -1,6 +1,7 @@
 "use client"
 
-import { useActionState } from "react"
+import { useActionState, useEffect, useRef } from "react"
+import { useRouter } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -25,6 +26,14 @@ export function ComposeForm({
   back?: string
 }) {
   const [state, action, pending] = useActionState(sendMailboxLetter, null as MailSendState)
+  const router = useRouter()
+  const refreshed = useRef<MailSendState>(null)
+  useEffect(() => {
+    if (state?.ok && refreshed.current !== state) {
+      refreshed.current = state
+      router.refresh()
+    }
+  }, [state, router])
   return (
     <form action={action} className="flex flex-col gap-3 rounded-lg border p-4">
       {back ? <input type="hidden" name="back" value={back} /> : null}

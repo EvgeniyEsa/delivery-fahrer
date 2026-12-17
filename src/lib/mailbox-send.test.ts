@@ -52,4 +52,17 @@ describe("mailbox send", () => {
     assert.equal(result.ok, true)
     assert.deepEqual(kept, ["info|baker@example.com|Заказ"])
   })
+
+  it("says the letter left even when the sent copy does not finish", async () => {
+    const started = Date.now()
+    const result = await sendFromMailbox(
+      { from: "tarasbulba", to: "info@broetli.com", subject: "test", body: "Текст" },
+      {},
+      async () => ({ ok: true }),
+      () => new Promise(() => undefined),
+      40,
+    )
+    assert.equal(result.ok, true)
+    assert.ok(Date.now() - started < 500)
+  })
 })

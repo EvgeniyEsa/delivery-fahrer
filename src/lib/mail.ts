@@ -46,6 +46,9 @@ export async function sendTextMail(
   }
 }
 
+const CLOUDFLARE_WAIT_MS = 12_000
+let cloudflareAccountId = ""
+
 function cloudflareFrom(from: string) {
   const named = from.match(/^(.*)<([^>]+)>$/)
   if (!named) return from.trim()
@@ -64,12 +67,18 @@ async function sendViaCloudflare(
 ) {
   const headers = { Authorization: `Bearer ${token}` }
   const sender = cloudflareFrom(from)
-  let accountId = ""
+  let accountId = cloudflareAccountId
   try {
-    const listed = await fetch("https://api.cloudflare.com/client/v4/accounts?per_page=1", { headers })
-    const body = (await listed.json()) as { result?: Array<{ id?: string }>; errors?: Array<{ message?: string }> }
-    accountId = body.result?.find((item) => item.id)?.id ?? ""
-    if (!accountId) return { ok: false as const, error: body.errors?.[0]?.message || "Не удалось открыть аккаунт Cloudflare." }
+    if (!accountId) {
+      const listed = await fetch("https://api.cloudflare.com/client/v4/accounts?per_page=1", {
+        headers,
+        signal: AbortSignal.timeout(CLOUDFLARE_WAIT_MS),
+      })
+      const body = (await listed.json()) as { result?: Array<{ id?: string }>; errors?: Array<{ message?: string }> }
+      accountId = body.result?.find((item) => item.id)?.id ?? ""
+      if (!accountId) return { ok: false as const, error: body.errors?.[0]?.message || "Не удалось открыть аккаунт Cloudflare." }
+      cloudflareAccountId = accountId
+    }
   } catch {
     return { ok: false as const, error: "Cloudflare не ответил." }
   }
@@ -79,6 +88,7 @@ async function sendViaCloudflare(
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: JSON.stringify({ to, from: sender, subject, text, ...(html ? { html } : {}) }),
+      signal: AbortSignal.timeout(CLOUDFLARE_WAIT_MS),
     })
     const body = (await response.json()) as { success?: boolean; errors?: Array<{ message?: string }> }
     if (!body.success) return { ok: false as const, error: body.errors?.[0]?.message || "Письмо не ушло." }
