@@ -457,6 +457,21 @@ describe("invoice mailbox", () => {
     assert.equal(letterWhen("Thu, 17 Dec 2026 17:00:00 +0100"), "17.12.26, 17:00")
     assert.equal(letterWhen("Thu, 17 Dec 2026 13:42:15 +0000"), "17.12.26, 14:42")
     assert.equal(letterWhen(""), "—")
+    const unseen = "From: A <a@b.c>\nSubject: New\nDate: Thu, 17 Dec 2026 12:00:00 +0100\n\nHi\n"
+    const seenBody = "From: B <b@c.d>\nSubject: Old\nDate: Thu, 17 Dec 2026 11:00:00 +0100\n\nBye\n"
+    const flagged = parseListedLetters(
+      [
+        `* 1 FETCH (UID 1 FLAGS (\\Recent) BODY[] {${unseen.length}}`,
+        unseen,
+        ")",
+        `* 2 FETCH (UID 2 FLAGS (\\Seen) BODY[] {${seenBody.length}}`,
+        seenBody,
+        ")",
+        "d2 OK Fetch completed",
+      ].join("\n"),
+    )
+    assert.equal(flagged.find((item) => item.uid === "1")?.unread, true)
+    assert.equal(flagged.find((item) => item.uid === "2")?.unread, false)
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")

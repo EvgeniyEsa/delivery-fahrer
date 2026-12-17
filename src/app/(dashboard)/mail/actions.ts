@@ -15,7 +15,7 @@ import {
   type ComposeFailure,
   type MailboxUser,
 } from "@/lib/mailbox"
-import { moveToSpam, moveToTrash } from "@/lib/mailbox-read"
+import { markLetterSeen, moveToSpam, moveToTrash } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
@@ -32,6 +32,17 @@ async function allowMailbox(user: MailboxUser, formData: FormData): Promise<Comp
 
 function backOrTab(formData: FormData, user: MailboxUser, list: ReturnType<typeof mailList>): string {
   return safeMailBack(String(formData.get("back") ?? "")) ?? mailboxTabHref(user, list)
+}
+
+export async function markSeen(formData: FormData): Promise<void> {
+  const user = selectedMailbox(String(formData.get("box") ?? ""))
+  const list = mailList(String(formData.get("folder") ?? ""))
+  const uid = mailUid(String(formData.get("uid") ?? ""))
+  if (!uid) return
+  const office = await hasOfficeSession()
+  const printen = await hasPrintenSession()
+  if (!mailboxActionAllowed(user, { office, printen })) return
+  await markLetterSeen(user, uid, process.env, list)
 }
 
 export async function sendMailboxLetter(

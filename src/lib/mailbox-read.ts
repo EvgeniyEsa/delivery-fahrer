@@ -347,6 +347,30 @@ export async function loadLetters(
   }
 }
 
+export async function markLetterSeen(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<void> {
+  if (!mailUid(uid)) return
+  const password = mailboxPassword(user, env)
+  if (!password) return
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return
+  try {
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "v1", `SELECT ${box}`)
+    if (imapTaggedResult(selected, "v1") !== "OK") return
+    await imapExchange(opened, "v2", `UID STORE ${uid} +FLAGS (\\Seen)`)
+  } catch {
+    return
+  } finally {
+    opened.end("v3 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
 export async function readLetter(
   user: MailboxUser,
   uid: string,

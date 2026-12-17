@@ -335,6 +335,7 @@ export type ListedLetter = {
   date: string
   at: number
   body: string
+  unread: boolean
 }
 
 export function imapRawMessages(transcript: string): string[] {
@@ -410,6 +411,7 @@ export function parseListedLetters(transcript: string): ListedLetter[] {
         date: headerField(raw, "Date"),
         at: Number.isFinite(at) ? at : 0,
         body: letterText(raw).slice(0, 100_000),
+        unread: !/\\Seen\b/i.test(meta),
       })
     }
     cursor = start + size

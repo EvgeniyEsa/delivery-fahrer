@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
+import { markSeen } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
   forwardHref,
@@ -38,7 +39,18 @@ export function MailPane({
   children?: ReactNode
 }) {
   const [uid, setUid] = useState(initialUid)
+  const [readIds, setReadIds] = useState<string[]>([])
   const letter = letters.find((item) => item.uid === uid) ?? null
+  function openLetter(rowUid: string, unread: boolean) {
+    setUid(rowUid)
+    if (!unread || !user) return
+    setReadIds((ids) => (ids.includes(rowUid) ? ids : [...ids, rowUid]))
+    const data = new FormData()
+    data.set("box", user)
+    data.set("folder", list)
+    data.set("uid", rowUid)
+    void markSeen(data)
+  }
   const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!uid || window.matchMedia("(min-width: 768px)").matches) return
@@ -66,18 +78,19 @@ export function MailPane({
         ) : (
           letters.map((row) => {
             const selected = row.uid === letter?.uid
+            const unread = row.unread && !readIds.includes(row.uid)
             return (
               <button
                 key={row.uid}
                 type="button"
-                onClick={() => setUid(row.uid)}
+                onClick={() => openLetter(row.uid, row.unread)}
                 aria-current={selected ? "true" : undefined}
-                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3 ${selected ? "bg-muted" : "hover:bg-muted/60"}`}
+                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3 ${selected ? "bg-muted" : unread ? "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600" : "hover:bg-muted/60"}`}
               >
-                <span className="order-2 w-full truncate text-muted-foreground md:order-1 md:text-foreground">
+                <span className={`order-2 w-full truncate md:order-1 ${unread ? "font-semibold text-foreground" : "text-muted-foreground md:text-foreground"}`}>
                   {(party === "to" ? row.to : row.from) || "—"}
                 </span>
-                <span className="order-1 w-full font-medium break-words md:order-2 md:truncate md:font-normal">
+                <span className={`order-1 w-full break-words md:order-2 md:truncate ${unread ? "font-semibold" : "font-medium md:font-normal"}`}>
                   {row.subject || "—"}
                 </span>
                 <span className="order-3 text-muted-foreground md:whitespace-nowrap">{letterWhen(row.date)}</span>
