@@ -1,4 +1,4 @@
-export const MAILBOX_USERS = ["rechnungen", "info", "evgeniy.isaulko", "tarasbulba"] as const
+export const MAILBOX_USERS = ["rechnungen", "info", "evgenii.esaulko", "tarasbulba"] as const
 export type MailboxUser = (typeof MAILBOX_USERS)[number]
 
 export const MAILBOX = "rechnungen@broetli.com"
@@ -11,6 +11,7 @@ export function isMailboxUser(value: string): value is MailboxUser {
 }
 
 export function selectedMailbox(value: string | undefined): MailboxUser {
+  if (value === "evgeniy.isaulko") return "evgenii.esaulko"
   if (value && isMailboxUser(value)) return value
   return "rechnungen"
 }

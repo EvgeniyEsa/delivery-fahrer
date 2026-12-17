@@ -185,30 +185,31 @@ describe("invoice mailbox", () => {
   it("lists every broetli mailbox and keeps the rechnungen tab as the default", () => {
     assert.deepEqual(
       [...MAILBOX_USERS],
-      ["rechnungen", "info", "evgeniy.isaulko", "tarasbulba"],
+      ["rechnungen", "info", "evgenii.esaulko", "tarasbulba"],
     )
     assert.equal(selectedMailbox(undefined), "rechnungen")
     assert.equal(selectedMailbox("nope"), "rechnungen")
     assert.equal(selectedMailbox("evgeniy"), "rechnungen")
     assert.equal(selectedMailbox("saulko"), "rechnungen")
-    assert.equal(selectedMailbox("evgeniy.isaulko"), "evgeniy.isaulko")
-    assert.equal(mailboxAddress("evgeniy.isaulko"), "evgeniy.isaulko@broetli.com")
+    assert.equal(selectedMailbox("evgeniy.isaulko"), "evgenii.esaulko")
+    assert.equal(selectedMailbox("evgenii.esaulko"), "evgenii.esaulko")
+    assert.equal(mailboxAddress("evgenii.esaulko"), "evgenii.esaulko@broetli.com")
     assert.equal(mailboxTabHref("rechnungen"), "/mail")
-    assert.equal(mailboxTabHref("evgeniy.isaulko"), "/mail?box=evgeniy.isaulko")
+    assert.equal(mailboxTabHref("evgenii.esaulko"), "/mail?box=evgenii.esaulko")
     assert.equal(composeHref("rechnungen"), "/mail?compose=1")
     assert.equal(composeHref("info"), "/mail?box=info&compose=1")
   })
 
   it("accepts a letter from one of the four mailboxes and rejects a bad one", () => {
     const ok = parseCompose({
-      from: "evgeniy.isaulko",
+      from: "evgenii.esaulko",
       to: " baker@example.com ",
       subject: " Счёт ",
       body: " Добрый день ",
     })
     assert.equal(ok.ok, true)
     if (!ok.ok) return
-    assert.equal(ok.draft.from, "evgeniy.isaulko")
+    assert.equal(ok.draft.from, "evgenii.esaulko")
     assert.equal(ok.draft.to, "baker@example.com")
     assert.equal(ok.draft.subject, "Счёт")
     assert.equal(ok.draft.body, "Добрый день")
@@ -278,7 +279,7 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxPassword("info", { MAIL_PASSWORD_INFO: "box" }), "box")
     assert.equal(mailboxPassword("info", {}), "")
     assert.equal(
-      mailboxPassword("evgeniy.isaulko", { MAIL_PASSWORD_EVGENIY_ISAULKO: "box" }),
+      mailboxPassword("evgenii.esaulko", { MAIL_PASSWORD_EVGENII_ESAULKO: "box" }),
       "box",
     )
   })
