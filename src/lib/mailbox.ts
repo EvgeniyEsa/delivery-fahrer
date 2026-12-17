@@ -120,6 +120,80 @@ export function parseImapUnseen(transcript: string): number | null {
   return Number.isInteger(count) && count >= 0 ? count : null
 }
 
+function decodeBase64(data: string): Uint8Array {
+  const buf = Buffer.from(data, "base64")
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+}
+
+function decodeQuotedPrintable(data: string): Uint8Array {
+  const bytes: number[] = []
+  for (let index = 0; index < data.length; index += 1) {
+    const char = data[index]
+    if (char === "_") {
+      bytes.push(0x20)
+    } else if (char === "=" && index + 2 < data.length) {
+      bytes.push(Number.parseInt(data.slice(index + 1, index + 3), 16))
+      index += 2
+    } else {
+      bytes.push(char.charCodeAt(0))
+    }
+  }
+  return Uint8Array.from(bytes)
+}
+
+export function decodeMimeHeader(value: string): string {
+  return value
+    .replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_all, charset: string, encoding: string, data: string) => {
+      try {
+        const bytes = encoding.toUpperCase() === "B" ? decodeBase64(data) : decodeQuotedPrintable(data)
+        return new TextDecoder(charset).decode(bytes)
+      } catch {
+        return data
+      }
+    })
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+}
+
+function headerField(raw: string, name: string): string {
+  const unfolded = raw.replace(/\r\n/g, "\n").replace(/\n[ \t]+/g, " ")
+  const match = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(unfolded)
+  return match ? decodeMimeHeader(match[1]) : ""
+}
+
+export function parseImapFetch(transcript: string, now = Date.now()): MailFile[] {
+  const text = transcript
+  const files: MailFile[] = []
+  let cursor = 0
+  while (cursor < text.length) {
+    const mark = text.indexOf(" FETCH (", cursor)
+    if (mark < 0) break
+    const literal = /\{(\d+)\}\r?\n/.exec(text.slice(mark))
+    if (!literal || literal.index == null) {
+      cursor = mark + 8
+      continue
+    }
+    const size = Number(literal[1])
+    const headerStart = mark + literal.index + literal[0].length
+    const header = text.slice(headerStart, headerStart + size)
+    const meta = text.slice(mark, mark + literal.index)
+    const bytesMatch = /RFC822\.SIZE (\d+)/i.exec(meta)
+    const dateMatch = /INTERNALDATE "([^"]+)"/i.exec(meta)
+    const received = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN
+    files.push({
+      folder: /\\Seen\b/i.test(meta) ? "cur" : "new",
+      ageMinutes: Number.isFinite(received) ? Math.max(0, Math.floor((now - received) / 60000)) : 0,
+      bytes: bytesMatch ? Number(bytesMatch[1]) : size,
+      from: headerField(header, "From"),
+      subject: headerField(header, "Subject"),
+      date: headerField(header, "Date"),
+      readable: header.length > 0,
+    })
+    cursor = headerStart + size
+  }
+  return files
+}
+
 export function unreadBadge(count: number | null): string {
   return count == null ? "—" : String(count)
 }

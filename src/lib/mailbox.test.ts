@@ -19,6 +19,7 @@ import {
   mailboxPassword,
   mailboxTabHref,
   mxPointsHere,
+  parseImapFetch,
   parseImapUnseen,
   parseSnapshot,
   selectedMailbox,
@@ -248,6 +249,28 @@ describe("invoice mailbox", () => {
     assert.equal(parseImapUnseen("a1 NO Authentication failed"), null)
     assert.equal(imapTaggedResult("a1 OK Logged in\r\n", "a1"), "OK")
     assert.equal(imapTaggedResult("a1 NO [AUTHENTICATIONFAILED]\r\n", "a1"), "NO")
+    const now = Date.parse("2026-12-17T14:30:00+01:00")
+    const header = "From: Evgeniy Esaulko <esaulkoevgeniy@gmail.com>\r\nSubject: test\r\nDate: Thu, 17 Dec 2026 14:24:43 +0100\r\n\r\n"
+    const seen = "From: TikTok <no-reply@notifications.tiktok.com>\r\nSubject: =?utf-8?Q?Live_report?=\r\nDate: Thu, 17 Dec 2026 14:19:07 +0100\r\n\r\n"
+    const transcript = [
+      `* 1 FETCH (FLAGS (\\Recent) INTERNALDATE "17-Dec-2026 14:24:43 +0100" RFC822.SIZE 4654 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {${header.length}}`,
+      header,
+      ")",
+      `* 2 FETCH (FLAGS (\\Seen) INTERNALDATE "17-Dec-2026 14:19:07 +0100" RFC822.SIZE 42515 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {${seen.length}}`,
+      seen,
+      ")",
+      "a3 OK Fetch completed",
+    ].join("\r\n")
+    const files = parseImapFetch(transcript, now)
+    assert.equal(files.length, 2)
+    assert.equal(files[0]?.folder, "new")
+    assert.equal(files[0]?.subject, "test")
+    assert.equal(files[0]?.from, "Evgeniy Esaulko <esaulkoevgeniy@gmail.com>")
+    assert.equal(files[0]?.bytes, 4654)
+    assert.equal(files[0]?.ageMinutes, 5)
+    assert.equal(files[1]?.folder, "cur")
+    assert.equal(files[1]?.subject, "Live report")
+    assert.equal(parseImapFetch("a3 OK Fetch completed\r\n").length, 0)
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")
