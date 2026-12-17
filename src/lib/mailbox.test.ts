@@ -14,6 +14,7 @@ import {
   imapQuote,
   imapTaggedResult,
   letterText,
+  parseListedLetters,
   mailUid,
   MAIL_REFRESH_MS,
   MAILBOX_USERS,
@@ -389,6 +390,26 @@ describe("invoice mailbox", () => {
     assert.equal(files[1]?.folder, "cur")
     assert.equal(files[1]?.subject, "Live report")
     assert.equal(parseImapFetch("a3 OK Fetch completed\r\n").length, 0)
+    const older = "From: A <a@b.c>\nSubject: Older\nDate: Thu, 17 Dec 2026 13:00:00 +0100\n\nFirst\n"
+    const newer = "From: B <b@c.d>\nTo: c@d.e\nSubject: Newer\nDate: Thu, 17 Dec 2026 18:00:00 +0100\n\nSecond\n"
+    const listed = parseListedLetters(
+      [
+        `* 1 FETCH (UID 2 BODY[] {${older.length}}`,
+        older,
+        ")",
+        `* 2 FETCH (UID 9 BODY[] {${newer.length}}`,
+        newer,
+        ")",
+        "d2 OK Fetch completed",
+      ].join("\n"),
+    )
+    assert.deepEqual(
+      listed.map((item) => item.subject),
+      ["Newer", "Older"],
+    )
+    assert.equal(listed[0]?.uid, "9")
+    assert.equal(listed[0]?.body, "Second")
+    assert.equal(listed[0]?.to, "c@d.e")
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")

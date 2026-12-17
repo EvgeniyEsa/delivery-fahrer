@@ -20,7 +20,9 @@ import {
   type MailList,
   mailUid,
   parseImapFetch,
+  parseListedLetters,
   parseImapUnseen,
+  type ListedLetter,
   type MailboxUser,
   type MailSnapshot,
   type MailView,
@@ -277,13 +279,13 @@ function imapFailure(result: "auth" | "down"): string {
   return result === "auth" ? "пароль ящика не подошёл" : "сервер почты не ответил"
 }
 
-function imapExchangeBuffer(socket: tls.TLSSocket, tag: string, command: string): Promise<Buffer> {
+function imapExchangeBuffer(socket: tls.TLSSocket, tag: string, command: string, timeoutMs = 8000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error("сервер почты не ответил"))
-    }, 8000)
+    }, timeoutMs)
     const onData = (chunk: Buffer) => {
       chunks.push(chunk)
       const joined = Buffer.concat(chunks)
@@ -315,6 +317,32 @@ function firstLiteral(buffer: Buffer): string {
   if (!literal || literal.index == null) return ""
   const start = mark + literal.index + literal[0].length
   return buffer.subarray(start, start + Number(literal[1])).toString("latin1")
+}
+
+export async function loadLetters(
+  user: MailboxUser,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<ListedLetter[] | null> {
+  const password = mailboxPassword(user, env)
+  if (!password) return null
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return null
+  try {
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "d1", `SELECT ${box}`)
+    if (imapTaggedResult(selected, "d1") !== "OK") return list === "sent" ? [] : null
+    const exists = /\* (\d+) EXISTS/i.exec(selected)
+    if (!exists || Number(exists[1]) === 0) return []
+    const fetched = await imapExchangeBuffer(opened, "d2", "FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[])", 20_000)
+    if (imapTaggedResult(fetched.toString("latin1"), "d2") !== "OK") return null
+    return parseListedLetters(fetched.toString("latin1"))
+  } catch {
+    return null
+  } finally {
+    opened.end("d3 LOGOUT\r\n")
+    opened.destroy()
+  }
 }
 
 export async function readLetter(
