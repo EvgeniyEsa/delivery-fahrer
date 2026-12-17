@@ -209,50 +209,6 @@ function MailList({
         )}
       </div>
       <FolderButtons user={user} list={list} />
-      {letter ? (
-        <article className="flex flex-col gap-3 rounded-lg border p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-base font-medium">{letter.subject || "без темы"}</h2>
-              <p className="text-sm text-muted-foreground">
-                {list === "sent" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
-              </p>
-              <p className="text-sm text-muted-foreground">{letter.date || "—"}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <a href={replyHref(user, letter.uid, list)} className="text-sm underline">
-                Ответить
-              </a>
-              <a href={forwardHref(user, letter.uid, list)} className="text-sm underline">
-                Переслать
-              </a>
-              <a href={mailboxTabHref(user, list)} className="text-sm underline">
-                К списку
-              </a>
-              <SpamButton user={user} uid={letter.uid} list={list} />
-              <DeleteButton user={user} uid={letter.uid} list={list} />
-            </div>
-          </div>
-          {opened && !opened.ok ? null : (
-            <pre className="whitespace-pre-wrap font-sans text-sm">{letter.body || "В письме нет текста."}</pre>
-          )}
-        </article>
-      ) : null}
-      {opened && !opened.ok ? <p className="text-sm text-destructive">{opened.error}</p> : null}
-      {composing ? (
-        <ComposeForm
-          user={user}
-          to={letter && !forwarding ? replyAddress(list === "sent" ? letter.to : letter.from) : ""}
-          subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
-          body={
-            letter
-              ? forwarding
-                ? forwardBody(letter.from, letter.date, letter.subject, letter.body)
-                : replyBody(letter.body)
-              : ""
-          }
-        />
-      ) : null}
       <p
         className={
           view.banner.tone === "ok"
@@ -262,41 +218,97 @@ function MailList({
       >
         {view.banner.text}
       </p>
-      <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-sm">
-          <thead className="bg-muted/50 text-left">
-            <tr>
-              <th className="px-3 py-2 font-medium">{list === "sent" ? "Получатель" : "Отправитель"}</th>
-              <th className="px-3 py-2 font-medium">Тема</th>
-              <th className="px-3 py-2 font-medium">Дата</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.rows.length === 0 ? (
-              <tr>
-                <td className="px-3 py-4 text-muted-foreground" colSpan={3}>
-                  {list === "sent" && view.sshOk ? "Отправленных писем пока нет." : emptyInboxText(view.sshOk, view.mxHere)}
-                </td>
-              </tr>
-            ) : (
-              view.rows.map((row, index) => (
-                <tr key={row.uid || `${row.folder}-${index}`} className="border-t align-top">
-                  <td className="px-3 py-2">{(list === "sent" ? row.to : row.from) || "—"}</td>
-                  <td className="px-3 py-2">
-                    {row.uid ? (
-                      <a href={letterHref(user, row.uid, list)} className="underline">
-                        {row.subject || "—"}
-                      </a>
-                    ) : (
-                      row.subject || "—"
-                    )}
-                  </td>
-                  <td className="px-3 py-2">{row.date || "—"}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      <div className="grid items-start gap-4 md:grid-cols-2">
+        <div className="min-w-0 overflow-hidden rounded-lg border">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium">
+            <span>{list === "sent" ? "Получатель" : "Отправитель"}</span>
+            <span>Тема</span>
+            <span>Дата</span>
+          </div>
+          {view.rows.length === 0 ? (
+            <p className="px-3 py-4 text-sm text-muted-foreground">
+              {list === "sent" && view.sshOk ? "Отправленных писем пока нет." : emptyInboxText(view.sshOk, view.mxHere)}
+            </p>
+          ) : (
+            view.rows.map((row, index) => {
+              const party = (list === "sent" ? row.to : row.from) || "—"
+              const subject = row.subject || "—"
+              const date = row.date || "—"
+              const selected = letter?.uid === row.uid
+              const className = `grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 border-t px-3 py-3 text-sm ${selected ? "bg-muted" : "hover:bg-muted/60"}`
+              if (!row.uid) {
+                return (
+                  <div key={`${row.folder}-${index}`} className={className}>
+                    <span className="truncate">{party}</span>
+                    <span className="truncate">{subject}</span>
+                    <span className="whitespace-nowrap text-muted-foreground">{date}</span>
+                  </div>
+                )
+              }
+              return (
+                <a
+                  key={row.uid}
+                  href={letterHref(user, row.uid, list)}
+                  aria-current={selected ? "true" : undefined}
+                  className={className}
+                >
+                  <span className="truncate">{party}</span>
+                  <span className="truncate">{subject}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">{date}</span>
+                </a>
+              )
+            })
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          {letter ? (
+            <article className="flex flex-col gap-3 rounded-lg border p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-col gap-1">
+                  <h2 className="text-base font-medium">{letter.subject || "без темы"}</h2>
+                  <p className="text-sm text-muted-foreground">
+                    {list === "sent" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{letter.date || "—"}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <a href={replyHref(user, letter.uid, list)} className="text-sm underline">
+                    Ответить
+                  </a>
+                  <a href={forwardHref(user, letter.uid, list)} className="text-sm underline">
+                    Переслать
+                  </a>
+                  <a href={mailboxTabHref(user, list)} className="text-sm underline">
+                    Закрыть
+                  </a>
+                  <SpamButton user={user} uid={letter.uid} list={list} />
+                  <DeleteButton user={user} uid={letter.uid} list={list} />
+                </div>
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-sm">{letter.body || "В письме нет текста."}</pre>
+            </article>
+          ) : null}
+          {opened && !opened.ok ? <p className="text-sm text-destructive">{opened.error}</p> : null}
+          {composing ? (
+            <ComposeForm
+              user={user}
+              to={letter && !forwarding ? replyAddress(list === "sent" ? letter.to : letter.from) : ""}
+              subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
+              body={
+                letter
+                  ? forwarding
+                    ? forwardBody(letter.from, letter.date, letter.subject, letter.body)
+                    : replyBody(letter.body)
+                  : ""
+              }
+            />
+          ) : null}
+          {!letter && !composing ? (
+            <p className="rounded-lg border border-dashed px-4 py-8 text-sm text-muted-foreground">
+              Нажмите на строку письма. Оно откроется справа.
+            </p>
+          ) : null}
+        </div>
       </div>
       <p className="text-sm text-muted-foreground">Обновлено {when}</p>
     </div>
