@@ -25,6 +25,7 @@ import {
   parseListedLetters,
   imapRawMessages,
   sentCopiesToKeep,
+  starStoreCommand,
   parseImapUnseen,
   type ListedLetter,
   type MailboxUser,
@@ -345,6 +346,32 @@ export async function loadLetters(
     return null
   } finally {
     opened.end("d3 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
+export async function markLetterStarred(
+  user: MailboxUser,
+  uid: string,
+  starred: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<boolean> {
+  if (!mailUid(uid)) return false
+  const password = mailboxPassword(user, env)
+  if (!password) return false
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return false
+  try {
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "f1", `SELECT ${box}`)
+    if (imapTaggedResult(selected, "f1") !== "OK") return false
+    const stored = await imapExchange(opened, "f2", starStoreCommand(uid, starred))
+    return imapTaggedResult(stored, "f2") === "OK"
+  } catch {
+    return false
+  } finally {
+    opened.end("f3 LOGOUT\r\n")
     opened.destroy()
   }
 }

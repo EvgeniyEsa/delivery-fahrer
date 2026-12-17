@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Star } from "lucide-react"
 
-import { markSeen } from "@/app/(dashboard)/mail/actions"
+import { markSeen, markStarred } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
   forwardHref,
@@ -40,6 +41,7 @@ export function MailPane({
 }) {
   const [uid, setUid] = useState(initialUid)
   const [readIds, setReadIds] = useState<string[]>([])
+  const [stars, setStars] = useState<Record<string, boolean>>({})
   const letter = letters.find((item) => item.uid === uid) ?? null
   function openLetter(rowUid: string, unread: boolean) {
     setUid(rowUid)
@@ -68,7 +70,8 @@ export function MailPane({
   return (
     <div className="grid items-start gap-4 md:grid-cols-2">
       <div className="min-w-0 overflow-hidden rounded-lg border">
-        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium md:grid">
+        <div className="hidden grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,2fr)] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium md:grid">
+          <span className="sr-only">Важное</span>
           <span>{label}</span>
           <span>Тема</span>
         </div>
@@ -78,24 +81,58 @@ export function MailPane({
           letters.map((row) => {
             const selected = row.uid === letter?.uid
             const unread = row.unread && !readIds.includes(row.uid)
+            const starred = row.uid in stars ? stars[row.uid] : row.starred
+            const tone = selected
+              ? "bg-muted"
+              : unread
+                ? "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600"
+                : "hover:bg-muted/60"
             return (
-              <button
+              <div
                 key={row.uid}
-                type="button"
-                onClick={() => openLetter(row.uid, row.unread)}
-                aria-current={selected ? "true" : undefined}
-                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-start md:gap-3 ${selected ? "bg-muted" : unread ? "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600" : "hover:bg-muted/60"}`}
+                className={`flex items-start gap-1 border-t px-2 py-2 md:grid md:grid-cols-[1.75rem_minmax(0,1fr)_minmax(0,2fr)] md:gap-3 md:px-3 md:py-3 ${tone}`}
               >
-                <span className="order-2 flex w-full min-w-0 flex-col gap-0.5 md:order-1">
-                  <span className={`truncate ${unread ? "font-semibold text-foreground" : "text-muted-foreground md:text-foreground"}`}>
-                    {(party === "to" ? row.to : row.from) || "—"}
+                <button
+                  type="button"
+                  aria-pressed={starred}
+                  aria-label={starred ? "Снять отметку важного" : "Отметить важным"}
+                  onClick={() => {
+                    const next = !starred
+                    setStars((current) => ({ ...current, [row.uid]: next }))
+                    if (!user) return
+                    const data = new FormData()
+                    data.set("box", user)
+                    data.set("folder", list)
+                    data.set("uid", row.uid)
+                    data.set("starred", next ? "1" : "0")
+                    void markStarred(data).then((ok) => {
+                      if (!ok) setStars((current) => ({ ...current, [row.uid]: !next }))
+                    })
+                  }}
+                  className="inline-flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+                >
+                  <Star
+                    aria-hidden
+                    className={`size-4 ${starred ? "fill-amber-400 text-amber-500" : "text-muted-foreground"}`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openLetter(row.uid, row.unread)}
+                  aria-current={selected ? "true" : undefined}
+                  className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left text-sm md:col-span-2 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-start md:gap-3"
+                >
+                  <span className="order-2 flex w-full min-w-0 flex-col gap-0.5 md:order-1">
+                    <span className={`truncate ${unread ? "font-semibold text-foreground" : "text-muted-foreground md:text-foreground"}`}>
+                      {(party === "to" ? row.to : row.from) || "—"}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{letterWhen(row.date)}</span>
                   </span>
-                  <span className="text-xs text-muted-foreground">{letterWhen(row.date)}</span>
-                </span>
-                <span className={`order-1 w-full break-words md:order-2 md:truncate ${unread ? "font-semibold" : "font-medium md:font-normal"}`}>
-                  {row.subject || "—"}
-                </span>
-              </button>
+                  <span className={`order-1 w-full break-words md:order-2 md:truncate ${unread ? "font-semibold" : "font-medium md:font-normal"}`}>
+                    {row.subject || "—"}
+                  </span>
+                </button>
+              </div>
             )
           })
         )}

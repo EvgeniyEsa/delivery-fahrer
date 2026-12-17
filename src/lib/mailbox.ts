@@ -347,6 +347,7 @@ export type ListedLetter = {
   at: number
   body: string
   unread: boolean
+  starred: boolean
 }
 
 export function imapRawMessages(transcript: string): string[] {
@@ -395,6 +396,14 @@ export function sentCopiesToKeep(existing: string[], found: string[], user: Mail
   return keep
 }
 
+export function letterFlagged(flags: string): boolean {
+  return /\\Flagged\b/i.test(flags)
+}
+
+export function starStoreCommand(uid: string, starred: boolean): string {
+  return `UID STORE ${uid} ${starred ? "+" : "-"}FLAGS (\\Flagged)`
+}
+
 export function parseListedLetters(transcript: string): ListedLetter[] {
   const letters: ListedLetter[] = []
   let cursor = 0
@@ -423,6 +432,7 @@ export function parseListedLetters(transcript: string): ListedLetter[] {
         at: Number.isFinite(at) ? at : 0,
         body: letterText(raw).slice(0, 100_000),
         unread: !/\\Seen\b/i.test(meta),
+        starred: letterFlagged(meta),
       })
     }
     cursor = start + size

@@ -16,7 +16,9 @@ import {
   literalStep,
   literalWire,
   letterText,
+  letterFlagged,
   letterWhen,
+  starStoreCommand,
   parseListedLetters,
   mailUid,
   MAIL_REFRESH_MS,
@@ -481,7 +483,28 @@ describe("invoice mailbox", () => {
       ].join("\n"),
     )
     assert.equal(flagged.find((item) => item.uid === "1")?.unread, true)
+    assert.equal(flagged.find((item) => item.uid === "1")?.starred, false)
     assert.equal(flagged.find((item) => item.uid === "2")?.unread, false)
+    assert.equal(flagged.find((item) => item.uid === "2")?.starred, false)
+    const important = "From: A <a@b.c>\nSubject: Keep\nDate: Thu, 17 Dec 2026 13:00:00 +0100\n\nYes\n"
+    const marked = parseListedLetters(
+      [
+        `* 1 FETCH (UID 4 FLAGS (\\Flagged) BODY[] {${important.length}}`,
+        important,
+        ")",
+        `* 2 FETCH (UID 5 FLAGS (\\Seen \\Flagged) BODY[] {${seenBody.length}}`,
+        seenBody,
+        ")",
+      ].join("\n"),
+    )
+    assert.equal(letterFlagged("FLAGS (\\Flagged)"), true)
+    assert.equal(letterFlagged("FLAGS (\\Seen)"), false)
+    assert.equal(marked.find((item) => item.uid === "4")?.starred, true)
+    assert.equal(marked.find((item) => item.uid === "4")?.unread, true)
+    assert.equal(marked.find((item) => item.uid === "5")?.starred, true)
+    assert.equal(marked.find((item) => item.uid === "5")?.unread, false)
+    assert.equal(starStoreCommand("4", true), "UID STORE 4 +FLAGS (\\Flagged)")
+    assert.equal(starStoreCommand("4", false), "UID STORE 4 -FLAGS (\\Flagged)")
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")
