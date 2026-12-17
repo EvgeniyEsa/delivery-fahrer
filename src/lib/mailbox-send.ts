@@ -1,12 +1,21 @@
 import nodemailer from "nodemailer"
 
+import { sendTextMail } from "./mail.ts"
 import {
   hideSecret,
-  prepareSubmission,
+  mailboxAddress,
   type ComposeDraft,
   type ComposeFailure,
   type SubmissionSettings,
 } from "./mailbox.ts"
+
+type SiteSender = (
+  to: string,
+  subject: string,
+  text: string,
+  html?: string,
+  fromAddress?: string,
+) => Promise<{ ok: true } | { ok: false; error: string }>
 
 export async function deliverViaSubmission(
   settings: SubmissionSettings,
@@ -38,9 +47,10 @@ export async function deliverViaSubmission(
 
 export async function sendFromMailbox(
   draft: ComposeDraft,
-  env: NodeJS.ProcessEnv = process.env,
+  _env: NodeJS.ProcessEnv = process.env,
+  send: SiteSender = sendTextMail,
 ): Promise<{ ok: true } | ComposeFailure> {
-  const prepared = prepareSubmission(draft, env)
-  if (!prepared.ok) return prepared
-  return deliverViaSubmission(prepared.settings, draft)
+  const sent = await send(draft.to, draft.subject, draft.body, undefined, mailboxAddress(draft.from))
+  if (!sent.ok) return { ok: false, error: sent.error }
+  return { ok: true }
 }
