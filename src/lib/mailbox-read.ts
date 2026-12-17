@@ -9,7 +9,10 @@ import {
   MAILBOX_USERS,
   mailboxAddress,
   mailboxDir,
+  decodeMimeHeader,
+  letterText,
   mailboxPassword,
+  mailUid,
   parseImapFetch,
   parseImapUnseen,
   type MailboxUser,
@@ -137,7 +140,7 @@ async function imapSnapshot(user: MailboxUser, password: string): Promise<MailSn
     const fetched = await imapExchange(
       socket,
       "a3",
-      "FETCH 1:* (FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])",
+      "FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])",
     )
     if (imapTaggedResult(fetched, "a3") !== "OK") return "down"
     return { folders: READY_FOLDERS, files: parseImapFetch(fetched) }
@@ -209,4 +212,162 @@ export async function loadMailbox(user: MailboxUser = "rechnungen", env: NodeJS.
     mailbox,
     maildir,
   })
+}
+
+export type LetterView = {
+  uid: string
+  from: string
+  subject: string
+  date: string
+  body: string
+}
+
+async function openImap(user: MailboxUser, password: string): Promise<tls.TLSSocket | "auth" | "down"> {
+  const socket = tls.connect({
+    host: IMAP_HOST,
+    port: IMAP_PORT,
+    servername: IMAP_HOST,
+    rejectUnauthorized: true,
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("сервер почты не ответил")), 8000)
+      socket.once("secureConnect", () => {
+        clearTimeout(timer)
+        resolve()
+      })
+      socket.once("error", (error) => {
+        clearTimeout(timer)
+        reject(error)
+      })
+    })
+    const login = await imapExchange(socket, "a1", `LOGIN ${imapQuote(user)} ${imapQuote(password)}`)
+    if (imapTaggedResult(login, "a1") !== "OK") {
+      socket.end("a0 LOGOUT\r\n")
+      socket.destroy()
+      return "auth"
+    }
+    return socket
+  } catch {
+    socket.destroy()
+    return "down"
+  }
+}
+
+function imapFailure(result: "auth" | "down"): string {
+  return result === "auth" ? "пароль ящика не подошёл" : "сервер почты не ответил"
+}
+
+function imapExchangeBuffer(socket: tls.TLSSocket, tag: string, command: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new Error("сервер почты не ответил"))
+    }, 8000)
+    const onData = (chunk: Buffer) => {
+      chunks.push(chunk)
+      const joined = Buffer.concat(chunks)
+      if (imapTaggedResult(joined.toString("latin1"), tag)) {
+        cleanup()
+        resolve(joined)
+      }
+    }
+    const onError = (error: Error) => {
+      cleanup()
+      reject(error)
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      socket.off("data", onData)
+      socket.off("error", onError)
+    }
+    socket.on("data", onData)
+    socket.on("error", onError)
+    socket.write(`${tag} ${command}\r\n`)
+  })
+}
+
+function firstLiteral(buffer: Buffer): string {
+  const text = buffer.toString("latin1")
+  const mark = text.indexOf(" FETCH (")
+  if (mark < 0) return ""
+  const literal = /\{(\d+)\}\r?\n/.exec(text.slice(mark))
+  if (!literal || literal.index == null) return ""
+  const start = mark + literal.index + literal[0].length
+  return buffer.subarray(start, start + Number(literal[1])).toString("latin1")
+}
+
+export async function readLetter(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ ok: true; letter: LetterView } | { ok: false; error: string }> {
+  if (!mailUid(uid)) return { ok: false, error: "Письмо не найдено." }
+  const password = mailboxPassword(user, env)
+  if (!password) return { ok: false, error: "пароль ящика не передан странице" }
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return { ok: false, error: imapFailure(opened) }
+  try {
+    const selected = await imapExchange(opened, "b1", "SELECT INBOX")
+    if (imapTaggedResult(selected, "b1") !== "OK") return { ok: false, error: "сервер почты не ответил" }
+    const fetched = await imapExchangeBuffer(opened, "b2", `UID FETCH ${uid} (BODY.PEEK[])`)
+    if (imapTaggedResult(fetched.toString("latin1"), "b2") !== "OK") return { ok: false, error: "Письмо не найдено." }
+    const raw = firstLiteral(fetched)
+    if (!raw) return { ok: false, error: "Письмо не найдено." }
+    await imapExchange(opened, "b3", `UID STORE ${uid} +FLAGS (\\Seen)`).catch(() => "")
+    const header = raw.split(/\r?\n\r?\n/, 1)[0]?.replace(/\r\n/g, "\n").replace(/\n[ \t]+/g, " ") ?? ""
+    const field = (name: string) => {
+      const match = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(header)
+      return match ? decodeMimeHeader(match[1]) : ""
+    }
+    return {
+      ok: true,
+      letter: {
+        uid,
+        from: field("From"),
+        subject: field("Subject"),
+        date: field("Date"),
+        body: letterText(raw).slice(0, 100_000),
+      },
+    }
+  } catch {
+    return { ok: false, error: "сервер почты не ответил" }
+  } finally {
+    opened.end("b4 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
+export async function moveToSpam(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!mailUid(uid)) return { ok: false, error: "Письмо не найдено." }
+  const password = mailboxPassword(user, env)
+  if (!password) return { ok: false, error: "пароль ящика не передан странице" }
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return { ok: false, error: imapFailure(opened) }
+  try {
+    const selected = await imapExchange(opened, "c1", "SELECT INBOX")
+    if (imapTaggedResult(selected, "c1") !== "OK") return { ok: false, error: "сервер почты не ответил" }
+    let moved = await imapExchange(opened, "c2", `UID MOVE ${uid} Junk`)
+    if (imapTaggedResult(moved, "c2") !== "OK" && /TRYCREATE/i.test(moved)) {
+      const created = await imapExchange(opened, "c3", "CREATE Junk")
+      if (imapTaggedResult(created, "c3") !== "OK" && !/ALREADYEXISTS/i.test(created)) {
+        return { ok: false, error: "Папка спама не создалась." }
+      }
+      moved = await imapExchange(opened, "c4", `UID MOVE ${uid} Junk`)
+    }
+    if (imapTaggedResult(moved, "c2") !== "OK" && imapTaggedResult(moved, "c4") !== "OK") {
+      return { ok: false, error: "Письмо не перенеслось в спам." }
+    }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: "сервер почты не ответил" }
+  } finally {
+    opened.end("c5 LOGOUT\r\n")
+    opened.destroy()
+  }
 }

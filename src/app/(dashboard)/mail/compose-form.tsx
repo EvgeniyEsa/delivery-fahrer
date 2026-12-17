@@ -9,7 +9,17 @@ import { MAILBOX_USERS, mailboxAddress, type MailboxUser } from "@/lib/mailbox"
 
 import { sendMailboxLetter, type MailSendState } from "./actions"
 
-export function ComposeForm({ user }: { user: MailboxUser }) {
+export function ComposeForm({
+  user,
+  to = "",
+  subject = "",
+  body = "",
+}: {
+  user: MailboxUser
+  to?: string
+  subject?: string
+  body?: string
+}) {
   const [state, action, pending] = useActionState(sendMailboxLetter, null as MailSendState)
   return (
     <form action={action} className="flex flex-col gap-3 rounded-lg border p-4">
@@ -30,11 +40,11 @@ export function ComposeForm({ user }: { user: MailboxUser }) {
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="mail-to">Кому</Label>
-        <Input id="mail-to" name="to" type="email" autoComplete="email" required />
+        <Input id="mail-to" name="to" type="email" autoComplete="email" required defaultValue={to} />
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="mail-subject">Тема</Label>
-        <Input id="mail-subject" name="subject" required />
+        <Input id="mail-subject" name="subject" required defaultValue={subject} />
       </div>
       <div className="flex flex-col gap-1">
         <Label htmlFor="mail-body">Текст</Label>
@@ -43,6 +53,7 @@ export function ComposeForm({ user }: { user: MailboxUser }) {
           name="body"
           required
           rows={8}
+          defaultValue={body}
           className="w-full rounded-lg border bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
       </div>

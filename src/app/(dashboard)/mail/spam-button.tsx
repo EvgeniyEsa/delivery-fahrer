@@ -1,0 +1,22 @@
+"use client"
+
+import { useActionState } from "react"
+
+import { Button } from "@/components/ui/button"
+import type { MailboxUser } from "@/lib/mailbox"
+
+import { markSpam } from "./actions"
+
+export function SpamButton({ user, uid }: { user: MailboxUser; uid: string }) {
+  const [state, action, pending] = useActionState(markSpam, null)
+  return (
+    <form action={action} className="flex items-center gap-3">
+      <input type="hidden" name="box" value={user} />
+      <input type="hidden" name="uid" value={uid} />
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending ? "Убираем…" : "Спам"}
+      </Button>
+      {state?.ok === false ? <p className="text-sm text-destructive">{state.error}</p> : null}
+    </form>
+  )
+}

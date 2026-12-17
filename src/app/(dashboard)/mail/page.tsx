@@ -6,16 +6,23 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   composeHref,
   emptyInboxText,
+  letterHref,
   MAILBOX_USERS,
   mailboxTabHref,
+  mailUid,
+  replyAddress,
+  replyBody,
+  replyHref,
+  replySubject,
   selectedMailbox,
   unreadBadge,
   type MailboxUser,
   type MailView,
 } from "@/lib/mailbox"
-import { loadMailbox, unreadCounts } from "@/lib/mailbox-read"
+import { loadMailbox, readLetter, unreadCounts } from "@/lib/mailbox-read"
 
 import { ComposeForm } from "./compose-form"
+import { SpamButton } from "./spam-button"
 
 export const metadata: Metadata = {
   title: "Почта",
@@ -24,7 +31,7 @@ export const metadata: Metadata = {
 export default function MailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -49,7 +56,7 @@ export default function MailPage({
 async function RefreshLink({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
 }) {
   const params = await searchParams
   const user = selectedMailbox(firstValue(params.box))
@@ -71,14 +78,19 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 async function MailBoard({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
 }) {
   await connection()
   const params = await searchParams
   const user = selectedMailbox(firstValue(params.box))
   const composing = firstValue(params.compose) === "1"
-  const [view, counts] = await Promise.all([loadMailbox(user), unreadCounts()])
-  return <MailList view={view} user={user} counts={counts} composing={composing} />
+  const letterId = mailUid(firstValue(params.letter))
+  const [view, counts, opened] = await Promise.all([
+    loadMailbox(user),
+    unreadCounts(),
+    letterId ? readLetter(user, letterId) : Promise.resolve(null),
+  ])
+  return <MailList view={view} user={user} counts={counts} composing={composing} opened={opened} />
 }
 
 function MailTabs({
@@ -126,13 +138,16 @@ function MailList({
   user,
   counts,
   composing,
+  opened,
 }: {
   view: MailView
   user: MailboxUser
   counts: Record<MailboxUser, number | null>
   composing: boolean
+  opened: Awaited<ReturnType<typeof readLetter>> | null
 }) {
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
+  const letter = opened?.ok ? opened.letter : null
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -147,7 +162,38 @@ function MailList({
           </a>
         )}
       </div>
-      {composing ? <ComposeForm user={user} /> : null}
+      {letter ? (
+        <article className="flex flex-col gap-3 rounded-lg border p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 className="text-base font-medium">{letter.subject || "без темы"}</h2>
+              <p className="text-sm text-muted-foreground">{letter.from || "—"}</p>
+              <p className="text-sm text-muted-foreground">{letter.date || "—"}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <a href={replyHref(user, letter.uid)} className="text-sm underline">
+                Ответить
+              </a>
+              <a href={mailboxTabHref(user)} className="text-sm underline">
+                К списку
+              </a>
+              <SpamButton user={user} uid={letter.uid} />
+            </div>
+          </div>
+          {opened && !opened.ok ? null : (
+            <pre className="whitespace-pre-wrap font-sans text-sm">{letter.body || "В письме нет текста."}</pre>
+          )}
+        </article>
+      ) : null}
+      {opened && !opened.ok ? <p className="text-sm text-destructive">{opened.error}</p> : null}
+      {composing ? (
+        <ComposeForm
+          user={user}
+          to={letter ? replyAddress(letter.from) : ""}
+          subject={letter ? replySubject(letter.subject) : ""}
+          body={letter ? replyBody(letter.body) : ""}
+        />
+      ) : null}
       <p
         className={
           view.banner.tone === "ok"
@@ -175,9 +221,17 @@ function MailList({
               </tr>
             ) : (
               view.rows.map((row, index) => (
-                <tr key={`${row.folder}-${index}`} className="border-t align-top">
+                <tr key={row.uid || `${row.folder}-${index}`} className="border-t align-top">
                   <td className="px-3 py-2">{row.from || "—"}</td>
-                  <td className="px-3 py-2">{row.subject || "—"}</td>
+                  <td className="px-3 py-2">
+                    {row.uid ? (
+                      <a href={letterHref(user, row.uid)} className="underline">
+                        {row.subject || "—"}
+                      </a>
+                    ) : (
+                      row.subject || "—"
+                    )}
+                  </td>
                   <td className="px-3 py-2">{row.date || "—"}</td>
                 </tr>
               ))

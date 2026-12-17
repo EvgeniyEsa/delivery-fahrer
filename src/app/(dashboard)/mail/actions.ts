@@ -1,7 +1,10 @@
 "use server"
 
+import { redirect } from "next/navigation"
+
 import { requireOfficeSession } from "@/lib/office-session"
-import { parseCompose, type ComposeFailure } from "@/lib/mailbox"
+import { mailboxTabHref, mailUid, parseCompose, selectedMailbox, type ComposeFailure } from "@/lib/mailbox"
+import { moveToSpam } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
@@ -19,4 +22,17 @@ export async function sendMailboxLetter(
   })
   if (!parsed.ok) return parsed
   return sendFromMailbox(parsed.draft)
+}
+
+export async function markSpam(
+  _previous: ComposeFailure | null,
+  formData: FormData,
+): Promise<ComposeFailure | null> {
+  await requireOfficeSession()
+  const user = selectedMailbox(String(formData.get("box") ?? ""))
+  const uid = mailUid(String(formData.get("uid") ?? ""))
+  if (!uid) return { ok: false, error: "Письмо не найдено." }
+  const moved = await moveToSpam(user, uid)
+  if (!moved.ok) return moved
+  redirect(mailboxTabHref(user))
 }

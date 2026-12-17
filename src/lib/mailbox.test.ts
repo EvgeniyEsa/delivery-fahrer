@@ -13,6 +13,8 @@ import {
   emptyInboxText,
   imapQuote,
   imapTaggedResult,
+  letterText,
+  mailUid,
   MAILBOX_USERS,
   mailBanner,
   mailboxAddress,
@@ -22,6 +24,9 @@ import {
   parseImapFetch,
   parseImapUnseen,
   parseSnapshot,
+  replyAddress,
+  replyBody,
+  replySubject,
   selectedMailbox,
   sortRows,
   unreadBadge,
@@ -254,7 +259,7 @@ describe("invoice mailbox", () => {
     const header = "From: Evgeniy Esaulko <esaulkoevgeniy@gmail.com>\r\nSubject: test\r\nDate: Thu, 17 Dec 2026 14:24:43 +0100\r\n\r\n"
     const seen = "From: TikTok <no-reply@notifications.tiktok.com>\r\nSubject: =?utf-8?Q?Live_report?=\r\nDate: Thu, 17 Dec 2026 14:19:07 +0100\r\n\r\n"
     const transcript = [
-      `* 1 FETCH (FLAGS (\\Recent) INTERNALDATE "17-Dec-2026 14:24:43 +0100" RFC822.SIZE 4654 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {${header.length}}`,
+      `* 1 FETCH (UID 15 FLAGS (\\Recent) INTERNALDATE "17-Dec-2026 14:24:43 +0100" RFC822.SIZE 4654 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {${header.length}}`,
       header,
       ")",
       `* 2 FETCH (FLAGS (\\Seen) INTERNALDATE "17-Dec-2026 14:19:07 +0100" RFC822.SIZE 42515 BODY[HEADER.FIELDS (FROM SUBJECT DATE)] {${seen.length}}`,
@@ -264,7 +269,24 @@ describe("invoice mailbox", () => {
     ].join("\r\n")
     const files = parseImapFetch(transcript, now)
     assert.equal(files.length, 2)
+    assert.equal(files[0]?.uid, "15")
     assert.equal(files[0]?.folder, "new")
+    assert.equal(mailUid("15"), "15")
+    assert.equal(mailUid("0"), null)
+    assert.equal(replyAddress("Evgeniy Esaulko <esaulkoevgeniy@gmail.com>"), "esaulkoevgeniy@gmail.com")
+    assert.equal(replySubject("test"), "Re: test")
+    assert.equal(replySubject("Re: test"), "Re: test")
+    assert.equal(replyBody("Hallo"), "\n\n> Hallo")
+    assert.equal(
+      letterText("Content-Type: text/plain; charset=utf-8\n\nHallo Herr Esaulko"),
+      "Hallo Herr Esaulko",
+    )
+    assert.equal(
+      letterText(
+        "Content-Type: text/html; charset=utf-8\nContent-Transfer-Encoding: quoted-printable\n\n<p>Hallo</p>",
+      ),
+      "Hallo",
+    )
     assert.equal(files[0]?.subject, "test")
     assert.equal(files[0]?.from, "Evgeniy Esaulko <esaulkoevgeniy@gmail.com>")
     assert.equal(files[0]?.bytes, 4654)

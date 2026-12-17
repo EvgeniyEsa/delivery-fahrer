@@ -28,6 +28,42 @@ export function mailboxTabHref(user: MailboxUser): string {
   return user === "rechnungen" ? "/mail" : `/mail?box=${user}`
 }
 
+export function mailUid(value: string | undefined): string | null {
+  const uid = (value ?? "").trim()
+  return /^[1-9]\d{0,11}$/.test(uid) ? uid : null
+}
+
+export function letterHref(user: MailboxUser, uid: string): string {
+  const tab = mailboxTabHref(user)
+  return `${tab}${tab.includes("?") ? "&" : "?"}letter=${uid}`
+}
+
+export function replyHref(user: MailboxUser, uid: string): string {
+  return `${letterHref(user, uid)}&compose=1`
+}
+
+export function replyAddress(from: string): string {
+  const angle = /<([^<>\s]+@[^<>\s]+)>/.exec(from)
+  if (angle) return angle[1]
+  const bare = from.trim()
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bare) ? bare : ""
+}
+
+export function replySubject(subject: string): string {
+  const clean = subject.trim()
+  if (/^re:/i.test(clean)) return clean
+  return clean ? `Re: ${clean}` : "Re:"
+}
+
+export function replyBody(text: string): string {
+  const quoted = text
+    .trim()
+    .split("\n")
+    .map((line) => `> ${line}`)
+    .join("\n")
+  return quoted ? `\n\n${quoted}` : ""
+}
+
 export function composeHref(user: MailboxUser): string {
   const tab = mailboxTabHref(user)
   return tab.includes("?") ? `${tab}&compose=1` : `${tab}?compose=1`
@@ -180,8 +216,10 @@ export function parseImapFetch(transcript: string, now = Date.now()): MailFile[]
     const meta = text.slice(mark, mark + literal.index)
     const bytesMatch = /RFC822\.SIZE (\d+)/i.exec(meta)
     const dateMatch = /INTERNALDATE "([^"]+)"/i.exec(meta)
+    const uidMatch = /\bUID (\d+)/i.exec(meta)
     const received = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN
     files.push({
+      uid: uidMatch?.[1] ?? "",
       folder: /\\Seen\b/i.test(meta) ? "cur" : "new",
       ageMinutes: Number.isFinite(received) ? Math.max(0, Math.floor((now - received) / 60000)) : 0,
       bytes: bytesMatch ? Number(bytesMatch[1]) : size,
@@ -202,6 +240,7 @@ export function unreadBadge(count: number | null): string {
 export type MailFolder = "new" | "cur" | "tmp"
 
 export type MailFile = {
+  uid?: string
   folder: MailFolder
   ageMinutes: number
   bytes: number
@@ -214,6 +253,7 @@ export type MailFile = {
 export type MailState = "pending" | "seen" | "stuck" | "writing" | "broken"
 
 export type MailRow = {
+  uid: string
   from: string
   subject: string
   date: string
@@ -232,8 +272,10 @@ const STATE_ORDER: Record<MailState, number> = {
 }
 
 export function classifyFile(file: MailFile): MailRow {
+  const uid = file.uid ?? ""
   if (file.folder === "tmp") {
     return {
+      uid,
       from: "",
       subject: "запись письма не закончилась",
       date: "",
@@ -243,6 +285,7 @@ export function classifyFile(file: MailFile): MailRow {
   }
   if (!file.readable) {
     return {
+      uid,
       from: "",
       subject: "заголовок не прочитался",
       date: "",
@@ -251,12 +294,93 @@ export function classifyFile(file: MailFile): MailRow {
     }
   }
   return {
+    uid,
     from: file.from,
     subject: file.subject.trim() || "без темы",
     date: file.date,
     state: file.folder === "new" ? "pending" : "seen",
     folder: file.folder,
   }
+}
+
+function latin1Bytes(value: string): Uint8Array {
+  const bytes = new Uint8Array(value.length)
+  for (let index = 0; index < value.length; index += 1) bytes[index] = value.charCodeAt(index) & 0xff
+  return bytes
+}
+
+function decodeTransfer(value: string, encoding: string): Uint8Array {
+  const compact = value.replace(/\r\n/g, "\n")
+  if (encoding.toLowerCase() === "base64") return decodeBase64(compact.replace(/\s/g, ""))
+  if (encoding.toLowerCase() !== "quoted-printable") return latin1Bytes(compact)
+  const bytes: number[] = []
+  for (let index = 0; index < compact.length; index += 1) {
+    const char = compact[index]
+    if (char === "=" && compact[index + 1] === "\n") {
+      index += 1
+    } else if (char === "=" && index + 2 < compact.length) {
+      bytes.push(Number.parseInt(compact.slice(index + 1, index + 3), 16))
+      index += 2
+    } else {
+      bytes.push(char.charCodeAt(0) & 0xff)
+    }
+  }
+  return Uint8Array.from(bytes)
+}
+
+function charsetName(header: string): string {
+  return /charset="?([^";\s]+)/i.exec(header)?.[1] || "utf-8"
+}
+
+function textFromBytes(bytes: Uint8Array, charset: string, html: boolean): string {
+  let text = ""
+  try {
+    text = new TextDecoder(charset).decode(bytes)
+  } catch {
+    text = new TextDecoder().decode(bytes)
+  }
+  if (!html) return text.trim()
+  return text
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim()
+}
+
+export function letterText(raw: string): string {
+  const message = raw.replace(/\r\n/g, "\n").replace(/^\n/, "")
+  const splitAt = message.indexOf("\n\n")
+  const header = splitAt < 0 ? message : message.slice(0, splitAt)
+  const body = splitAt < 0 ? "" : message.slice(splitAt + 2)
+  const type = headerField(header, "Content-Type")
+  const encoding = headerField(header, "Content-Transfer-Encoding")
+  if (/multipart\//i.test(type)) {
+    const boundary = /boundary="?([^";]+)"?/i.exec(type)?.[1]
+    if (!boundary) return textFromBytes(decodeTransfer(body, encoding), charsetName(type), /html/i.test(type))
+    let html = ""
+    for (const part of body.split(`--${boundary}`)) {
+      const trimmed = part.replace(/^\n/, "")
+      if (!trimmed.trim() || trimmed.startsWith("--")) continue
+      const partSplit = trimmed.indexOf("\n\n")
+      const partHeader = partSplit < 0 ? trimmed : trimmed.slice(0, partSplit)
+      const partBody = partSplit < 0 ? "" : trimmed.slice(partSplit + 2).replace(/\n$/, "")
+      const partType = headerField(partHeader, "Content-Type")
+      const decoded = decodeTransfer(partBody, headerField(partHeader, "Content-Transfer-Encoding"))
+      if (/text\/plain/i.test(partType) || (!partType && !html)) {
+        return textFromBytes(decoded, charsetName(partHeader), false)
+      }
+      if (/text\/html/i.test(partType)) html = textFromBytes(decoded, charsetName(partHeader), true)
+    }
+    return html
+  }
+  return textFromBytes(decodeTransfer(body, encoding), charsetName(header), /text\/html/i.test(type))
 }
 
 export function sortRows(rows: MailRow[]): MailRow[] {
