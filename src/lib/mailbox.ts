@@ -1,4 +1,4 @@
-export const MAILBOX_USERS = ["rechnungen", "info", "evgeniy", "saulko", "tarasbulba"] as const
+export const MAILBOX_USERS = ["rechnungen", "info", "evgeniy.isaulko", "tarasbulba"] as const
 export type MailboxUser = (typeof MAILBOX_USERS)[number]
 
 export const MAILBOX = "rechnungen@broetli.com"
@@ -29,7 +29,8 @@ export function mailboxTabHref(user: MailboxUser): string {
 
 export function mailboxPassword(user: MailboxUser, env: NodeJS.ProcessEnv): string {
   if (user === "rechnungen") return (env.MAIL_READ_PASSWORD ?? "").trim()
-  return (env[`MAIL_PASSWORD_${user.toUpperCase()}`] ?? "").trim()
+  const key = `MAIL_PASSWORD_${user.toUpperCase().replaceAll(".", "_")}`
+  return (env[key] ?? "").trim()
 }
 
 export function imapQuote(value: string): string {

@@ -180,14 +180,16 @@ describe("invoice mailbox", () => {
   it("lists every broetli mailbox and keeps the rechnungen tab as the default", () => {
     assert.deepEqual(
       [...MAILBOX_USERS],
-      ["rechnungen", "info", "evgeniy", "saulko", "tarasbulba"],
+      ["rechnungen", "info", "evgeniy.isaulko", "tarasbulba"],
     )
     assert.equal(selectedMailbox(undefined), "rechnungen")
     assert.equal(selectedMailbox("nope"), "rechnungen")
-    assert.equal(selectedMailbox("evgeniy"), "evgeniy")
-    assert.equal(mailboxAddress("info"), "info@broetli.com")
+    assert.equal(selectedMailbox("evgeniy"), "rechnungen")
+    assert.equal(selectedMailbox("saulko"), "rechnungen")
+    assert.equal(selectedMailbox("evgeniy.isaulko"), "evgeniy.isaulko")
+    assert.equal(mailboxAddress("evgeniy.isaulko"), "evgeniy.isaulko@broetli.com")
     assert.equal(mailboxTabHref("rechnungen"), "/mail")
-    assert.equal(mailboxTabHref("saulko"), "/mail?box=saulko")
+    assert.equal(mailboxTabHref("evgeniy.isaulko"), "/mail?box=evgeniy.isaulko")
   })
 
   it("reads the unseen count from an IMAP status and hides a missing login", () => {
@@ -201,6 +203,10 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxPassword("rechnungen", { MAIL_READ_PASSWORD: " secret " }), "secret")
     assert.equal(mailboxPassword("info", { MAIL_PASSWORD_INFO: "box" }), "box")
     assert.equal(mailboxPassword("info", {}), "")
+    assert.equal(
+      mailboxPassword("evgeniy.isaulko", { MAIL_PASSWORD_EVGENIY_ISAULKO: "box" }),
+      "box",
+    )
   })
 
   it("names the selected mailbox on the view", () => {
