@@ -25,6 +25,9 @@ import {
   parseImapFetch,
   parseImapUnseen,
   parseSnapshot,
+  forwardBody,
+  forwardHref,
+  forwardSubject,
   replyAddress,
   replyBody,
   replySubject,
@@ -280,6 +283,22 @@ describe("invoice mailbox", () => {
     assert.equal(replySubject("test"), "Re: test")
     assert.equal(replySubject("Re: test"), "Re: test")
     assert.equal(replyBody("Hallo"), "\n\n> Hallo")
+    assert.equal(forwardHref("info", "15"), "/mail?box=info&letter=15&compose=1&forward=1")
+    assert.equal(forwardSubject("Sold"), "Fwd: Sold")
+    assert.equal(forwardSubject("Fwd: Sold"), "Fwd: Sold")
+    assert.equal(forwardSubject(""), "Fwd:")
+    const forwarded = forwardBody(
+      "Seller Notification <seller-notification@amazon.de>",
+      "Thu, 17 Dec 2026 13:42:15 +0000",
+      "Sold",
+      "Order 123",
+    )
+    assert.match(forwarded, /^\n\n---------- Пересланное письмо ----------/)
+    assert.match(forwarded, /От: Seller Notification <seller-notification@amazon.de>/)
+    assert.match(forwarded, /Дата: Thu, 17 Dec 2026 13:42:15 \+0000/)
+    assert.match(forwarded, /Тема: Sold/)
+    assert.match(forwarded, /> Order 123/)
+    assert.equal(forwardBody("", "", "", ""), "\n\n---------- Пересланное письмо ----------\nОт: —\nДата: —\nТема: без темы")
     assert.equal(
       letterText("Content-Type: text/plain; charset=utf-8\n\nHallo Herr Esaulko"),
       "Hallo Herr Esaulko",

@@ -6,6 +6,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   composeHref,
   emptyInboxText,
+  forwardBody,
+  forwardHref,
+  forwardSubject,
   letterHref,
   MAILBOX_USERS,
   mailboxTabHref,
@@ -32,7 +35,12 @@ export const metadata: Metadata = {
 export default function MailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
+  searchParams: Promise<{
+    box?: string | string[]
+    compose?: string | string[]
+    forward?: string | string[]
+    letter?: string | string[]
+  }>
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -63,19 +71,34 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 async function MailBoard({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
+  searchParams: Promise<{
+    box?: string | string[]
+    compose?: string | string[]
+    forward?: string | string[]
+    letter?: string | string[]
+  }>
 }) {
   await connection()
   const params = await searchParams
   const user = selectedMailbox(firstValue(params.box))
   const composing = firstValue(params.compose) === "1"
+  const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
   const [view, counts, opened] = await Promise.all([
     loadMailbox(user),
     unreadCounts(),
     letterId ? readLetter(user, letterId) : Promise.resolve(null),
   ])
-  return <MailList view={view} user={user} counts={counts} composing={composing} opened={opened} />
+  return (
+    <MailList
+      view={view}
+      user={user}
+      counts={counts}
+      composing={composing}
+      forwarding={forwarding}
+      opened={opened}
+    />
+  )
 }
 
 function MailTabs({
@@ -123,12 +146,14 @@ function MailList({
   user,
   counts,
   composing,
+  forwarding,
   opened,
 }: {
   view: MailView
   user: MailboxUser
   counts: Record<MailboxUser, number | null>
   composing: boolean
+  forwarding: boolean
   opened: Awaited<ReturnType<typeof readLetter>> | null
 }) {
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
@@ -159,6 +184,9 @@ function MailList({
               <a href={replyHref(user, letter.uid)} className="text-sm underline">
                 Ответить
               </a>
+              <a href={forwardHref(user, letter.uid)} className="text-sm underline">
+                Переслать
+              </a>
               <a href={mailboxTabHref(user)} className="text-sm underline">
                 К списку
               </a>
@@ -175,9 +203,15 @@ function MailList({
       {composing ? (
         <ComposeForm
           user={user}
-          to={letter ? replyAddress(letter.from) : ""}
-          subject={letter ? replySubject(letter.subject) : ""}
-          body={letter ? replyBody(letter.body) : ""}
+          to={letter && !forwarding ? replyAddress(letter.from) : ""}
+          subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
+          body={
+            letter
+              ? forwarding
+                ? forwardBody(letter.from, letter.date, letter.subject, letter.body)
+                : replyBody(letter.body)
+              : ""
+          }
         />
       ) : null}
       <p

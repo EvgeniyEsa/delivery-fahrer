@@ -45,6 +45,10 @@ export function replyHref(user: MailboxUser, uid: string): string {
   return `${letterHref(user, uid)}&compose=1`
 }
 
+export function forwardHref(user: MailboxUser, uid: string): string {
+  return `${letterHref(user, uid)}&compose=1&forward=1`
+}
+
 export function replyAddress(from: string): string {
   const angle = /<([^<>\s]+@[^<>\s]+)>/.exec(from)
   if (angle) return angle[1]
@@ -65,6 +69,24 @@ export function replyBody(text: string): string {
     .map((line) => `> ${line}`)
     .join("\n")
   return quoted ? `\n\n${quoted}` : ""
+}
+
+export function forwardSubject(subject: string): string {
+  const clean = subject.trim()
+  if (/^fwd:/i.test(clean)) return clean
+  return clean ? `Fwd: ${clean}` : "Fwd:"
+}
+
+export function forwardBody(from: string, date: string, subject: string, text: string): string {
+  const lines = [
+    "---------- Пересланное письмо ----------",
+    `От: ${from.trim() || "—"}`,
+    `Дата: ${date.trim() || "—"}`,
+    `Тема: ${subject.trim() || "без темы"}`,
+  ]
+  const trimmed = text.trim()
+  const quoted = trimmed ? trimmed.split("\n").map((line) => `> ${line}`).join("\n") : ""
+  return quoted ? `\n\n${lines.join("\n")}\n\n${quoted}` : `\n\n${lines.join("\n")}`
 }
 
 export function composeHref(user: MailboxUser): string {
