@@ -10,7 +10,8 @@ import { applyPrintenNames, printenDisplayName, readPrintenNames } from "@/lib/p
 import { printenLinesKnownAt, readPrintenDayOrder } from "@/lib/printen-day-orders"
 import { printenBakeryDelta } from "@/lib/printen-pickup"
 import { listEveningOrderRecords } from "@/lib/evening-orders"
-import { MAILBOX_MISSING, sendTextMail } from "@/lib/mail"
+import { deliverBakeryLetter } from "@/lib/bakery-sent"
+import { MAILBOX_MISSING } from "@/lib/mail"
 import { mossDeliveriesOrderedOn } from "@/lib/moss-orders"
 import { listShopifyOrdersSince } from "@/lib/orders"
 import { omitFromBakerOrder } from "@/lib/delivery-bakeries"
@@ -193,7 +194,7 @@ export async function runDueBakeryMails(now = new Date()) {
         continue
       }
       const subject = preview ? `Test: ${letter.subject}` : letter.subject
-      const sent = await sendTextMail(email, subject, letter.text, letter.html)
+      const sent = await deliverBakeryLetter(email, subject, letter.text, letter.html)
       if (!sent.ok) {
         console.error("[bakery mail] send", bakery, sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
       }
@@ -311,7 +312,7 @@ async function sendNachbestellungen(store: MailStore, now: Date) {
       changed = true
       continue
     }
-    const sent = await sendTextMail(email, letter.subject, letter.text, letter.html)
+    const sent = await deliverBakeryLetter(email, letter.subject, letter.text, letter.html)
     remember(store, {
       day: sendDay,
       bakery,
