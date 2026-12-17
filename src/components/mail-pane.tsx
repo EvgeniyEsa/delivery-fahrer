@@ -68,10 +68,9 @@ export function MailPane({
   return (
     <div className="grid items-start gap-4 md:grid-cols-2">
       <div className="min-w-0 overflow-hidden rounded-lg border">
-        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium md:grid">
+        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium md:grid">
           <span>{label}</span>
           <span>Тема</span>
-          <span>Дата</span>
         </div>
         {letters.length === 0 ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">{empty}</p>
@@ -85,15 +84,17 @@ export function MailPane({
                 type="button"
                 onClick={() => openLetter(row.uid, row.unread)}
                 aria-current={selected ? "true" : undefined}
-                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3 ${selected ? "bg-muted" : unread ? "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600" : "hover:bg-muted/60"}`}
+                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:items-start md:gap-3 ${selected ? "bg-muted" : unread ? "bg-zinc-200 hover:bg-zinc-300 dark:bg-zinc-700 dark:hover:bg-zinc-600" : "hover:bg-muted/60"}`}
               >
-                <span className={`order-2 w-full truncate md:order-1 ${unread ? "font-semibold text-foreground" : "text-muted-foreground md:text-foreground"}`}>
-                  {(party === "to" ? row.to : row.from) || "—"}
+                <span className="order-2 flex w-full min-w-0 flex-col gap-0.5 md:order-1">
+                  <span className={`truncate ${unread ? "font-semibold text-foreground" : "text-muted-foreground md:text-foreground"}`}>
+                    {(party === "to" ? row.to : row.from) || "—"}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{letterWhen(row.date)}</span>
                 </span>
                 <span className={`order-1 w-full break-words md:order-2 md:truncate ${unread ? "font-semibold" : "font-medium md:font-normal"}`}>
                   {row.subject || "—"}
                 </span>
-                <span className="order-3 text-muted-foreground md:whitespace-nowrap">{letterWhen(row.date)}</span>
               </button>
             )
           })
