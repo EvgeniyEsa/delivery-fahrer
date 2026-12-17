@@ -14,6 +14,7 @@ import {
   imapQuote,
   imapTaggedResult,
   letterText,
+  letterWhen,
   parseListedLetters,
   mailUid,
   MAIL_REFRESH_MS,
@@ -424,6 +425,9 @@ describe("invoice mailbox", () => {
       ["Last", "Thin", "Fat"],
     )
     assert.equal(kept[1]?.body, "Hi")
+    assert.equal(letterWhen("Thu, 17 Dec 2026 17:00:00 +0100"), "17.12.26, 17:00")
+    assert.equal(letterWhen("Thu, 17 Dec 2026 13:42:15 +0000"), "17.12.26, 14:42")
+    assert.equal(letterWhen(""), "—")
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")

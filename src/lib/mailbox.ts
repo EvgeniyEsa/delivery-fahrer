@@ -233,6 +233,22 @@ export function decodeMimeHeader(value: string): string {
     .trim()
 }
 
+export function letterWhen(value: string): string {
+  const text = value.trim()
+  if (!text) return "—"
+  const at = Date.parse(text)
+  if (!Number.isFinite(at)) return text
+  return new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(at))
+}
+
 function headerField(raw: string, name: string): string {
   const unfolded = raw.replace(/\r\n/g, "\n").replace(/\n[ \t]+/g, " ")
   const match = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(unfolded)

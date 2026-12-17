@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
   forwardHref,
+  letterWhen,
   replyHref,
   type ListedLetter,
   type MailboxUser,
@@ -56,7 +57,7 @@ export function MailPane({
               >
                 <span className="truncate">{(party === "to" ? row.to : row.from) || "—"}</span>
                 <span className="truncate">{row.subject || "—"}</span>
-                <span className="whitespace-nowrap text-muted-foreground">{row.date || "—"}</span>
+                <span className="whitespace-nowrap text-muted-foreground">{letterWhen(row.date)}</span>
               </button>
             )
           })
@@ -71,7 +72,7 @@ export function MailPane({
                 <p className="text-sm text-muted-foreground">
                   {party === "to" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
                 </p>
-                <p className="text-sm text-muted-foreground">{letter.date || "—"}</p>
+                <p className="text-sm text-muted-foreground">{letterWhen(letter.date)}</p>
               </div>
               {office && user ? (
                 <div className="flex flex-wrap items-center gap-3">
