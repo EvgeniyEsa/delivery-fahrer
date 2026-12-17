@@ -1,0 +1,83 @@
+import nodemailer from "nodemailer"
+
+export const MAILBOX_MISSING = "Почтовый ящик для рассылки ещё не подключён."
+
+export function outboundMailReady() {
+  const host = process.env.SMTP_HOST?.trim()
+  const user = process.env.SMTP_USER?.trim()
+  const pass = process.env.SMTP_PASSWORD
+  const port = Number(process.env.SMTP_PORT || "465")
+  return Boolean(host && user && pass && Number.isInteger(port))
+}
+
+export async function sendTextMail(to: string, subject: string, text: string, html?: string) {
+  const host = process.env.SMTP_HOST?.trim()
+  const user = process.env.SMTP_USER?.trim()
+  const pass = process.env.SMTP_PASSWORD
+  const from = process.env.SMTP_FROM?.trim() || "Brötli <info@broetli.com>"
+  const port = Number(process.env.SMTP_PORT || "465")
+  if (!host || !user || !pass || !Number.isInteger(port)) {
+    return { ok: false as const, error: MAILBOX_MISSING }
+  }
+
+  if (user === "api_token" || host === "smtp.mx.cloudflare.net") {
+    return sendViaCloudflare(pass, from, to, subject, text, html)
+  }
+
+  const transport = nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass },
+    connectionTimeout: 15_000,
+  })
+  try {
+    await transport.sendMail({ from, to, subject, text, ...(html ? { html } : {}) })
+    return { ok: true as const }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Письмо не ушло."
+    return { ok: false as const, error: message }
+  }
+}
+
+function cloudflareFrom(from: string) {
+  const named = from.match(/^(.*)<([^>]+)>$/)
+  if (!named) return from.trim()
+  const name = named[1].trim().replace(/^"|"$/g, "")
+  const address = named[2].trim()
+  return name ? { address, name } : address
+}
+
+async function sendViaCloudflare(
+  token: string,
+  from: string,
+  to: string,
+  subject: string,
+  text: string,
+  html?: string,
+) {
+  const headers = { Authorization: `Bearer ${token}` }
+  const sender = cloudflareFrom(from)
+  let accountId = ""
+  try {
+    const listed = await fetch("https://api.cloudflare.com/client/v4/accounts?per_page=1", { headers })
+    const body = (await listed.json()) as { result?: Array<{ id?: string }>; errors?: Array<{ message?: string }> }
+    accountId = body.result?.find((item) => item.id)?.id ?? ""
+    if (!accountId) return { ok: false as const, error: body.errors?.[0]?.message || "Не удалось открыть аккаунт Cloudflare." }
+  } catch {
+    return { ok: false as const, error: "Cloudflare не ответил." }
+  }
+
+  try {
+    const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: JSON.stringify({ to, from: sender, subject, text, ...(html ? { html } : {}) }),
+    })
+    const body = (await response.json()) as { success?: boolean; errors?: Array<{ message?: string }> }
+    if (!body.success) return { ok: false as const, error: body.errors?.[0]?.message || "Письмо не ушло." }
+    return { ok: true as const }
+  } catch {
+    return { ok: false as const, error: "Cloudflare не ответил." }
+  }
+}

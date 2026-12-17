@@ -1,37 +1,44 @@
-"use client"
+import Link from "next/link"
 
-import { Menu } from "@base-ui/react/menu"
-import { Ellipsis } from "lucide-react"
+import { logoutB2b } from "@/app/order/login/actions"
 
-export function OrderDocumentsMenu({ token }: { token: string }) {
+const LINKS = [
+  ["lieferscheine", "Alle Lieferscheine"],
+  ["rechnungen", "Alle Rechnungen"],
+] as const
+
+export function OrderDocumentsMenu({
+  token,
+  base = "/order",
+  current,
+}: {
+  token: string
+  base?: "/order" | "/abo"
+  current?: (typeof LINKS)[number][0]
+}) {
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        aria-label="Menü"
-        className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground hover:bg-muted"
-      >
-        <Ellipsis className="size-5" />
-      </Menu.Trigger>
-      <Menu.Portal>
-        <Menu.Positioner side="bottom" align="end" sideOffset={6} className="z-50">
-          <Menu.Popup className="min-w-52 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md outline-none">
-            <Menu.LinkItem
-              href={`/order/${token}/lieferscheine`}
-              closeOnClick
-              className="block rounded-md px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-muted"
-            >
-              Alle Lieferscheine
-            </Menu.LinkItem>
-            <Menu.LinkItem
-              href={`/order/${token}/rechnungen`}
-              closeOnClick
-              className="block rounded-md px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-muted"
-            >
-              Alle Rechnungen
-            </Menu.LinkItem>
-          </Menu.Popup>
-        </Menu.Positioner>
-      </Menu.Portal>
-    </Menu.Root>
+    <nav aria-label="Unterlagen" className="sticky top-6 flex w-48 shrink-0 flex-col items-start gap-1 print:hidden">
+      {current ? (
+        <Link href={`${base}/${token}`} className="py-1 underline underline-offset-4">
+          {base === "/abo" ? "Zum Abo" : "Zur Bestellung"}
+        </Link>
+      ) : null}
+      {LINKS.map(([path, label]) =>
+        current === path ? (
+          <span key={path} aria-current="page" className="py-1 font-medium">
+            {label}
+          </span>
+        ) : (
+          <Link key={path} href={`${base}/${token}/${path}`} className="py-1 underline underline-offset-4">
+            {label}
+          </Link>
+        ),
+      )}
+      <form action={logoutB2b}>
+        <button type="submit" className="py-1 text-left underline underline-offset-4">
+          Abmelden
+        </button>
+      </form>
+    </nav>
   )
 }

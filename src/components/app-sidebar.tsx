@@ -5,14 +5,21 @@ import { usePathname } from "next/navigation"
 import {
   CalendarOff,
   KeyRound,
+  Kanban,
   LayoutDashboard,
+  Mail,
   Navigation,
   Package,
   Receipt,
   Repeat,
   Warehouse,
+  FileText,
   Route,
+  ShoppingBag,
   Store,
+  Wallet,
+  BadgeEuro,
+  PieChart,
   Wheat,
 } from "lucide-react"
 
@@ -32,19 +39,27 @@ import {
 
 const navigation = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Доска", href: "/kanban", icon: Kanban },
   { title: "Заказы", href: "/orders", icon: Package },
   { title: "Маршруты", href: "/routes", icon: Route },
   { title: "Водитель", href: "/driver", icon: Navigation },
+  { title: "Оплата", href: "/pay", icon: Wallet },
   { title: "Исключения", href: "/exceptions", icon: CalendarOff },
   { title: "Абонементы", href: "/subscriptions", icon: Repeat },
   { title: "Пароли B2B", href: "/b2b-access", icon: KeyRound },
+  { title: "Кабинеты B2C", href: "/b2c-access", icon: KeyRound },
   { title: "Счета", href: "/invoices", icon: Receipt },
-  { title: "Учёт", href: "/ledger", icon: Warehouse },
+  { title: "Почта", href: "/mail", icon: Mail },
+  { title: "Amazon", href: "/amazon", icon: ShoppingBag },
+  { title: "Учёт Printen", href: "/ledger", icon: Warehouse },
+  { title: "Finanzbericht", href: "/finance", icon: PieChart },
+  { title: "Прибыль Printen", href: "/ledger/profit", icon: BadgeEuro },
+  { title: "Rechnung generieren", href: "/printen/rechnung", icon: FileText },
   { title: "Продукты", href: "/products", icon: Wheat },
   { title: "Пекарня", href: "/bakery", icon: Store },
 ]
 
-export function AppSidebar() {
+export function AppSidebar(_props?: { lieferscheinIds?: string[] }) {
   const pathname = usePathname()
   const { setOpenMobile } = useSidebar()
 

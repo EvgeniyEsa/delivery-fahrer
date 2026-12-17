@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { Suspense } from "react"
 
 import { B2bOrderNotices } from "@/components/b2b-order-notices"
-import { ImportOrdersButton } from "@/components/import-orders-button"
+import { DriverCorrectionNotices } from "@/components/driver-correction-notices"
 import { LiveOrderSync } from "@/components/live-order-sync"
 import { StoredOrdersCard } from "@/components/stored-orders-card"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -21,13 +21,14 @@ export default function DashboardPage() {
             Панель управления доставками
           </h1>
           <p className="text-sm text-muted-foreground">
-            Заказы из Shopify подтягиваются сами при открытии страницы и дальше
-            каждую минуту.
+            При входе список дополняется новыми заказами из Shopify.
           </p>
         </div>
-        <ImportOrdersButton />
       </div>
       <LiveOrderSync />
+      <Suspense fallback={<OrdersFallback />}>
+        <DriverCorrectionNotices />
+      </Suspense>
       <Suspense fallback={<OrdersFallback />}>
         <B2bOrderNotices />
       </Suspense>

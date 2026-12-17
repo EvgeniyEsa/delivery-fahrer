@@ -41,15 +41,26 @@ yarn-error.log*
 /data/delivery-log.json
 /data/bakery-notes/
 /data/driver.json
+/data/driver-corrections.json
+/data/driver-pay.json
+/data/driver-fuel/
 /data/evening-orders.json
+/data/purchase-archive/
+/data/bismarck-november-removed.json
+/data/landhaus-november-30-removed.json
 /data/b2b-portals.json
 /data/b2b-passwords.json
 /data/office-auth.json
+/data/password-resets.json
 /data/bakery-closures.json
+/data/bakery-mail.json
 /data/printen-ledger.json
 /data/printen-documents/
 /data/printen-access.json
 /data/public-origin.txt
+/data/kanban.json
+/data/receipt-book.json
+/data/receipt-book/
 
 # vercel
 .vercel

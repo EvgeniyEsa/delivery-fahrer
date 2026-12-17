@@ -8,6 +8,7 @@ import { geocodeAddress } from "@/lib/geocode"
 import { readDataText, writeDataText } from "@/lib/stored-json"
 
 import { splitProductArticle, normalizeArticle } from "@/lib/product-article"
+import { dayIsPaused, readPauses, type SubscriptionPause } from "@/lib/subscription-pause"
 import type {
   SaveSubscriberResult,
   Subscriber,
@@ -70,11 +71,13 @@ function parseSubscribers(parsed: unknown): Subscriber[] {
         comment: item.comment ? String(item.comment) : "",
         products: readProducts(record.products),
         deliveryDates: readDates(record.deliveryDates),
+        pauses: readPauses(record.pauses),
         deliveryPrice: readDeliveryPrice(record.deliveryPrice),
         discountPercent: readDiscountPercent(record.discountPercent),
         latitude: typeof record.latitude === "number" ? record.latitude : null,
         longitude: typeof record.longitude === "number" ? record.longitude : null,
         createdAt: item.createdAt ? String(item.createdAt) : null,
+        openedAt: item.openedAt ? String(item.openedAt) : null,
         archivedAt: readArchivedAt(record.archivedAt),
       },
     ]
@@ -158,13 +161,48 @@ export async function listSubscribers(options?: {
     comment: row.comment?.trim() || "",
     products: [],
     deliveryDates: [],
+    pauses: [],
     deliveryPrice: null,
     discountPercent: null,
     latitude: null,
     longitude: null,
     createdAt: row.created_at ?? null,
+    openedAt: null,
     archivedAt: null,
   }))
+}
+
+async function insertOpenedSubscriber(
+  rows: Subscriber[],
+  prepared: Exclude<ReturnType<typeof prepareSubscriber>, { ok: false }>,
+): Promise<SaveSubscriberResult> {
+  const openedAt = new Date().toISOString()
+  rows.unshift({
+    id: randomUUID(),
+    name: prepared.name,
+    phone: prepared.phone,
+    email: prepared.email,
+    address: prepared.address,
+    segment: "b2c",
+    comment: prepared.comment,
+    products: prepared.products,
+    deliveryDates: prepared.deliveryDates,
+    pauses: [],
+    deliveryPrice: prepared.deliveryPrice,
+    discountPercent: prepared.discountPercent,
+    latitude: null,
+    longitude: null,
+    createdAt: openedAt,
+    openedAt,
+    archivedAt: null,
+  })
+  try {
+    const remoteOk = await writeLocalSubscribers(rows)
+    if (!remoteOk) return { ok: false, error: "Не удалось сохранить кабинет на сервере." }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Не удалось сохранить кабинет." }
+  }
+  return { ok: true }
 }
 
 function canGeocode(address: string) {
@@ -212,43 +250,36 @@ export async function createSubscriber(
   const prepared = prepareSubscriber(input)
   if (!prepared.ok) return prepared
 
+  const rows = await readLocalSubscribers()
+  if (rows.length > 0) return insertOpenedSubscriber(rows, prepared)
+
   const supabase = createSubscribersClient()
-  const { name, phone, email, address, comment, products, deliveryDates, deliveryPrice, discountPercent } = prepared
   const { error } = await supabase.from("subscribers").insert({
-    name,
-    phone: phone || null,
-    address,
-    comment: comment || null,
+    name: prepared.name,
+    phone: prepared.phone || null,
+    address: prepared.address,
+    comment: prepared.comment || null,
   })
 
   if (error) {
     if (!isMissingTable(error.code, error.message)) {
       return { ok: false, error: readableDatabaseError(error.message, error.code) }
     }
-
-    const rows = await readLocalSubscribers()
-    rows.unshift({
-      id: randomUUID(),
-      name,
-      phone,
-      email,
-      address,
-      segment: "b2c",
-      comment,
-      products,
-      deliveryDates,
-      deliveryPrice,
-      discountPercent,
-      latitude: null,
-      longitude: null,
-      createdAt: new Date().toISOString(),
-      archivedAt: null,
-    })
-    await writeLocalSubscribers(rows)
-    return { ok: true }
+    return insertOpenedSubscriber([], prepared)
   }
 
   return { ok: true }
+}
+
+export async function markSubscriberOpened(id: string) {
+  if (!id) return false
+  const rows = await readLocalSubscribers()
+  const index = rows.findIndex((row) => row.id === id)
+  const current = rows[index]
+  if (!current) return false
+  rows[index] = { ...current, openedAt: new Date().toISOString() }
+  const remoteOk = await writeLocalSubscribers(rows)
+  return remoteOk
 }
 
 export async function updateSubscriber(
@@ -288,12 +319,38 @@ export async function updateSubscriber(
     comment: prepared.comment,
     products: prepared.products,
     deliveryDates: prepared.deliveryDates,
+    pauses: current.pauses,
     deliveryPrice: prepared.deliveryPrice,
     discountPercent: prepared.discountPercent,
     latitude: current.address === prepared.address ? current.latitude : null,
     longitude: current.address === prepared.address ? current.longitude : null,
   }
   await writeLocalSubscribers(rows)
+  return { ok: true }
+}
+
+export async function saveSubscriberPauses(
+  subscriberId: string,
+  pauses: SubscriptionPause[],
+): Promise<SaveSubscriberResult> {
+  if (!subscriberId) return { ok: false, error: "Клиент не найден" }
+  const rows = await readLocalSubscribers()
+  const current = rows.find((row) => row.id === subscriberId && !row.archivedAt)
+  if (!current) return { ok: false, error: "Клиент не найден" }
+  const name = current.name.trim().toLocaleLowerCase("ru")
+  let found = false
+  const next = rows.map((row) => {
+    if (row.archivedAt || row.name.trim().toLocaleLowerCase("ru") !== name) return row
+    found = true
+    return { ...row, pauses }
+  })
+  if (!found) return { ok: false, error: "Клиент не найден" }
+  try {
+    const remoteOk = await writeLocalSubscribers(next)
+    if (!remoteOk) return { ok: false, error: "Не удалось сохранить паузу на сервере." }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Не удалось сохранить паузу." }
+  }
   return { ok: true }
 }
 
@@ -314,6 +371,27 @@ export async function deleteSubscriber(id: string): Promise<SaveSubscriberResult
   }
 
   await writeLocalSubscribers(next)
+  return { ok: true }
+}
+
+export async function addSubscriberDeliveryDay(id: string, day: string): Promise<SaveSubscriberResult> {
+  if (!id) return { ok: false, error: "Клиент не найден" }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false, error: "Выберите дату" }
+
+  const rows = await readLocalSubscribers()
+  const index = rows.findIndex((row) => row.id === id)
+  const current = rows[index]
+  if (!current) return { ok: false, error: "Клиент не найден" }
+  if (dayIsPaused(current.pauses, day)) return { ok: false, error: "В этот день абонемент на паузе." }
+  if (current.deliveryDates.includes(day)) return { ok: false, error: "На эту дату заказ уже есть." }
+
+  rows[index] = { ...current, deliveryDates: [...current.deliveryDates, day].sort() }
+  try {
+    const remoteOk = await writeLocalSubscribers(rows)
+    if (!remoteOk) return { ok: false, error: "Не удалось сохранить день на сервере телефона." }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Не удалось сохранить абонементы" }
+  }
   return { ok: true }
 }
 

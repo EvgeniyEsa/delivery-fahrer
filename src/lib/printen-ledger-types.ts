@@ -1,4 +1,4 @@
-export type LedgerKind = "purchase" | "sale" | "expense"
+export type LedgerKind = "purchase" | "sale" | "expense" | "count"
 
 export type LedgerEntry = {
   id: string
@@ -25,4 +25,9 @@ export type StockRow = {
 
 export const LEDGER_PARTIES = ["Heidbüchel", "Moss", "Kockartz"] as const
 
-export const EXPENSE_PARTIES = ["Verpackung", "Комиссия Amazon", "Реклама Amazon", "Лицензия", "Прочее"] as const
+export function hiddenPrintenKonfekt(item: string) {
+  const key = item.toLocaleLowerCase("de").replaceAll("ß", "ss").replace(/[^a-z0-9]+/g, "")
+  return key.includes("printenkonf") && key.includes("300")
+}
+
+export const EXPENSE_PARTIES = ["Verpackung", "Комиссия Amazon", "Реклама Amazon", "Лицензия", "DHL", "Прочее"] as const

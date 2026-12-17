@@ -5,7 +5,17 @@ import { createPortal } from "react-dom"
 
 import { cn } from "cn"
 
-export function DriverPhoto({ src, name, compact = false }: { src: string; name: string; compact?: boolean }) {
+export function DriverPhoto({
+  src,
+  name,
+  compact = false,
+  box,
+}: {
+  src: string
+  name: string
+  compact?: boolean
+  box?: string
+}) {
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
 
@@ -18,13 +28,10 @@ export function DriverPhoto({ src, name, compact = false }: { src: string; name:
     return () => window.removeEventListener("keydown", onKey)
   }, [open])
 
+  const frame = box ?? (compact ? "size-14" : "size-20")
+
   if (!src || failed) {
-    return (
-      <span
-        className={cn("block shrink-0 rounded-lg bg-black/5", compact ? "size-14" : "size-20")}
-        aria-hidden
-      />
-    )
+    return <span className={cn("block shrink-0 rounded-lg bg-black/5", frame)} aria-hidden />
   }
 
   return (
@@ -41,7 +48,7 @@ export function DriverPhoto({ src, name, compact = false }: { src: string; name:
         <img
           src={src}
           alt=""
-          className={cn("rounded-lg object-cover", compact ? "size-14" : "size-20")}
+          className={cn("rounded-lg object-cover", frame)}
           onError={() => setFailed(true)}
         />
       </button>

@@ -1,26 +1,59 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { Settings } from "lucide-react"
 
-import { logoutDriver, saveDriverHome } from "@/app/driver/actions"
-import { buttonVariants } from "@/components/ui/button"
+import { DriverSettingsControls, useDriverPhrase } from "@/components/driver-prefs"
 import type { DriverHome } from "@/lib/driver-home"
-import { cn } from "cn"
+import { driveMinutes, formatDriveSpan, formatPayEuro, type BonusKind, type DriverDayStat } from "@/lib/driver-pay-math"
+import { readDeliveries } from "@/lib/tour-device"
 
 export function DriverHeader({
   day,
   home,
-  tipLabel,
+  today,
   tipAmount,
   settingsOpen,
+  stops,
+  bonuses,
+  points,
+  history,
 }: {
   day: string
   home: DriverHome
-  tipLabel: string
+  today: boolean
   tipAmount: string
   settingsOpen: boolean
+  stops: { id: string; deliveredAt: string | null }[]
+  bonuses: { id: string; kind: BonusKind; amount: number | null; note: string }[]
+  points: number
+  history: DriverDayStat[]
 }) {
+  const { t } = useDriverPhrase()
   const [open, setOpen] = useState(settingsOpen)
+  const [localAt, setLocalAt] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    function sync() {
+      const rows = readDeliveries(day)
+      const next: Record<string, string> = {}
+      for (const [id, row] of Object.entries(rows)) next[id] = row.at
+      setLocalAt(next)
+    }
+    sync()
+    window.addEventListener("tour-queue", sync)
+    window.addEventListener("focus", sync)
+    return () => {
+      window.removeEventListener("tour-queue", sync)
+      window.removeEventListener("focus", sync)
+    }
+  }, [day])
+
+  const times = stops.flatMap((stop) => {
+    const at = localAt[stop.id] || stop.deliveredAt
+    return at ? [at] : []
+  })
+  const minutes = driveMinutes(times)
 
   return (
     <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
@@ -28,48 +61,38 @@ export function DriverHeader({
       <div className="flex items-center justify-self-end gap-3">
         <button
           type="button"
-          className="text-sm text-muted-foreground"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
         >
-          Einstellungen
+          <Settings className="size-4" />
+          {t("settings")}
         </button>
-        <form action={logoutDriver}>
-          <button type="submit" className="text-sm text-muted-foreground">
-            Abmelden
-          </button>
-        </form>
       </div>
-      <h1 className="text-3xl font-semibold tracking-tight">Fahrer</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">{t("driver")}</h1>
       <div className="justify-self-end text-right">
-        <p className="text-sm font-medium leading-tight">{tipLabel}</p>
+        <p className="text-sm font-medium leading-tight">{today ? t("tipToday") : t("tip")}</p>
         <p className="text-base font-semibold tabular-nums leading-tight">{tipAmount}</p>
       </div>
       {open ? (
-        <form
-          action={saveDriverHome}
-          className="col-span-2 mt-2 flex flex-col gap-2 rounded-lg bg-card px-3 py-3 ring-1 ring-foreground/10"
-        >
-          <p className="text-sm font-medium">Zuhause</p>
-          <input type="hidden" name="day" value={day} />
-          <input
-            name="name"
-            defaultValue={home.name}
-            required
-            placeholder="Name"
-            className="h-11 rounded-md border bg-background px-3 text-base"
+        <div className="col-span-2 mt-2">
+          <DriverSettingsControls
+            home={{ day, home }}
+            showLogout
+            roadLabel={t("onTheRoad")}
+            road={formatDriveSpan(minutes)}
+            bonusesTitle={t("bonusesTitle")}
+            bonuses={bonuses.map((bonus) => ({
+              id: bonus.id,
+              label: bonus.kind === "money" ? t("bonusMoney") : bonus.kind === "massage" ? t("bonusMassage") : t("bonusCar"),
+              note: bonus.note,
+              amount: bonus.kind === "money" && bonus.amount != null ? formatPayEuro(bonus.amount) : null,
+            }))}
+            pointsLabel={t("pointsLine")}
+            points={points}
+            history={history}
           />
-          <input
-            name="address"
-            defaultValue={home.address}
-            required
-            placeholder="Straße, PLZ, Ort"
-            className="h-11 rounded-md border bg-background px-3 text-base"
-          />
-          <button type="submit" className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}>
-            Speichern
-          </button>
-        </form>
+        </div>
       ) : null}
     </header>
   )

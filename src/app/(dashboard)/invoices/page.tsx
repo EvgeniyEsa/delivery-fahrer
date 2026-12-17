@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
@@ -25,13 +26,17 @@ export default function InvoicesPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Счета</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Счета</h1>
+          <Link href="/invoices/summary" className="text-sm underline">
+            Править накладные
+          </Link>
+        </div>
         <p className="text-sm text-muted-foreground">
           B2B — каждые две недели, 1–15 и с 16-го до конца месяца. B2C — раз в
-          месяц. Счёт появляется на следующий день после конца периода. Цена
-          берётся из каталога, недостающую цену программа не придумывает. Тот
-          же счёт виден клиенту B2B в разделе Alle Rechnungen: его можно скачать
-          и распечатать. Номер ставится сам: сейчас R26-1765, с 2027 года с R27-0001.
+          месяц. Собранный счёт остаётся черновиком: номер не ставится, пока вы
+          не подтвердите сохранение. Черновик не пропадает при обновлении
+          страницы. Счета за декабрь сохраняются здесь и уходят в январе.
         </p>
       </div>
       <Suspense fallback={<ListFallback />}>

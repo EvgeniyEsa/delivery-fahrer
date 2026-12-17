@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { printenDisplayName, type PrintenName } from "@/lib/printen-name-map"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 import type { LedgerEntry, LedgerKind, StockRow } from "@/lib/printen-ledger-types"
 
@@ -167,6 +168,11 @@ const ALWAYS_IN_STOCK = [
   ["Heidbüchel", "Honigprinten Milchschokolade"],
   ["Heidbüchel", "Honigprinten Dunkelschokolade"],
   ["Heidbüchel", "Honigprinten Mischung"],
+  ["Heidbüchel", "Holzkiste 4er"],
+  ["Heidbüchel", "Dinkelprinte mit Cranberries und weißer Schokolade"],
+  ["Kockartz", "Holzkiste 2er"],
+  ["Moss", "Holzkiste Einer"],
+  ["Moss", "Holzkiste Zweier"],
 ] as const
 
 export function ledgerItemName(party: string, item: string) {
@@ -196,6 +202,9 @@ export function ledgerStock(entries: LedgerEntry[]): StockRow[] {
       row.bought += item.quantity
       row.boughtAmount = roundMoney(row.boughtAmount + item.amount)
       if (name.length > row.item.length) row.item = name
+    } else if (item.kind === "count") {
+      if (item.quantity >= 0) row.bought += item.quantity
+      else row.sold += -item.quantity
     } else {
       row.sold += item.quantity
     }
@@ -208,8 +217,13 @@ export function ledgerStock(entries: LedgerEntry[]): StockRow[] {
     rows.set(key, { key, party, item, bought: 0, sold: 0, left: 0, boughtAmount: 0 })
   }
   return [...rows.values()].sort(
-    (left, right) => left.party.localeCompare(right.party, "ru") || left.item.localeCompare(right.item, "de"),
+    (left, right) => left.party.localeCompare(right.party, "ru") || printenItemSort(left.item, right.item),
   )
+}
+
+export function printenItemSort(left: string, right: string) {
+  const crate = (name: string) => (/\bholzkiste\b/i.test(name) ? 1 : 0)
+  return crate(left) - crate(right) || left.localeCompare(right, "de")
 }
 
 export async function applyLedgerNames() {
@@ -232,6 +246,21 @@ export async function listLedgerEntries() {
   return store?.entries ?? SEED
 }
 
+export async function renameLedgerItems(party: string, from: string, to: string, names: readonly PrintenName[]) {
+  const store = await readStore()
+  if (!store) return true
+  let changed = false
+  const entries = store.entries.map((entry) => {
+    if (entry.party !== party || entry.kind === "expense") return entry
+    const shown = printenDisplayName(entry.party, entry.item, names)
+    if (entry.item !== from && shown !== from) return entry
+    changed = true
+    return { ...entry, item: to }
+  })
+  if (!changed) return true
+  return writeStore({ updatedAt: store.updatedAt, entries })
+}
+
 export async function addLedgerEntry(input: {
   id?: string
   kind: LedgerKind
@@ -244,7 +273,9 @@ export async function addLedgerEntry(input: {
 }) {
   const current = await listLedgerEntries()
   const unitPrice =
-    input.quantity && input.quantity > 0 ? roundMoney(input.amount / input.quantity) : null
+    input.kind === "count" || !input.quantity || input.quantity <= 0
+      ? null
+      : roundMoney(input.amount / input.quantity)
   const next: LedgerEntry = {
     id: input.id ?? crypto.randomUUID(),
     kind: input.kind,
@@ -262,7 +293,7 @@ export async function addLedgerEntry(input: {
 }
 
 export async function addLedgerPurchases(
-  inputs: Array<{ date: string; party: string; item: string; quantity: number; amount: number }>,
+  inputs: Array<{ date: string; party: string; item: string; quantity: number; amount: number; unit?: number }>,
 ) {
   const current = await listLedgerEntries()
   const fresh: LedgerEntry[] = []
@@ -289,7 +320,7 @@ export async function addLedgerPurchases(
       party: input.party,
       item: input.item,
       quantity: input.quantity,
-      unitPrice: roundMoney(input.amount / input.quantity),
+      unitPrice: roundMoney(input.unit && input.unit > 0 ? input.unit : input.amount / input.quantity),
       amount: input.amount,
       documentId: null,
     })
@@ -310,6 +341,33 @@ export async function attachLedgerDocument(id: string) {
   })
 }
 
+export async function reclassifyRemainderRows() {
+  const store = await readStore()
+  if (!store) return { changed: 0 }
+  const before = stockSignature(ledgerStock(store.entries))
+  let changed = 0
+  const entries = store.entries.map((item) => {
+    if (item.documentId || item.amount !== 0) return item
+    if (item.kind !== "purchase" && item.kind !== "sale") return item
+    if (item.quantity == null || item.quantity === 0) return item
+    if (item.unitPrice != null && item.unitPrice !== 0) return item
+    changed += 1
+    const quantity = item.kind === "sale" ? -Math.abs(item.quantity) : Math.abs(item.quantity)
+    return { ...item, kind: "count" as const, quantity, unitPrice: null, amount: 0 }
+  })
+  if (changed === 0) return { changed: 0 }
+  if (stockSignature(ledgerStock(entries)) !== before) return { changed: 0 }
+  const saved = await writeStore({ updatedAt: store.updatedAt, entries })
+  return saved ? { changed } : { changed: 0 }
+}
+
+function stockSignature(rows: StockRow[]) {
+  return rows
+    .map((row) => `${row.party}\u0000${row.item}\u0000${row.left}`)
+    .sort()
+    .join("\n")
+}
+
 export async function removeLedgerEntry(id: string) {
   const current = await listLedgerEntries()
   if (!current.some((item) => item.id === id)) return { ok: false as const, error: "Запись уже удалена." }
@@ -319,6 +377,10 @@ export async function removeLedgerEntry(id: string) {
 
 function stockName(item: string) {
   return item.trim().toLocaleLowerCase("de").replace(/-/g, "").replace(/\s+/g, "")
+}
+
+export function samePrintenItem(left: string, right: string) {
+  return stockName(left) === stockName(right)
 }
 
 function roundMoney(value: number) {
@@ -383,7 +445,7 @@ function parseStore(value: unknown): Store | null {
   const entries = record.entries.flatMap((item) => {
     if (!item || typeof item !== "object") return []
     const row = item as Partial<LedgerEntry>
-    if (row.kind !== "purchase" && row.kind !== "sale" && row.kind !== "expense") return []
+    if (row.kind !== "purchase" && row.kind !== "sale" && row.kind !== "expense" && row.kind !== "count") return []
     if (typeof row.id !== "string" || typeof row.item !== "string" || typeof row.party !== "string") return []
     if (typeof row.sort !== "string" || typeof row.label !== "string") return []
     if (typeof row.amount !== "number" || !Number.isFinite(row.amount)) return []

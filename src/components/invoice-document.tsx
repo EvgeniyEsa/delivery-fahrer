@@ -61,6 +61,7 @@ export function InvoiceDocument({
       id={htmlId ?? undefined}
       className="mx-auto w-full max-w-[52rem] bg-white px-5 py-8 text-zinc-900 shadow-sm ring-1 ring-zinc-200 sm:px-12 sm:py-10 print:max-w-none print:break-after-auto print:shadow-none print:ring-0"
     >
+      <div className="min-h-[100mm]">
       <header className="flex items-start justify-between gap-6">
         <img src="/brand/brotli.png" alt="Brötli" className="h-14 w-auto" />
         <div className="flex items-center gap-3">
@@ -96,8 +97,9 @@ export function InvoiceDocument({
           <dd>{invoice.periodLabel}</dd>
         </dl>
       </div>
+      </div>
 
-      <table className="mt-8 w-full border-collapse text-sm">
+      <table className="w-full border-collapse text-sm">
         <thead>
           <tr className="bg-zinc-100 text-left text-[11px] tracking-wide text-zinc-600">
             <th className="px-3 py-2 font-medium">PRODUKTE & DIENSTLEISTUNGEN</th>

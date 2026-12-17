@@ -2,7 +2,10 @@
 
 import { useRef, type ComponentProps, type PointerEvent } from "react"
 
-export function StableDetails({ style, onPointerDown, ...props }: ComponentProps<"details">) {
+import { DRIVER_SCROLL, driverScrollTarget, goScroll } from "@/lib/driver-scroll"
+import { rememberScreen } from "@/lib/tour-device"
+
+export function StableDetails({ style, onPointerDown, onToggle, ...props }: ComponentProps<"details">) {
   const lock = useRef(0)
 
   function hold(event: PointerEvent<HTMLDetailsElement>) {
@@ -14,10 +17,20 @@ export function StableDetails({ style, onPointerDown, ...props }: ComponentProps
     const movedAway = (move: globalThis.PointerEvent) => {
       if (Math.abs(move.clientY - startY) > 6) moved = true
     }
+    const details = event.currentTarget
+    const openingCustomer =
+      !details.open && details.hasAttribute("data-stop-id") && !details.hasAttribute("data-pickup")
     const finish = () => {
       window.removeEventListener("pointermove", movedAway)
       window.removeEventListener("pointercancel", cancel)
-      if (!moved) keepSummaryInPlace(summary, top, lock)
+      if (moved) return
+      if (openingCustomer) {
+        requestAnimationFrame(() => {
+          if (details.open) revealStop(details)
+        })
+        return
+      }
+      keepSummaryInPlace(summary, top, lock)
     }
     const cancel = () => {
       moved = true
@@ -33,12 +46,89 @@ export function StableDetails({ style, onPointerDown, ...props }: ComponentProps
     <details
       {...props}
       style={{ overflowAnchor: "none", ...style }}
+      onToggle={(event) => {
+        onToggle?.(event)
+        const details = event.currentTarget
+        if (!details.open || !details.hasAttribute("data-stop-id") || details.hasAttribute("data-pickup")) return
+        revealStop(details)
+      }}
       onPointerDown={(event) => {
         onPointerDown?.(event)
         hold(event)
       }}
     />
   )
+}
+
+let pinLock = 0
+
+export function revealStop(card: HTMLDetailsElement) {
+  const stopId = card.dataset.stopId
+  if (stopId) {
+    let day = ""
+    try {
+      day = sessionStorage.getItem("driver-screen-day") ?? ""
+    } catch {
+      day = ""
+    }
+    if (day) rememberScreen(day, stopId)
+  }
+  const root = card.closest("ul")
+  if (root) {
+    for (const other of root.querySelectorAll("details[data-stop]")) {
+      if (other instanceof HTMLDetailsElement && other !== card) other.open = false
+    }
+  }
+  card.open = true
+  const id = ++pinLock
+  let frames = 0
+  const place = () => {
+    if (pinLock !== id) return
+    const go = card.querySelector<HTMLElement>("[data-go]")
+    const confirm = card.querySelector<HTMLElement>("[data-confirm]")
+    const kind = driverScrollTarget(Boolean(go), Boolean(confirm))
+    if (kind === "card" && frames < 36) {
+      frames += 1
+      requestAnimationFrame(place)
+      return
+    }
+    if (kind === "confirm") {
+      confirm?.scrollIntoView(DRIVER_SCROLL)
+      return
+    }
+    if (kind === "go" && go) {
+      placeGo(card, go)
+      return
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" })
+  }
+  requestAnimationFrame(place)
+}
+
+function placeGo(card: HTMLElement, go: HTMLElement) {
+  const scroller = scrollingParent(go)
+  const frame = scroller
+    ? scroller.getBoundingClientRect()
+    : { top: 0, height: window.innerHeight }
+  const header = card.querySelector("summary") ?? card
+  const headerBox = header.getBoundingClientRect()
+  const goBox = go.getBoundingClientRect()
+  const scrollTop = scroller ? scroller.scrollTop : window.scrollY
+  const plan = goScroll({
+    itemCount: Number(card.dataset.items) || card.querySelectorAll("[data-good]").length,
+    cardHeight: card.getBoundingClientRect().height,
+    viewHeight: frame.height,
+    headerTop: headerBox.top - frame.top,
+    goTop: goBox.top - frame.top,
+    goHeight: goBox.height,
+    scrollTop,
+  })
+  if (plan.kind === "nearest") {
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    return
+  }
+  if (scroller) scroller.scrollTo({ top: plan.top, behavior: "smooth" })
+  else window.scrollTo({ top: plan.top, behavior: "smooth" })
 }
 
 function keepSummaryInPlace(

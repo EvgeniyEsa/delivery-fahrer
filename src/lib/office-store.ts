@@ -2,7 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-import { readDataText, writeDataText } from "@/lib/stored-json"
+import { readStoredText, writeDataText } from "@/lib/stored-json"
 
 const FILE = path.join(process.cwd(), "data", "office-auth.json")
 const OBJECT = "office-auth.json"
@@ -20,6 +20,7 @@ export type OfficeAuthRecord = {
   login: string
   passwordSalt: string
   passwordHash: string
+  passwordSetAt: string
   passkeys: OfficePasskey[]
 }
 
@@ -57,7 +58,7 @@ export async function readOfficeAuth(): Promise<OfficeAuthRecord | null> {
   // A confirmed record is the one already in Google Authenticator.
   // An unconfirmed file on a fresh server must not replace it.
   if (local?.totpConfirmed && remote?.totpConfirmed) return mergeAuth(local, remote)
-  if (local?.totpConfirmed) return local
+  if (local?.totpConfirmed && officeHasPassword(local)) return local
   return remote ?? local
 }
 
@@ -72,6 +73,7 @@ function mergeAuth(local: OfficeAuthRecord, remote: OfficeAuthRecord): OfficeAut
     login: password.login || remote.login,
     passwordSalt: password.passwordSalt,
     passwordHash: password.passwordHash,
+    passwordSetAt: password.passwordSetAt,
     passkeys,
   }
 }
@@ -98,6 +100,7 @@ function parseOfficeAuth(parsed: unknown): OfficeAuthRecord | null {
     login: typeof record.login === "string" ? record.login : "",
     passwordSalt: typeof record.passwordSalt === "string" ? record.passwordSalt : "",
     passwordHash: typeof record.passwordHash === "string" ? record.passwordHash : "",
+    passwordSetAt: typeof record.passwordSetAt === "string" ? record.passwordSetAt : "",
     passkeys: parsePasskeys(record.passkeys),
   }
 }
@@ -126,7 +129,9 @@ async function readLocal() {
 
 async function readRemote() {
   try {
-    return parseOfficeAuth(JSON.parse(await readDataText(OBJECT)))
+    const text = await readStoredText(OBJECT)
+    if (!text) return null
+    return parseOfficeAuth(JSON.parse(text))
   } catch {
     return null
   }

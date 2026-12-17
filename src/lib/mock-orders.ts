@@ -14,6 +14,8 @@ export type Order = {
   latitude?: number | null
   longitude?: number | null
   comment: string
+  email?: string
+  createdAt?: string
 }
 
 export const mockOrders: Order[] = [

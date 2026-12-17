@@ -1,5 +1,7 @@
 import { OrdersTable } from "@/components/orders-table"
 import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
+import { readCancelledOrders } from "@/lib/cancelled-orders"
+import { readPostalIds } from "@/lib/postal-shipments"
 import {
   Card,
   CardContent,
@@ -20,7 +22,11 @@ export async function StoredOrdersCard({ title }: { title: string }) {
     error = caught instanceof Error ? caught.message : "Не удалось прочитать заказы"
   }
 
-  const store = await readClosureStore()
+  const [store, postalIds, cancelled] = await Promise.all([
+    readClosureStore(),
+    readPostalIds(),
+    readCancelledOrders(),
+  ])
   const orders = error || stored.length > 0 ? stored : mockOrders
   const description = error
     ? error
@@ -37,7 +43,13 @@ export async function StoredOrdersCard({ title }: { title: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="px-0">
-        <OrdersTable orders={orders} closures={closureRows(store)} blocked={blockedOrderDays(store)} />
+        <OrdersTable
+          orders={orders}
+          closures={closureRows(store)}
+          blocked={blockedOrderDays(store)}
+          postalIds={postalIds}
+          cancelledIds={cancelled.ids}
+        />
       </CardContent>
     </Card>
   )

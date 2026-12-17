@@ -135,9 +135,9 @@ const RECIPES: Recipe[] = [
     bakery: "Kockartz",
     pieces: [
       { name: "Croissant Bretagne", quantity: 1, article: "K105" },
-      { name: "Vollkorncroissant", quantity: 1, article: "" },
-      { name: "Chococroissant", quantity: 1, article: "" },
-      { name: "Käseschinkencroissant", quantity: 1, article: "" },
+      { name: "Vollkorncroissant", quantity: 1, article: "K103" },
+      { name: "Chococroissant", quantity: 1, article: "K106" },
+      { name: "Käseschinkencroissant", quantity: 1, article: "K111" },
     ],
   },
   {
@@ -145,9 +145,9 @@ const RECIPES: Recipe[] = [
     articles: [],
     bakery: "Heidbüchel",
     pieces: [
-      { name: "Laugenstängchen", quantity: 2, article: "" },
-      { name: "Laugenecke", quantity: 2, article: "" },
-      { name: "Käsebrötchen gebacken", quantity: 1, article: "" },
+      { name: "Laugenstängchen", quantity: 2, article: "H32" },
+      { name: "Laugenecke", quantity: 2, article: "H34" },
+      { name: "Käsebrötchen gebacken", quantity: 1, article: "H11" },
     ],
   },
 ]
@@ -156,6 +156,7 @@ const NAME_ALIASES: Record<string, string> = {
   "brotchenset 10er": "brotchen set 10er",
   "brotchenset 6er": "brotchen set 6er",
   laugenecken: "laugenecke",
+  laugenbrezel: "bretzel",
   "kaeseroetchen gebacken": "kaesebroetchen gebacken",
 }
 

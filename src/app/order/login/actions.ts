@@ -2,9 +2,15 @@
 
 import { redirect } from "next/navigation"
 
-import { listB2bPortals, portalByToken } from "@/lib/b2b-portals"
+import { aboSubscriberId, aboTokenFor } from "@/lib/abo-cabinet"
+import { listB2bPortals, portalByToken, portalSubscriber } from "@/lib/b2b-portals"
 import { verifyB2bLogin } from "@/lib/b2b-passwords"
-import { openB2bSession } from "@/lib/b2b-session"
+import { closeB2bSession, openB2bSession } from "@/lib/b2b-session"
+
+export async function logoutB2b() {
+  await closeB2bSession()
+  redirect("/order/login")
+}
 
 export async function loginB2b(_previous: string | null, formData: FormData) {
   const record = await verifyB2bLogin(
@@ -21,8 +27,15 @@ export async function loginB2b(_previous: string | null, formData: FormData) {
   if (portal && portal.subscriberId === record.subscriberId) {
     redirect(`/order/${portal.token}`)
   }
+  const aboNext = next ? aboSubscriberId(next) : ""
+  if (aboNext && aboNext === record.subscriberId) {
+    redirect(`/abo/${next}`)
+  }
 
   const own = (await listB2bPortals()).find((item) => item.subscriberId === record.subscriberId)
-  if (!own) return "Das Passwort stimmt. Für dieses Konto gibt es noch keine Bestellseite."
-  redirect(`/order/${own.token}`)
+  if (own) redirect(`/order/${own.token}`)
+  const subscriber = await portalSubscriber(record.subscriberId)
+  const abo = subscriber?.segment === "b2c" ? aboTokenFor(subscriber.id) : ""
+  if (abo) redirect(`/abo/${abo}`)
+  return "Das Passwort stimmt. Für dieses Konto gibt es noch keine Bestellseite."
 }

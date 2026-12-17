@@ -15,6 +15,7 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { officeLieferscheine } from "@/lib/b2b-order-notice"
 import { requireOfficeSession } from "@/lib/office-session"
 
 export default function DashboardLayout({
@@ -32,11 +33,12 @@ export default function DashboardLayout({
 async function GuardedOffice({ children }: { children: React.ReactNode }) {
   await connection()
   await requireOfficeSession()
+  const slips = await officeLieferscheine()
   return (
     <OfficeTabGate>
       <TooltipProvider>
         <SidebarProvider>
-          <AppSidebar />
+          <AppSidebar lieferscheinIds={slips.flatMap((slip) => slip.eventIds)} />
           <SidebarInset>
             <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
               <SidebarTrigger />

@@ -3,16 +3,24 @@
 import { useEffect, useState } from "react"
 
 import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
-import { paintLocalDelivery } from "@/components/confirm-stop-button"
+import { flushDriverCorrections } from "@/components/driver-line-correct"
+import { flushSettledDays } from "@/lib/driver-day-device"
+import { openAfterDelivery, paintLocalDelivery } from "@/components/confirm-stop-button"
+import { useDriverPhrase } from "@/components/driver-prefs"
 import {
   forgetDelivery,
+  berlinDay,
+  forgetPastTourDays,
   forgetPhoto,
+  holdScreen,
   listLocalPhotos,
   readDeliveries,
+  releaseScreen,
   type LocalPhoto,
 } from "@/lib/tour-device"
 
 export function TourSync({ day }: { day: string }) {
+  const { t } = useDriverPhrase()
   const [offline, setOffline] = useState(false)
   const [waiting, setWaiting] = useState(0)
 
@@ -25,30 +33,31 @@ export function TourSync({ day }: { day: string }) {
     }
     const open = document.querySelector("details[data-local-delivered='true'][open]")
     if (open instanceof HTMLDetailsElement) {
-      open.open = false
-      let sibling = open.closest("li")?.nextElementSibling
-      while (sibling) {
-        const card = sibling.querySelector("details")
-        if (
-          card instanceof HTMLDetailsElement &&
-          card.dataset.localDelivered !== "true" &&
-          !card.classList.contains("opacity-60")
-        ) {
-          card.open = true
-          break
-        }
-        sibling = sibling.nextElementSibling
-      }
+      openAfterDelivery(open)
     }
 
     async function flush() {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        if (cancel) return
+        holdScreen()
+        let photoCount = 0
+        try {
+          photoCount = (await listLocalPhotos(day)).length
+        } catch {
+          photoCount = 0
+        }
+        setOffline(true)
+        setWaiting(Object.keys(readDeliveries(day)).length + photoCount)
+        return
+      }
+      let failed = false
       const queued = readDeliveries(day)
       for (const [stopId, row] of Object.entries(queued)) {
         try {
-          const result = await saveStopDelivered(stopId, row.shopify)
+          const result = await saveStopDelivered(stopId, row.shopify, day)
           if (result.ok) forgetDelivery(day, stopId)
         } catch {
-          // The phone keeps the stop until the server accepts it.
+          failed = true
         }
       }
       let photos: LocalPhoto[] = []
@@ -66,8 +75,20 @@ export function TourSync({ day }: { day: string }) {
           const result = await saveBakeryNote(body)
           if (result.ok) await forgetPhoto(photo.id)
         } catch {
-          // Keep the photo in IndexedDB.
+          failed = true
         }
+      }
+      let correctionsLeft = 0
+      try {
+        correctionsLeft = await flushDriverCorrections(day)
+      } catch {
+        correctionsLeft = 0
+      }
+      let settledLeft = 0
+      try {
+        settledLeft = await flushSettledDays()
+      } catch {
+        settledLeft = 0
       }
       if (cancel) return
       const left = Object.keys(readDeliveries(day)).length
@@ -77,7 +98,12 @@ export function TourSync({ day }: { day: string }) {
       } catch {
         photoCount = photos.length
       }
-      setWaiting(left + photoCount)
+      setWaiting(left + photoCount + correctionsLeft + settledLeft)
+      if (failed) holdScreen()
+      else if (navigator.onLine) releaseScreen()
+      if (navigator.onLine && left + photoCount + correctionsLeft + settledLeft === 0) {
+        forgetPastTourDays(berlinDay())
+      }
     }
 
     function online() {
@@ -95,7 +121,16 @@ export function TourSync({ day }: { day: string }) {
     setOffline(typeof navigator !== "undefined" && !navigator.onLine)
     void flush()
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/driver/sw.js").catch(() => {})
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        try {
+          if (sessionStorage.getItem("driver-sw-reload") === "1") return
+          sessionStorage.setItem("driver-sw-reload", "1")
+        } catch {
+          return
+        }
+        location.reload()
+      })
+      navigator.serviceWorker.register("/driver-sw.js").catch(() => {})
     }
     window.addEventListener("online", online)
     window.addEventListener("offline", offline)
@@ -111,8 +146,8 @@ export function TourSync({ day }: { day: string }) {
   if (!offline && waiting === 0) return null
   return (
     <p className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
-      {offline ? "Keine Verbindung. " : ""}
-      Die Tour bleibt auf dem Telefon und wird gesendet, sobald die Verbindung da ist.
+      {offline ? `${t("offline")} ` : ""}
+      {t("tourKept")}
     </p>
   )
 }

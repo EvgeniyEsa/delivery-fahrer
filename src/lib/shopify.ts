@@ -57,9 +57,6 @@ const ORDERS_QUERY = `
         legacyResourceId
         name
         phone
-        customer {
-          displayName
-        }
         customAttributes {
           key
           value
@@ -167,34 +164,45 @@ export async function getShopifyOrders(
 
 export function parseOrderComment(note: string | null | undefined) {
   if (!note) return ""
-  const lines = note.split("\n")
-  const infoIndex = lines.findIndex((line) => /^info\s*:/i.test(line.trim()))
-  if (infoIndex <= 0) return ""
-
-  return lines
-    .slice(0, infoIndex)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join("\n")
+  const lines = note.split("\n").map((line) => line.trim()).filter(Boolean)
+  const infoIndex = lines.findIndex((line) => /^info\s*:/i.test(line))
+  const body = infoIndex >= 0 ? lines.slice(0, infoIndex) : lines
+  return body.filter((line) => !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(line)).join("\n")
 }
 
 export type ShopifyOrderFacts = {
   deliveryDate: string | null
   comment: string
+  refunded: boolean
+  email: string
+  createdAt: string
 }
+
+const FACT_CACHE_MS = 60_000
+const factCache = new Map<string, { at: number; fact: ShopifyOrderFacts }>()
 
 export async function getShopifyOrderFacts(shopifyOrderIds: string[]) {
   const facts = new Map<string, ShopifyOrderFacts>()
   const ids = [...new Set(shopifyOrderIds.filter(Boolean))]
+  const now = Date.now()
+  const missing: string[] = []
+  for (const id of ids) {
+    const cached = factCache.get(id)
+    if (cached && now - cached.at < FACT_CACHE_MS) facts.set(id, cached.fact)
+    else missing.push(id)
+  }
 
-  for (let index = 0; index < ids.length; index += 20) {
-    const chunk = ids.slice(index, index + 20)
+  for (let index = 0; index < missing.length; index += 20) {
+    const chunk = missing.slice(index, index + 20)
     const payload = await shopifyGraphql<{
       orders?: {
         nodes?: Array<{
           legacyResourceId?: string | null
           id?: string | null
+          email?: string | null
+          createdAt?: string | null
           note?: string | null
+          displayFinancialStatus?: string | null
           customAttributes?: Array<{ key?: string | null; value?: string | null }> | null
         }>
       }
@@ -205,7 +213,10 @@ export async function getShopifyOrderFacts(shopifyOrderIds: string[]) {
             nodes {
               id
               legacyResourceId
+              email
+              createdAt
               note
+              displayFinancialStatus
               customAttributes {
                 key
                 value
@@ -229,14 +240,24 @@ export async function getShopifyOrderFacts(shopifyOrderIds: string[]) {
     for (const node of nodes) {
       const id = orderId(node)
       if (!id) continue
-      facts.set(id, {
+      const fact = {
         deliveryDate: parseShopifyDeliveryDate(node.customAttributes ?? []),
         comment: parseOrderComment(node.note),
-      })
+        refunded: node.displayFinancialStatus === "REFUNDED",
+        email: node.email?.trim().toLowerCase() || "",
+        createdAt: node.createdAt ?? "",
+      }
+      facts.set(id, fact)
+      factCache.set(id, { at: Date.now(), fact })
     }
   }
 
   return facts
+}
+
+export async function refundedShopifyIds(shopifyOrderIds: string[]) {
+  const facts = await getShopifyOrderFacts(shopifyOrderIds)
+  return new Set([...facts].flatMap(([id, fact]) => (fact.refunded ? [id] : [])))
 }
 
 export async function getShopifyDeliveryDates(shopifyOrderIds: string[]) {
@@ -349,6 +370,50 @@ function lineAmount(line: {
     line.discountedTotalSet?.shopMoney?.amount ?? line.originalTotalSet?.shopMoney?.amount
   const amount = Number(raw)
   return Number.isFinite(amount) ? amount : null
+}
+
+export async function updateShopifyOrderEmail(shopifyOrderId: string, email: string) {
+  const gid = `gid://shopify/Order/${shopifyOrderId}`
+  const updated = await shopifyGraphql<{
+    orderUpdate?: {
+      order?: { id?: string | null; email?: string | null } | null
+      userErrors?: Array<{ message?: string | null }>
+    } | null
+  }>(
+    `
+      mutation UpdateOrderEmail($input: OrderInput!) {
+        orderUpdate(input: $input) {
+          order {
+            id
+            email
+          }
+          userErrors {
+            field
+            message
+          }
+        }
+      }
+    `,
+    { input: { id: gid, email } },
+  )
+  const userErrors = updated.data?.orderUpdate?.userErrors?.flatMap((error) =>
+    error.message ? [error.message] : [],
+  )
+  if (userErrors && userErrors.length > 0) {
+    throw new Error(userErrors.join("; "))
+  }
+  if (!updated.data?.orderUpdate?.order?.id) {
+    const message = updated.errors
+      ?.map((error) => error.message)
+      .filter(Boolean)
+      .join("; ")
+    throw new Error(message || "Shopify не сохранил почту")
+  }
+  const saved = updated.data.orderUpdate.order.email?.trim().toLowerCase() || ""
+  const cached = factCache.get(shopifyOrderId)
+  if (cached) {
+    factCache.set(shopifyOrderId, { at: Date.now(), fact: { ...cached.fact, email: saved } })
+  }
 }
 
 export async function updateShopifyDeliveryDate(

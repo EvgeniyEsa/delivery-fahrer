@@ -1,6 +1,13 @@
 import { lieferscheinMark, lieferscheinNumber, listB2bPortals } from "@/lib/b2b-portals"
-import { listEveningOrderRecords } from "@/lib/evening-orders"
-import { diffOrderLines, formatOrderClock, LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate } from "@/lib/order-changes"
+import { formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
+import { currentEveningLines, listEveningOrderRecords } from "@/lib/evening-orders"
+import {
+  diffOrderLines,
+  formatOrderClock,
+  LANDHAUS_SUBSCRIBER_ID,
+  orderChangeIsLate,
+  splitLandhausOrder,
+} from "@/lib/order-changes"
 import { postSlackText } from "@/lib/slack"
 import { listSubscribers } from "@/lib/subscribers"
 
@@ -108,6 +115,77 @@ export async function recentB2bOrders(limit = 15): Promise<B2bOrderEvent[]> {
     })
   }
   return events.sort((left, right) => right.at.localeCompare(left.at)).slice(0, limit)
+}
+
+export type OfficeLieferschein = {
+  id: string
+  eventIds: string[]
+  customerName: string
+  address: string
+  day: string
+  dayLabel: string
+  slip: string | null
+  clock: string
+  main: NoticeLine[]
+  bakery: NoticeLine[]
+  driver: NoticeLine[]
+}
+
+export async function officeLieferscheine(): Promise<OfficeLieferschein[]> {
+  const today = todayInBerlin()
+  const [portals, subscribers, orders] = await Promise.all([
+    listB2bPortals(),
+    listSubscribers(),
+    listEveningOrderRecords(),
+  ])
+  const anchors = subscribers.filter((subscriber) =>
+    portals.some((portal) => portal.subscriberId === subscriber.id),
+  )
+  const cards = subscribers.filter(
+    (subscriber) =>
+      portals.some((portal) => portal.subscriberId === subscriber.id) ||
+      anchors.some((anchor) => sameClient(anchor, subscriber)),
+  )
+  const names = new Map(cards.map((card) => [card.id, clientName(card, anchors)]))
+  const slips: OfficeLieferschein[] = []
+  for (const [key, record] of orders) {
+    const splitAt = key.indexOf("|")
+    if (splitAt <= 0) continue
+    const subscriberId = key.slice(0, splitAt)
+    const day = key.slice(splitAt + 1)
+    if (!names.has(subscriberId) || day < today || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+    const versions = record.versions.filter((version) => version.at && version.lines.length > 0)
+    const latest = versions.at(-1)
+    if (!latest?.at) continue
+    const card = cards.find((item) => item.id === subscriberId)
+    const anchor = card ? anchors.find((item) => item.id === card.id || sameClient(item, card)) : undefined
+    const markId = anchor?.id ?? subscriberId
+    const landhaus = markId === LANDHAUS_SUBSCRIBER_ID || subscriberId === LANDHAUS_SUBSCRIBER_ID
+    const split = landhaus
+      ? splitLandhausOrder(day, record.versions)
+      : {
+          main: currentEveningLines(record).map((line) => ({ name: line.name, quantity: line.quantity })),
+          bakery: [],
+          driver: [],
+        }
+    slips.push({
+      id: key,
+      eventIds: versions.map((version) => `${key}|${version.at}`),
+      customerName: names.get(subscriberId) ?? "B2B",
+      address: card?.address ?? "",
+      day,
+      dayLabel: formatDeliveryDay(day),
+      slip: lieferscheinNumber(day, lieferscheinMark(markId)),
+      clock: formatOrderClock(latest.at),
+      main: split.main,
+      bakery: split.bakery,
+      driver: split.driver,
+    })
+  }
+  return slips.sort(
+    (left, right) =>
+      left.day.localeCompare(right.day) || left.customerName.localeCompare(right.customerName, "ru"),
+  )
 }
 
 function clientName(

@@ -128,3 +128,18 @@
     @apply font-sans;
   }
 }
+
+/* Список Bestellungen: названия и количества шрифтом Arial. */
+.printen-arial {
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Свёрнутая карточка водителя: весь заказ после 17:00 — жёлтая, часть — пополам. */
+details.late-all:not([open]) {
+  background-color: #fbbf24;
+  color: #0a0a0a;
+}
+
+details.late-half:not([open]) {
+  background-image: linear-gradient(to right, var(--card-rest, var(--card)) 50%, #fbbf24 50%);
+}

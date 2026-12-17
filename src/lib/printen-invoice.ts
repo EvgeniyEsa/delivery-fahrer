@@ -1,6 +1,13 @@
-import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry } from "@/lib/printen-ledger-types"
+import { applyBilledPeriod, mergeSameArticle, purchaseRowFromText } from "./printen-article"
+import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry } from "./printen-ledger-types"
 
 export type InvoiceParty = (typeof LEDGER_PARTIES)[number]
+
+export type PurchasePrice = {
+  party: InvoiceParty
+  item: string
+  unit: number
+}
 
 export type InvoiceLine = {
   date: string | null
@@ -8,9 +15,11 @@ export type InvoiceLine = {
   quantity: number
   unit: number
   amount: number
+  discount: number | null
+  article: string | null
 }
 
-const MAX_LINES = 80
+const MAX_LINES = 400
 
 export type ExpenseDraft = {
   date: string
@@ -50,6 +59,163 @@ export function parseExpenseDocument(rows: string[]): { ok: true; expense: Expen
   }
 }
 
+export function parseBillExpense(rows: string[]): { ok: true; expense: ExpenseDraft } | { ok: false; error: string } {
+  const text = rows.join("\n")
+  if (detectParty(text)) return { ok: false, error: "В накладной нет позиций Printen. Остальную выпечку не записываю." }
+  const paid = labeledDate(text, /Fälligkeit|Faelligkeit|zahlbar bis|Abbuchung(?:sdatum)?|Valuta/i)
+  const issued = labeledDate(text, /Rechnungsdatum|Invoice date|Datum/i)
+  const chosen = paid ?? issued
+  if (!chosen) return { ok: false, error: "В счёте нет даты." }
+  const amount = billTotal(rows)
+  if (amount == null) return { ok: false, error: "В счёте нет итоговой суммы." }
+  const party = billParty(text)
+  const number = text.match(/(?:Rechnung(?:snummer)?|Invoice|Beleg)\s*(?:Nr\.?|no\.?)?\s*[:#]?\s*([A-Z0-9][A-Z0-9/-]{2,})/i)
+  const item = (number ? `Счёт ${number[1]}` : billTitle(rows)).slice(0, 120)
+  const shown = `${chosen.day}.${chosen.month}.${chosen.year}`
+  const note = paid
+    ? `Дата оплаты ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € входит в расходы этого месяца.`
+    : `Даты оплаты нет. Беру дату счёта ${shown}. Вся сумма входит в расходы этого месяца.`
+  return {
+    ok: true,
+    expense: { date: chosen.iso, party, item, amount, note },
+  }
+}
+
+export function parseDhlExpense(
+  rows: string[],
+  fileName = "",
+): { ok: true; expense: ExpenseDraft } | { ok: false; error: string } | null {
+  const text = `${fileName}\n${rows.join("\n")}`
+  if (!/\bDHL\b|deutsche post|dhl\.(?:de|com)/i.test(text)) return null
+  const paid = labeledDate(text, /Fälligkeit|Faelligkeit|zahlbar bis|Abbuchung(?:sdatum)?|Valuta|due date/i)
+  const issued =
+    labeledDate(text, /Rechnungsdatum|Invoice date|Belegdatum|Datum/i) ??
+    monthNameDate(text) ??
+    firstNumericDate(text)
+  const chosen = paid ?? issued
+  if (!chosen) return { ok: false, error: "В счёте DHL нет даты." }
+  const amount = billTotal(rows) ?? moneyAfterLabel(text, /rechnungsbetrag|zahlbetrag|endbetrag|gesamtbetrag|bruttobetrag|zu zahlen|amount due|total/i) ?? largestMoney(rows)
+  if (amount == null) return { ok: false, error: "В счёте DHL нет итоговой суммы." }
+  const number = text.match(/(?:Rechnungsnummer|Rechnungs-Nr\.?|Invoice(?:\s+(?:no|number))?|Belegnummer|Sendungsnummer)\s*[:.#]?\s*([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)/i)
+  const item = (number ? `Отправка DHL ${number[1]}` : "Отправка DHL").slice(0, 120)
+  const shown = `${chosen.day}.${chosen.month}.${chosen.year}`
+  const note = paid
+    ? `Дата оплаты ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € — отправка посылок, входит в расходы этого месяца.`
+    : `Даты оплаты нет. Беру дату счёта ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € — отправка посылок, входит в расходы этого месяца.`
+  return {
+    ok: true,
+    expense: { date: chosen.iso, party: "DHL", item, amount, note },
+  }
+}
+
+function billParty(text: string): ExpenseDraft["party"] {
+  if (/amazon/i.test(text) && /werb|advertis|sponsored/i.test(text)) return "Реклама Amazon"
+  if (/amazon/i.test(text) && /gebühr|gebuehr|fee|commission|verkauf/i.test(text)) return "Комиссия Amazon"
+  if (/verpackung/i.test(text)) return "Verpackung"
+  if (/lizenz/i.test(text)) return "Лицензия"
+  return "Прочее"
+}
+
+function billTitle(rows: string[]) {
+  const line = rows.find((row) => {
+    const text = row.trim()
+    return text.length > 3 && /[a-zäöüß]/i.test(text) && !/^\d{1,2}[./]\d{1,2}[./]\d{2,4}$/.test(text)
+  })
+  return line?.replace(/\s+/g, " ").trim().slice(0, 120) || "Счёт"
+}
+
+function billTotal(rows: string[]) {
+  const groups = [
+    /rechnungsbetrag|zahlbetrag|endbetrag|amount due|zu zahlen|invoice total/i,
+    /gesamtkosten|gesamtbetrag|bruttobetrag/i,
+    /\b(?:gesamt|summe|total)\b/i,
+  ]
+  for (const label of groups) {
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      if (!label.test(rows[index])) continue
+      for (const line of [rows[index], rows[index + 1], rows[index + 2]]) {
+        if (!line) continue
+        const money = lastMoney(line)
+        if (money != null) return money
+      }
+    }
+  }
+  return null
+}
+
+function moneyAfterLabel(text: string, label: RegExp) {
+  const match = text.match(new RegExp(`(?:${label.source})[^\\d]{0,60}(\\d{1,3}(?:\\.\\d{3})+,\\d{2}|\\d{1,3}(?:,\\d{3})+\\.\\d{2}|\\d+[.,]\\d{2})`, label.flags))
+  if (!match) return null
+  return lastMoney(match[1])
+}
+
+function largestMoney(rows: string[]) {
+  let best: number | null = null
+  for (const row of rows) {
+    const matches = [...row.matchAll(/(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})/g)]
+    for (const match of matches) {
+      const end = (match.index ?? 0) + match[1].length
+      if (/^[./]\d{2,4}/.test(row.slice(end, end + 5))) continue
+      const amount = lastMoney(match[1])
+      if (amount == null) continue
+      if (best == null || amount > best) best = amount
+    }
+  }
+  return best
+}
+
+function lastMoney(line: string) {
+  const matches = [...line.matchAll(/(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})/g)]
+  const raw = matches.findLast((match) => !/^[./]\d{2,4}/.test(line.slice((match.index ?? 0) + match[1].length, (match.index ?? 0) + match[1].length + 5)))?.[1]
+  if (!raw) return null
+  const amount = raw.includes(",") && raw.includes(".")
+    ? Number(raw.lastIndexOf(",") > raw.lastIndexOf(".") ? raw.replaceAll(".", "").replace(",", ".") : raw.replaceAll(",", ""))
+    : Number(raw.replace(",", "."))
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) return null
+  return Math.round(amount * 100) / 100
+}
+
+const MONTH_NUMBERS: Array<[RegExp, number]> = [
+  [/januar|jan\b/i, 1],
+  [/februar|feb\b/i, 2],
+  [/märz|maerz|mär\b|marz/i, 3],
+  [/april|apr\b/i, 4],
+  [/\bmai\b/i, 5],
+  [/juni|jun\b/i, 6],
+  [/juli|jul\b/i, 7],
+  [/august|aug\b/i, 8],
+  [/september|sep\b/i, 9],
+  [/oktober|okt\b/i, 10],
+  [/november|nov\b/i, 11],
+  [/dezember|dez\b/i, 12],
+]
+
+function monthNameDate(text: string) {
+  const match = text.match(/(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]+)\s+(20\d{2}|\d{2})/)
+  if (!match) return null
+  const month = MONTH_NUMBERS.find(([pattern]) => pattern.test(match[2]))?.[1]
+  if (!month) return null
+  return dateParts(Number(match[1]), month, fullYear(match[3], 0))
+}
+
+function firstNumericDate(text: string) {
+  const match = text.match(/(\d{1,2})[./](\d{1,2})[./](\d{2,4})/)
+  if (!match) return null
+  return dateParts(Number(match[1]), Number(match[2]), fullYear(match[3], 0))
+}
+
+function dateParts(day: number, month: number, year: number) {
+  const iso = year ? isoDate(year, month, day) : null
+  if (!iso) return null
+  return { iso, year: String(year), month: String(month).padStart(2, "0"), day: String(day).padStart(2, "0") }
+}
+
+function labeledDate(text: string, label: RegExp) {
+  const match = text.match(new RegExp(`(?:${label.source})\\s*:?\\s*(\\d{1,2})[./](\\d{1,2})[./](\\d{2,4})`, label.flags))
+  if (!match) return null
+  return dateParts(Number(match[1]), Number(match[2]), fullYear(match[3], 0))
+}
+
 function expenseDate(year: string, month: string, day: string) {
   const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`
   const check = new Date(`${iso}T12:00:00Z`)
@@ -63,6 +229,7 @@ export function parsePurchaseDocument(
   rows: string[],
   knownItems: string[],
   fallbackYear: number,
+  priced: PurchasePrice[] = [],
 ): { ok: true; party: InvoiceParty | null; lines: InvoiceLine[] } | { ok: false; error: string } {
   const text = rows.join("\n")
   const party = detectParty(text)
@@ -71,7 +238,7 @@ export function parsePurchaseDocument(
   }
   const year = documentYear(text, fallbackYear)
   const lines: InvoiceLine[] = []
-  let currentDate: string | null = null
+  let currentDate: string | null = documentDate(text, year)
   let sawOtherBakery = false
   for (const row of rows) {
     const line = cleanLine(row)
@@ -80,16 +247,20 @@ export function parsePurchaseDocument(
     if (headed.date) currentDate = headed.date
     const parsed = headed.rest ? parseBody(headed.rest) : null
     if (!parsed) continue
-    if (!isPrintenItem(parsed.item)) {
+    const item = canonicalItem(parsed.item, knownItems)
+    const known = knownItems.some((name) => looseKey(name) === looseKey(item))
+    if (!isPrintenItem(parsed.item) && !known) {
       sawOtherBakery = true
       continue
     }
     lines.push({
       date: headed.date ?? currentDate,
-      item: canonicalItem(parsed.item, knownItems),
+      item,
       quantity: parsed.quantity,
       unit: parsed.unit,
       amount: parsed.amount,
+      discount: parsed.discount,
+      article: parsed.article,
     })
     if (lines.length > MAX_LINES) {
       return { ok: false, error: "В файле слишком много строк для одной накладной." }
@@ -103,7 +274,8 @@ export function parsePurchaseDocument(
         : "Не вижу строк с товаром, штуками, ценой и суммой. Нужна накладная одной пекарни.",
     }
   }
-  return { ok: true, party, lines }
+  const detected = party ?? inferPurchaseParty(lines, priced)
+  return { ok: true, party: detected, lines: applyBilledPeriod(mergeSameArticle(lines), text, year) }
 }
 
 export function isPrintenItem(item: string) {
@@ -119,24 +291,86 @@ export function purchaseLineHolds(quantity: number, unit: number, amount: number
   return ratio >= 0.5 && ratio <= 1.2
 }
 
-function parseBody(rest: string): { item: string; quantity: number; unit: number; amount: number } | null {
-  const text = rest.replace(/\s+\d{1,2}\s*%$/, "").trim()
+function parseBody(rest: string): { item: string; quantity: number; unit: number; amount: number; discount: number | null; article: string | null } | null {
+  const fromArticleRow = purchaseRowFromText(rest)
+  if (fromArticleRow) return fromArticleRow
+  const text = rest.replace(/\s+\d{1,2}\s*%$/, "").replace(/\b\d{1,2}\/\d{1,2}\b/g, " ").replace(/\s+/g, " ").trim()
   if (numberCount(text) > 6) return null
-  const moss = text.match(/^(.+?)\s+(\d{1,4})\s+(\d{1,4})\s+(\d{1,5}(?:[.,]\d{1,2})?)\s+(\d{1,5}(?:[.,]\d{1,2})?)$/)
-  const match = moss && moss[2] === moss[3]
-    ? [moss[0], moss[1].replace(/^\d{1,6}\s+/, ""), moss[3], moss[4], moss[5]]
-    : text.match(/^(.+?)\s+(\d{1,4})\s+(\d{1,5}(?:[.,]\d{1,2})?)\s+(\d{1,5}(?:[.,]\d{1,2})?)$/)
+  const euro = String.raw`\d{1,5}(?:[.,]\d{1,2})?`
+  const discounted = text.match(new RegExp(String.raw`^(\d{1,4})\s+(.+?)\s+(\d{2,6})\s+(${euro})\s+(\d{1,2})\s*%\s+(${euro})$`))
+  const fromDiscount = discounted
+    ? lineFrom(discounted[2], discounted[1], discounted[4], discounted[6], Number(discounted[5]), discounted[3])
+    : null
+  if (fromDiscount) return fromDiscount
+  const nameFirst = text.match(new RegExp(String.raw`^(.+?)\s+(\d{1,4})\s+(\d{1,4})\s+(${euro})\s+(${euro})$`))
+  const fromName = nameFirst && nameFirst[2] === nameFirst[3]
+    ? lineFrom(nameFirst[1].replace(/^\d{1,6}\s+/, ""), nameFirst[3], nameFirst[4], nameFirst[5])
+    : lineFromMatch(text.match(new RegExp(String.raw`^(.+?)\s+(\d{1,4})\s+(${euro})\s+(${euro})$`)))
+  if (fromName) return fromName
+  const withArticle = text.match(new RegExp(String.raw`^(\d{1,4})\s+(.+?)\s+(\d{2,6})\s+(${euro})\s+(${euro})$`))
+  const fromArticle = withArticle ? lineFrom(withArticle[2], withArticle[1], withArticle[4], withArticle[5], null, withArticle[3]) : null
+  if (fromArticle) return fromArticle
+  const articleFirst = text.match(new RegExp(String.raw`^(\d{1,4})\s+(\d{2,6})\s+(${euro})\s+(${euro})\s*(.+)$`))
+  const fromNumbers = articleFirst ? lineFrom(articleFirst[5], articleFirst[1], articleFirst[3], articleFirst[4], null, articleFirst[2]) : null
+  if (fromNumbers) return fromNumbers
+  const quantityFirst = text.match(new RegExp(String.raw`^(\d{1,4})\s+(.+?)\s+(${euro})\s+(${euro})$`))
+  return quantityFirst ? lineFrom(quantityFirst[2], quantityFirst[1], quantityFirst[3], quantityFirst[4]) : null
+}
+
+function lineFromMatch(match: RegExpMatchArray | null) {
   if (!match) return null
-  const item = tidy(match[1])
-  const quantity = Number(match[2])
-  const unit = parseEuro(match[3])
-  const amount = parseEuro(match[4])
+  return lineFrom(match[1], match[2], match[3], match[4])
+}
+
+function lineFrom(
+  name: string,
+  quantityText: string,
+  unitText: string,
+  amountText: string,
+  discount: number | null = null,
+  article: string | null = null,
+) {
+  const item = tidy(name)
+  const quantity = Number(quantityText)
+  const unit = parseEuro(unitText)
+  const amount = parseEuro(amountText)
   if (!item || unit == null || amount == null) return null
   if (!/[a-zäöüß]/i.test(item)) return null
-  if (/mwst|umsatzsteuer|summe|gesamt|insgesamt|insgesammt|rabatt|skonto|porto|stück|preis|betrag/i.test(item)) return null
+  if (/mwst|umsatzsteuer|summe|gesamt|insgesamt|insgesammt|rabatt|skonto|porto|stück|preis|betrag|bezeichnung|rechnungsbetrag/i.test(item)) return null
   if ((item.match(/beutel/gi) ?? []).length > 1 || (item.match(/200\s*g/gi) ?? []).length > 1) return null
-  if (!purchaseLineHolds(quantity, unit, amount)) return null
-  return { item, quantity, unit, amount }
+  if (discount != null) {
+    if (!Number.isInteger(discount) || discount < 1 || discount > 90) return null
+    const expected = Math.round(quantity * unit * (100 - discount)) / 100
+    if (Math.abs(expected - amount) > 0.05) return null
+  } else if (!purchaseLineHolds(quantity, unit, amount)) {
+    return null
+  }
+  return { item, quantity, unit, amount, discount, article: article && /^\d{2,6}$/.test(article) ? article : null }
+}
+
+function documentDate(text: string, fallbackYear: number) {
+  const match = text.match(/(?:Datum:\s*)?(\d{1,2})[./](\d{1,2})[./](\d{2,4})/i)
+  if (!match) return null
+  return isoDate(fullYear(match[3], fallbackYear), Number(match[2]), Number(match[1]))
+}
+
+export function inferPurchaseParty(lines: InvoiceLine[], priced: PurchasePrice[]) {
+  const votes = new Map<InvoiceParty, number>()
+  for (const line of lines) {
+    const key = looseKey(line.item)
+    const parties = new Set<InvoiceParty>()
+    for (const row of priced) {
+      if (looseKey(row.item) !== key || Math.abs(row.unit - line.unit) > 0.02) continue
+      parties.add(row.party)
+    }
+    if (parties.size !== 1) continue
+    const party = [...parties][0]
+    votes.set(party, (votes.get(party) ?? 0) + 1)
+  }
+  const ranked = [...votes.entries()].sort((left, right) => right[1] - left[1])
+  if (ranked.length === 0) return null
+  if (ranked.length > 1 && ranked[0][1] === ranked[1][1]) return null
+  return ranked[0][0]
 }
 
 function detectParty(text: string): InvoiceParty | "mixed" | null {
@@ -224,7 +458,18 @@ export function looseKey(name: string) {
 }
 
 function tidy(name: string) {
-  return name.replace(/\s+/g, " ").replace(/2[oO]{2}/g, "200").trim().slice(0, 120)
+  let text = name.replace(/\s+/g, " ").replace(/2[oO]{2}/g, "200").trim()
+  const letters = text.replace(/[^A-Za-zÄÖÜäöüß]/g, "")
+  if (letters && letters === letters.toLocaleUpperCase("de")) {
+    const lower = text.toLocaleLowerCase("de")
+    text = lower.charAt(0).toLocaleUpperCase("de") + lower.slice(1)
+  }
+  return text
+    .replace(/\bbeutel\b/gi, "")
+    .replace(/(\d+)\s*g(?:r)?\b/gi, " $1 g")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 120)
 }
 
 function cleanLine(row: string) {
@@ -244,4 +489,12 @@ function numberCount(value: string) {
 
 export function knownPurchaseNames(entries: LedgerEntry[], party: InvoiceParty | null) {
   return entries.filter((item) => item.kind === "purchase" && (party == null || item.party === party)).map((item) => item.item)
+}
+
+export function knownPurchasePrices(entries: LedgerEntry[]): PurchasePrice[] {
+  return entries.flatMap((item) => {
+    if (item.kind !== "purchase" || item.unitPrice == null) return []
+    if (!(LEDGER_PARTIES as readonly string[]).includes(item.party)) return []
+    return [{ party: item.party as InvoiceParty, item: item.item, unit: item.unitPrice }]
+  })
 }

@@ -1,0 +1,65 @@
+import type { Metadata } from "next"
+import { connection } from "next/server"
+import { Suspense } from "react"
+
+import { AmazonBoard } from "@/components/amazon-board"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
+import { amazonConfigured, amazonInvoice, amazonStats, readAmazonStore } from "@/lib/amazon"
+
+export const metadata: Metadata = {
+  title: "Amazon",
+}
+
+export default function AmazonPage() {
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">Amazon</h1>
+        <p className="text-sm text-muted-foreground">
+          Продажи и заказы из Seller Central. В маршрут фургона они не попадают.
+          Счёт B2B строится только по сумме, которую прислал Amazon, и только для
+          Amazon Business.
+        </p>
+      </div>
+      <Suspense fallback={<AmazonFallback />}>
+        <AmazonSection />
+      </Suspense>
+    </div>
+  )
+}
+
+async function AmazonSection() {
+  await connection()
+  const store = await readAmazonStore()
+  const stats = amazonStats(store.orders)
+  const invoices = Object.fromEntries(
+    store.orders.flatMap((order) => {
+      const invoice = amazonInvoice(order)
+      return invoice ? [[order.orderId, invoice]] : []
+    }),
+  )
+  return (
+    <AmazonBoard
+      configured={amazonConfigured()}
+      syncedAt={store.syncedAt}
+      orders={store.orders}
+      stats={stats}
+      invoices={invoices}
+    />
+  )
+}
+
+function AmazonFallback() {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Amazon</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-full" />
+        <Skeleton className="h-8 w-full" />
+      </CardContent>
+    </Card>
+  )
+}

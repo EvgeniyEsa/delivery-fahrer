@@ -4,8 +4,9 @@ import { Camera } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
-import { openFollowingBakery, useBakeryPickupReady } from "@/components/collected-goods"
+import { useBakeryPhotographed, useBakeryPickupReady, useOpenUnpackedStop } from "@/components/collected-goods"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"
+import { useDriverPhrase } from "@/components/driver-prefs"
 import { formatDriverTime } from "@/lib/delivery-date"
 import { buttonVariants } from "@/components/ui/button"
 import type { BakeryNote } from "@/lib/bakery-notes"
@@ -13,6 +14,7 @@ import type { DriverBakery } from "@/lib/product-photos"
 import {
   forgetDelivery,
   forgetPhoto,
+  holdScreen,
   listLocalPhotos,
   readDeliveries,
   rememberDelivery,
@@ -43,8 +45,11 @@ export function BakeryNoteCamera({
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
   const [localAt, setLocalAt] = useState<string | null>(null)
+  const { t, locale } = useDriverPhrase()
   const photos: ShownNote[] = [...notes, ...extra]
   const pickupReady = useBakeryPickupReady(bakery)
+  const openUnpacked = useOpenUnpackedStop(bakery)
+  const onPhotographed = useBakeryPhotographed()
   const canFinish = pickup != null && pickupReady.ready
 
   useEffect(() => {
@@ -60,6 +65,16 @@ export function BakeryNoteCamera({
     if (!pickup) return
     setLocalAt(readDeliveries(day)[pickup.stopId]?.at ?? null)
   }, [day, pickup])
+
+  useEffect(() => {
+    function onOpen(event: Event) {
+      const name = (event as CustomEvent<string>).detail
+      if (name !== bakery || !pickup || localAt) return
+      setRemind(true)
+    }
+    window.addEventListener("open-bakery-photo", onOpen)
+    return () => window.removeEventListener("open-bakery-photo", onOpen)
+  }, [bakery, pickup, localAt])
 
   useEffect(() => {
     let cancel = false
@@ -86,6 +101,30 @@ export function BakeryNoteCamera({
     }
   }, [bakery, day])
 
+  function finishPhoto() {
+    setRemind(false)
+    if (pickup && !readDeliveries(day)[pickup.stopId]) {
+      const at = new Date().toISOString()
+      rememberDelivery(day, pickup.stopId, { at, shopify: pickup.shopify })
+      setLocalAt(at)
+      const details = document.querySelector(`details[data-pickup="${CSS.escape(bakery)}"]`)
+      if (details instanceof HTMLDetailsElement) {
+        paintLocalDelivery(details, at)
+        details.open = false
+      }
+      window.dispatchEvent(new Event("tour-queue"))
+      if (navigator.onLine) {
+        void saveStopDelivered(pickup.stopId, pickup.shopify)
+          .then((result) => {
+            if (result.ok) forgetDelivery(day, pickup.stopId)
+          })
+          .catch(() => holdScreen())
+          .finally(() => window.dispatchEvent(new Event("tour-queue")))
+      }
+    }
+    onPhotographed?.(bakery)
+  }
+
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
     event.target.value = ""
@@ -105,19 +144,29 @@ export function BakeryNoteCamera({
       } catch {
         stored = false
       }
+      if (!navigator.onLine) {
+        holdScreen()
+        if (!stored) setError(t("photoFailed"))
+        else setRemind(true)
+        return
+      }
       const body = new FormData()
       body.set("day", day)
       body.set("bakery", bakery)
       body.set("photo", new File([blob], "note.jpg", { type: "image/jpeg" }))
       const result = await saveBakeryNote(body)
       if (!result.ok) {
-        if (!stored) setError("Foto konnte nicht gespeichert werden")
+        if (!stored) setError(t("photoFailed"))
+        else setRemind(true)
         return
       }
       if (stored) await forgetPhoto(id).catch(() => {})
       setExtra((current) => current.map((note) => (note.localId === id ? result.note : note)))
+      setRemind(true)
     } catch {
-      if (!stored) setError("Foto konnte nicht gespeichert werden")
+      holdScreen()
+      if (!stored) setError(t("photoFailed"))
+      else setRemind(true)
     } finally {
       setPending(false)
       window.dispatchEvent(new Event("tour-queue"))
@@ -127,10 +176,10 @@ export function BakeryNoteCamera({
   return (
     <>
       <div className="mt-3">
-        <p className="text-sm font-semibold">Lieferschein</p>
+        <p className="text-sm font-semibold">{t("deliveryNote")}</p>
         {invoice}
         {photos.length > 0 ? (
-          <div className="mt-2 flex gap-2 overflow-x-auto">
+          <div className="mt-2 flex items-start gap-2 overflow-x-auto">
             {photos.map((note) => (
               <a
                 key={note.localId ?? note.src}
@@ -141,12 +190,22 @@ export function BakeryNoteCamera({
               >
                 <img
                   src={note.src}
-                  alt={`Lieferschein ${formatDriverTime(note.takenAt)}`}
+                  alt={`${t("deliveryNote")} ${formatDriverTime(note.takenAt, locale)}`}
                   className="h-24 w-24 rounded-md object-cover ring-1 ring-black/10"
                 />
-                <span className="mt-1 block text-xs leading-tight">{formatDriverTime(note.takenAt)}</span>
+                <span className="mt-1 block text-xs leading-tight">{formatDriverTime(note.takenAt, locale)}</span>
               </a>
             ))}
+            {bakery === "Kockartz" ? (
+              <button
+                type="button"
+                className={cn(buttonVariants({ size: "lg", variant: "outline" }), "h-24 shrink-0 px-3 text-sm")}
+                disabled={pending}
+                onClick={() => inputRef.current?.click()}
+              >
+                {t("anotherPhoto")}
+              </button>
+            ) : null}
           </div>
         ) : null}
         {error ? <p className="mt-2 text-sm text-red-700">{error}</p> : null}
@@ -160,13 +219,17 @@ export function BakeryNoteCamera({
         onChange={onFile}
       />
       <div className="mt-3 flex flex-col gap-2">
-        {map}
+        {photos.length > 0 && (localAt || notes.length > 0) ? map : null}
         {localAt ? (
-          <p className="text-sm">Gespeichert auf dem Telefon {formatDriverTime(localAt)}.</p>
+          <p className="text-sm">{t("savedPhone", { time: formatDriverTime(localAt, locale) })}</p>
         ) : pickup && !canFinish ? (
-          <p className="text-sm">
-            {`Zuerst bei den Kunden „Ware abgeholt“ markieren. Noch ${pickupReady.left}.`}
-          </p>
+          <button
+            type="button"
+            className="text-left text-sm underline"
+            onClick={openUnpacked}
+          >
+            {t("markFirst", { left: pickupReady.left })}
+          </button>
         ) : null}
         <div className={cn("flex items-stretch gap-2", !pickup && "justify-end")}>
           {pickup && !localAt ? (
@@ -174,15 +237,17 @@ export function BakeryNoteCamera({
               type="button"
               className={cn(buttonVariants({ size: "lg" }), "h-12 min-w-0 flex-1 text-base")}
               disabled={!canFinish}
+              data-all-picked=""
               onClick={() => setRemind(true)}
             >
-              Alle Brötchen abgeholt
+              {t("allPicked")}
             </button>
           ) : null}
           <button
             type="button"
-            aria-label="Lieferschein fotografieren"
+            aria-label={t("photoNote")}
             className={cn(buttonVariants({ size: "lg", variant: "outline" }), "h-12 w-12 shrink-0 px-0")}
+            data-photo-note=""
             disabled={pending}
             onClick={() => inputRef.current?.click()}
           >
@@ -203,12 +268,12 @@ export function BakeryNoteCamera({
             onClick={(event) => event.stopPropagation()}
           >
             <h2 id="bakery-note-reminder" className="text-xl font-semibold">
-              Lieferschein fotografieren
+              {t("photoNote")}
             </h2>
             <p className="mt-2 text-base">
-              {`Die Brötchen bei ${bakery} sind abgeholt. Mach ein Foto vom Lieferschein, solange du in der Bäckerei bist.`}
+              {t("photoHint", { bakery })}
             </p>
-            {photos.length > 0 ? <p className="mt-2 text-sm text-muted-foreground">Foto gespeichert.</p> : null}
+            {photos.length > 0 ? <p className="mt-2 text-sm text-muted-foreground">{t("photoSaved")}</p> : null}
             <div className="mt-4 flex flex-col gap-2">
               <button
                 type="button"
@@ -217,33 +282,19 @@ export function BakeryNoteCamera({
                 onClick={() => inputRef.current?.click()}
               >
                 <Camera className={cn("size-5", pending && "animate-pulse")} />
-                Fotografieren
+                {t("photograph")}
               </button>
               {pickup ? (
                 <button
                   type="button"
                   className={cn(buttonVariants({ size: "lg", variant: "outline" }), "h-12 w-full text-base")}
-                  onClick={(event) => {
-                    const at = new Date().toISOString()
-                    rememberDelivery(day, pickup.stopId, { at, shopify: pickup.shopify })
-                    setLocalAt(at)
-                    setRemind(false)
-                    const details = event.currentTarget.closest("details")
-                    if (details instanceof HTMLDetailsElement) {
-                      paintLocalDelivery(details, at)
-                      details.open = false
-                      openFollowingBakery(details.dataset.pickup ?? bakery)
-                    }
-                    window.dispatchEvent(new Event("tour-queue"))
-                    void saveStopDelivered(pickup.stopId, pickup.shopify)
-                      .then((result) => {
-                        if (result.ok) forgetDelivery(day, pickup.stopId)
-                      })
-                      .catch(() => {})
-                      .finally(() => window.dispatchEvent(new Event("tour-queue")))
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    if (photos.length === 0) return
+                    finishPhoto()
                   }}
                 >
-                  Fertig
+                  {t("done")}
                 </button>
               ) : null}
               <button
@@ -251,7 +302,7 @@ export function BakeryNoteCamera({
                 className="h-12 w-full text-base text-muted-foreground"
                 onClick={() => setRemind(false)}
               >
-                Zurück
+                {t("back")}
               </button>
             </div>
           </div>

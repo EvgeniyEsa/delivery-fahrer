@@ -5,6 +5,7 @@ import { Loader2, Plus, X } from "lucide-react"
 
 import { createSubscriber, updateSubscriber } from "@/app/(dashboard)/subscriptions/actions"
 import { DeliveryDatesPicker } from "@/components/delivery-dates-picker"
+import { PauseRangeCalendar } from "@/components/pause-range-calendar"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -65,12 +66,16 @@ export function SubscriberForm({
   subscriber,
   closures = [],
   blocked = [],
+  pauseMin,
+  pauseMax,
   onCancel,
   onSaved,
 }: {
   subscriber: Subscriber | null
   closures?: ClosureDay[]
   blocked?: string[]
+  pauseMin: string
+  pauseMax: string
   onCancel: () => void
   onSaved: () => void
 }) {
@@ -297,6 +302,17 @@ export function SubscriberForm({
               onChange={setDeliveryDates}
             />
           </div>
+          {subscriber ? (
+            <div className="sm:col-span-2">
+              <PauseRangeCalendar
+                pauses={subscriber.pauses ?? []}
+                min={pauseMin}
+                max={pauseMax}
+                locale="ru"
+                subscriberId={subscriber.id}
+              />
+            </div>
+          ) : null}
           {error ? (
             <p className="text-sm text-destructive sm:col-span-2">{error}</p>
           ) : null}

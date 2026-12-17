@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Suspense } from "react"
 
+import { ClientMonthSearch } from "@/components/client-month-search"
 import { EveningOrderForm } from "@/components/evening-order-form"
 import { MossOrderCard } from "@/components/moss-order-card"
 import { SubscriberBoard } from "@/components/subscriber-board"
@@ -10,7 +11,7 @@ import { blockedOrderDays, closureRows, readClosureStore, subscriberClosedOn, su
 import { listB2bPortals } from "@/lib/b2b-portals"
 import { addDays, formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrderRecords, listEveningOrders } from "@/lib/evening-orders"
-import { mossDeliveriesOrderedOn, sundayOrderOpen } from "@/lib/moss-orders"
+import { mossDeliveriesOrderedOn } from "@/lib/moss-orders"
 import {
   diffOrderLines,
   formatOrderClock,
@@ -22,6 +23,7 @@ import { normalizeArticle } from "@/lib/product-article"
 import { listProducts } from "@/lib/products"
 import { customerOrigin } from "@/lib/public-origin"
 import { listSubscribers } from "@/lib/subscribers"
+import { dayIsPaused, pauseWindow } from "@/lib/subscription-pause"
 import type { Subscriber } from "@/lib/subscriber-types"
 
 export const metadata: Metadata = {
@@ -96,15 +98,30 @@ async function SubscriberWorkspace() {
   const mossDays = mossDeliveriesOrderedOn(today)
   const mossClients = subscribers.filter(subscriberUsesMoss)
 
+  const month = monthSpan(today)
+  const monthClients = subscribers.map((subscriber) => ({
+    id: subscriber.id,
+    name: subscriber.name,
+    email: subscriber.email,
+    address: subscriber.address,
+    archived: Boolean(subscriber.archivedAt),
+    orders: monthOrders(subscriber, month, eveningOrders, closures),
+  }))
+
   return (
     <div className="flex flex-col gap-6">
+      <ClientMonthSearch
+        clients={monthClients}
+        products={products}
+        monthLabel={month.label}
+      />
       <MossOrderCard
         summary={mossSummary(today, mossDays)}
         days={mossDays.map((day) => ({
           day,
           label: formatDeliveryDay(day),
           clients: mossClients.flatMap((subscriber) => {
-            if (!subscriber.deliveryDates.includes(day) || subscriberClosedOn(subscriber, day, closures)) return []
+            if (!subscriber.deliveryDates.includes(day) || subscriberClosedOn(subscriber, day, closures) || dayIsPaused(subscriber.pauses, day)) return []
             const evening = eveningOrders.get(eveningOrderKey(subscriber.id, day))
             const lines = evening && evening.length > 0 ? evening : subscriber.products
             if (lines.length === 0) return []
@@ -139,18 +156,77 @@ async function SubscriberWorkspace() {
         subscribers={subscribers}
         closures={closureRows(closures)}
         blocked={blockedOrderDays(closures)}
+        pauseMin={pauseWindow(today).min}
+        pauseMax={pauseWindow(today).max}
       />
     </div>
   )
 }
 
+const MONTH_NAMES = [
+  "январь",
+  "февраль",
+  "март",
+  "апрель",
+  "май",
+  "июнь",
+  "июль",
+  "август",
+  "сентябрь",
+  "октябрь",
+  "ноябрь",
+  "декабрь",
+]
+
+function monthSpan(today: string) {
+  const year = Number(today.slice(0, 4))
+  const month = Number(today.slice(5, 7))
+  const start = `${today.slice(0, 7)}-01`
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
+  const end = `${today.slice(0, 7)}-${String(last).padStart(2, "0")}`
+  return {
+    start,
+    end,
+    label: `${MONTH_NAMES[month - 1] ?? today.slice(0, 7)} ${year}`,
+  }
+}
+
+function monthOrders(
+  subscriber: Subscriber,
+  month: { start: string; end: string },
+  eveningOrders: Map<string, Subscriber["products"]>,
+  closures: Awaited<ReturnType<typeof readClosureStore>>,
+) {
+  const days = new Set(
+    subscriber.deliveryDates.filter(
+      (day) => day >= month.start && day <= month.end && !subscriberClosedOn(subscriber, day, closures) && !dayIsPaused(subscriber.pauses, day),
+    ),
+  )
+  for (const [key, lines] of eveningOrders) {
+    const splitAt = key.lastIndexOf("|")
+    const id = key.slice(0, splitAt)
+    const day = key.slice(splitAt + 1)
+    if (id === subscriber.id && day >= month.start && day <= month.end && lines.length > 0 && !dayIsPaused(subscriber.pauses, day)) days.add(day)
+  }
+  return [...days].sort().map((day) => {
+    const evening = eveningOrders.get(eveningOrderKey(subscriber.id, day))
+    const changed = Boolean(evening && evening.length > 0)
+    return {
+      day,
+      label: formatDeliveryDay(day),
+      lines: changed ? evening ?? [] : subscriber.products,
+      changed,
+    }
+  })
+}
+
 function mossSummary(today: string, days: string[]) {
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay()
+  if (weekday === 0 || weekday === 6) {
+    return "Сегодня в Moss заказ не отправляем. В субботу и воскресенье заказать нельзя: Moss в субботу не работает и заказ не обрабатывает. В пятницу заказать можно, до 11:45."
+  }
   if (days.length > 0) {
     return `Сегодня в Moss отправляем заказ на ${days.map((day) => formatDeliveryDay(day)).join(" и ")}. Клиенты с товарами Moss должны внести заказ до 11:45.`
-  }
-  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay()
-  if (weekday === 0 && !sundayOrderOpen()) {
-    return "Сегодня воскресенье, после 11:45. Заказ Moss на среду отправляется в понедельник."
   }
   return "Сегодня в Moss заказ для B2B не отправляется."
 }
@@ -175,9 +251,9 @@ async function PortalLinks({ subscribers }: { subscribers: Subscriber[] }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         <p className="text-muted-foreground">
-          Kockartz: булочки, хлеб, круассаны и фладен, без сетов, до 17:00 накануне. Hotel Landhaus может дозаказать на завтра до 21:00. Счёт отелям выставляется раз в две недели по этим накладным, не по постоянной корзине.
+          Kockartz: булочки, хлеб, круассаны и фладен, без сетов, до 21:00 накануне. После 17:01 это дозаказ: в 21:01 пекарня получает письмо Nachbestellung für morgen. Счёт отелям выставляется раз в две недели по этим накладным, не по постоянной корзине.
           {hasMoss
-            ? " Moss: весь каталог пекарни. Заказ нужно внести до 11:45 в день, когда Moss принимает заказ на эту доставку."
+            ? " Moss: весь каталог пекарни. Заказ нужно внести до 11:45 в день, когда Moss принимает заказ на эту доставку. В субботу и воскресенье заказать нельзя: Moss в субботу не работает и заказ не обрабатывает. В пятницу заказать можно."
             : ""}
         </p>
         <ul className="flex flex-col gap-2">

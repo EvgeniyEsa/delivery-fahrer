@@ -1,6 +1,7 @@
 "use client"
 
 import { useActionState, useEffect, useState } from "react"
+import Link from "next/link"
 import { startAuthentication } from "@simplewebauthn/browser"
 
 import {
@@ -8,6 +9,7 @@ import {
   finishOfficeFingerprintLogin,
   loginOfficeWithPassword,
 } from "@/app/office/actions"
+import { PasswordField } from "@/components/password-field"
 import { buttonVariants } from "@/components/ui/button"
 import { markOfficeTab } from "@/lib/office-tab"
 import { cn } from "cn"
@@ -59,28 +61,34 @@ export function OfficeLoginForm({
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
           Пароль
-          <input
+          <PasswordField
             name="password"
-            type="password"
             autoComplete={hasPassword ? "current-password" : "new-password"}
-            minLength={8}
+            minLength={hasPassword ? undefined : 12}
             required
-            className="h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            showLabel="Показать пароль"
+            hideLabel="Скрыть пароль"
           />
         </label>
         {hasPassword ? null : (
-          <label className="flex flex-col gap-1.5 text-sm">
-            6 цифр из Google Authenticator, один раз
-            <input
-              name="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              className="h-12 w-full rounded-lg border border-input bg-transparent px-2.5 text-center text-2xl tracking-[0.3em] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            />
-          </label>
+          <p className="text-sm text-muted-foreground">12 знаков и хотя бы один знак, который не буква и не цифра.</p>
         )}
+        {hasPassword ? (
+          <Link href="/office/forgot" className="-mt-2 text-sm text-muted-foreground underline">
+            Passwort vergessen
+          </Link>
+        ) : null}
+        <label className="flex flex-col gap-1.5 text-sm">
+          6 цифр из Google Authenticator
+          <input
+            name="code"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            required
+            className="h-12 w-full rounded-lg border border-input bg-transparent px-2.5 text-center text-2xl tracking-[0.3em] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          />
+        </label>
         {error && !signedIn ? <p className="text-sm text-destructive">{error}</p> : null}
         <button
           type="submit"

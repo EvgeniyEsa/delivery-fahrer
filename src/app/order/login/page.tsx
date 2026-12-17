@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 export default function B2bLoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>
+  searchParams: Promise<{ next?: string; reset?: string }>
 }) {
   return (
     <Suspense fallback={<main className="mx-auto w-full max-w-lg px-4 py-8">Anmeldung wird geladen…</main>}>
@@ -20,9 +20,11 @@ export default function B2bLoginPage({
   )
 }
 
-async function LoginBody({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+async function LoginBody({ searchParams }: { searchParams: Promise<{ next?: string; reset?: string }> }) {
   await connection()
-  const next = (await searchParams).next ?? ""
+  const params = await searchParams
+  const next = params.next ?? ""
+  const reset = params.reset === "1"
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-8">
@@ -31,6 +33,7 @@ async function LoginBody({ searchParams }: { searchParams: Promise<{ next?: stri
         <h1 className="mt-4 text-3xl font-semibold tracking-tight">Anmeldung</h1>
         <p className="text-sm text-muted-foreground">E-Mail und Passwort von Brötli.</p>
       </header>
+      {reset ? <p className="text-sm">Das Passwort ist neu. Bitte erneut anmelden.</p> : null}
       <B2bLoginForm next={next} />
     </main>
   )

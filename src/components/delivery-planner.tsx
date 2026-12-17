@@ -2,18 +2,24 @@
 
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
-import { useMemo, useState, useTransition, type DragEvent } from "react"
-import { Loader2 } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, useTransition, type DragEvent } from "react"
+import { ChevronDown, Loader2 } from "lucide-react"
 
 import {
   planDeliveries,
   remeasureDeliveries,
+  removeWebsiteOrderFromTour,
   rescheduleTourStop,
+  routeCardContents,
+  saveDeliveryRoute,
   type DeliveryPlanResult,
   type DeliveryStop,
+  type RouteCardLine,
 } from "@/app/(dashboard)/routes/actions"
 import type { RouteMapPoint } from "@/components/route-map"
-import { depot, measureOrderedRoute } from "@/lib/routing"
+import { depot, measureOrderedRoute } from "@/lib/route-straight"
+import { DayBakeryGoodsButton } from "@/components/day-bakery-goods"
+import { RouteStopEditor } from "@/components/route-stop-editor"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -24,8 +30,11 @@ import {
 } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { formatDeliveryDay, todayInBerlin } from "@/lib/delivery-date"
+import { formatDeliveryDay, formatDriverClock, todayInBerlin } from "@/lib/delivery-date"
+import { BAKERY_COLOR, bakeryFromName, type DriverBakery } from "@/lib/product-photos"
 import type { PlannableOrder } from "@/lib/orders"
+import { insertAfterNearest, type SavedRoute } from "@/lib/route-plan"
+import { pinnedAfterDrop, pinnedAfterSave } from "@/lib/route-moved"
 
 const RouteMap = dynamic(
   () => import("@/components/route-map").then((mod) => mod.RouteMap),
@@ -60,17 +69,82 @@ function defaultDeliveryDay(orders: PlannableOrder[]) {
   return dates.find((date) => date >= today) ?? dates[0] ?? ""
 }
 
+function requestedDeliveryDay(
+  orders: PlannableOrder[],
+  savedPlans: Record<string, SavedRoute>,
+  requested: string,
+) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(requested)) {
+    const known = orders.some((order) => deliveryKey(order) === requested) || savedPlans[requested]
+    if (known) return requested
+  }
+  return defaultDeliveryDay(orders)
+}
+
+const PLANNER_MEMORY = "delivery-planner-day"
+
+type DayMemory = {
+  plan: ReadyPlan | null
+  draftStops: DeliveryStop[] | null
+  selected: string[]
+  moved: string[]
+}
+
+function readDayMemory(day: string): DayMemory | null {
+  if (typeof window === "undefined" || !day) return null
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(PLANNER_MEMORY) || "") as Record<string, DayMemory>
+    const row = parsed?.[day]
+    if (!row?.plan || row.plan.deliveryDate !== day) return null
+    if (!Array.isArray(row.plan.stops) || !Array.isArray(row.plan.geometry)) return null
+    return {
+      plan: row.plan,
+      draftStops: Array.isArray(row.draftStops) ? row.draftStops : null,
+      selected: Array.isArray(row.selected) ? row.selected : [],
+      moved: Array.isArray(row.moved) ? row.moved.filter((id) => typeof id === "string") : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeDayMemory(day: string, memory: DayMemory) {
+  if (typeof window === "undefined" || !day) return
+  try {
+    const parsed = JSON.parse(sessionStorage.getItem(PLANNER_MEMORY) || "{}") as Record<string, DayMemory>
+    const store = parsed && typeof parsed === "object" ? parsed : {}
+    store[day] = memory
+    sessionStorage.setItem(PLANNER_MEMORY, JSON.stringify(store))
+  } catch {
+    // The browser kept the day in the address. The route copy did not fit.
+  }
+}
+
+function rememberDayInAddress(day: string) {
+  if (typeof window === "undefined" || !day) return
+  const url = new URL(window.location.href)
+  if (url.searchParams.get("day") === day) return
+  url.searchParams.set("day", day)
+  window.history.replaceState(null, "", `${url.pathname}${url.search}`)
+}
+
 function ordersOnDay(orders: PlannableOrder[], day: string) {
   return orders
     .filter((order) => deliveryKey(order) === day)
     .sort((left, right) => {
-      if (left.source === "pickup" && right.source !== "pickup") return -1
-      if (right.source === "pickup" && left.source !== "pickup") return 1
+      const rank = daySourceRank(left.source) - daySourceRank(right.source)
+      if (rank !== 0) return rank
       if (left.source === "pickup" && right.source === "pickup") {
         return left.sequence - right.sequence
       }
       return 0
     })
+}
+
+function daySourceRank(source: PlannableOrder["source"]) {
+  if (source === "pickup") return 0
+  if (source === "subscription") return 1
+  return 2
 }
 
 function deliveryCount(stops: DeliveryStop[]) {
@@ -98,6 +172,89 @@ function formatDuration(seconds: number) {
   return rest === 0 ? `${hours} ч` : `${hours} ч ${rest} мин`
 }
 
+function stopNumbers(stops: Array<{ id: string }>, mailed: Set<string>) {
+  const numbers: Record<string, number> = {}
+  let index = 0
+  for (const stop of stops) {
+    if (mailed.has(stop.id)) continue
+    index += 1
+    numbers[stop.id] = index
+  }
+  return numbers
+}
+
+function locatedSelection(orders: PlannableOrder[], day: string) {
+  return ordersOnDay(orders, day)
+    .filter((order) => order.latitude !== null && order.longitude !== null)
+    .map((order) => order.id)
+}
+
+function planFromSaved(
+  orders: PlannableOrder[],
+  day: string,
+  saved: SavedRoute | undefined,
+  mailed: Set<string>,
+  refunded: Set<string> = new Set(),
+): ReadyPlan | null {
+  if (!day || !saved) return null
+  const byId = new Map(orders.map((order) => [order.id, order]))
+  const stops: DeliveryStop[] = []
+  let droppedMail = false
+  for (const id of saved.stopIds) {
+    if (mailed.has(id) || refunded.has(id)) {
+      droppedMail = true
+      continue
+    }
+    const order = byId.get(id)
+    if (!order || order.latitude === null || order.longitude === null) continue
+    stops.push({
+      id: order.id,
+      number: order.number,
+      customer: order.customer,
+      phone: order.phone,
+      address: order.address,
+      latitude: order.latitude,
+      longitude: order.longitude,
+    })
+  }
+  if (stops.length === 0 || stops.every((stop) => stop.id.startsWith("pick:"))) return null
+  return {
+    ok: true,
+    depotName: depot.name,
+    depotAddress: depot.address,
+    deliveryDate: day,
+    stops,
+    skippedWithoutCoordinates: 0,
+    distanceMeters: droppedMail ? 0 : saved.distanceMeters,
+    durationSeconds: droppedMail ? 0 : saved.durationSeconds,
+    geometry: droppedMail ? [] : saved.geometry,
+    roadRoute: droppedMail ? false : saved.roadRoute,
+  }
+}
+
+function savedSelection(
+  orders: PlannableOrder[],
+  day: string,
+  saved: SavedRoute | undefined,
+  mailed: Set<string>,
+) {
+  const available = locatedSelection(orders, day).filter((id) => !mailed.has(id))
+  const known = new Set(available)
+  const ids = saved?.stopIds.filter((id) => known.has(id) && !id.startsWith("pick:")) ?? []
+  return ids.length > 0 ? ids : available
+}
+
+function rememberRoute(plan: ReadyPlan): SavedRoute | null {
+  if (!plan.deliveryDate) return null
+  return {
+    stopIds: plan.stops.map((stop) => stop.id),
+    distanceMeters: plan.distanceMeters,
+    durationSeconds: plan.durationSeconds,
+    geometry: plan.geometry,
+    roadRoute: plan.roadRoute,
+  }
+}
+
 function withMeasuredOrder(plan: ReadyPlan, stops: DeliveryStop[]): ReadyPlan {
   const measured = measureOrderedRoute(
     stops.map((stop) => ({
@@ -120,25 +277,179 @@ function withMeasuredOrder(plan: ReadyPlan, stops: DeliveryStop[]): ReadyPlan {
 export function DeliveryPlanner({
   orders,
   mapboxToken,
+  savedPlans,
+  postalIds,
+  refundedIds = [],
+  initialDay = "",
 }: {
   orders: PlannableOrder[]
   mapboxToken: string
+  savedPlans: Record<string, SavedRoute>
+  postalIds: string[]
+  refundedIds?: string[]
+  initialDay?: string
 }) {
-  const [day, setDay] = useState(() => defaultDeliveryDay(orders))
+  const openingDay = requestedDeliveryDay(orders, savedPlans, initialDay)
+  const openingPostal = new Set(postalIds)
+  const refunded = new Set(refundedIds)
+  const openingPlan = planFromSaved(orders, openingDay, savedPlans[openingDay], openingPostal, refunded)
+  const [day, setDay] = useState(openingDay)
+  const [storedPlans, setStoredPlans] = useState(savedPlans)
+  const [postal, setPostal] = useState(openingPostal)
   const [selected, setSelected] = useState(() =>
-    ordersOnDay(orders, defaultDeliveryDay(orders))
-      .filter((order) => order.latitude !== null && order.longitude !== null)
-      .map((order) => order.id),
+    savedSelection(orders, openingDay, savedPlans[openingDay], openingPostal),
   )
   const [pending, startTransition] = useTransition()
-  const [plan, setPlan] = useState<ReadyPlan | null>(null)
+  const [plan, setPlan] = useState<ReadyPlan | null>(openingPlan)
+  const [numbers, setNumbers] = useState<Record<string, number>>(() =>
+    stopNumbers(openingPlan?.stops ?? [], openingPostal),
+  )
+  const [draftStops, setDraftStops] = useState<DeliveryStop[] | null>(null)
+  const [pinned, setPinned] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [overId, setOverId] = useState<string | null>(null)
+  const [cardLines, setCardLines] = useState<Record<string, RouteCardLine[]> | null>(null)
+  const [cardTimes, setCardTimes] = useState<Record<string, string>>({})
+  const [cardDay, setCardDay] = useState("")
+  const [cardFailed, setCardFailed] = useState(false)
   const selectedSet = useMemo(() => new Set(selected), [selected])
+  const postalKey = [...postalIds].sort().join("|")
+  const appliedPostal = useRef(postalKey)
+  useEffect(() => {
+    if (appliedPostal.current === postalKey) return
+    const previous = new Set(appliedPostal.current.split("|").filter(Boolean))
+    appliedPostal.current = postalKey
+    const next = new Set(postalIds)
+    const returned = [...previous].filter((id) => !next.has(id))
+    setPostal(next)
+    setSelected((current) => {
+      const kept = current.filter((id) => !next.has(id))
+      for (const id of returned) {
+        if (!kept.includes(id)) kept.push(id)
+      }
+      return kept
+    })
+    setPlan((current) => {
+      if (!current) return current
+      const byId = new Map(
+        ordersOnDay(orders, current.deliveryDate ?? "").map((order) => [order.id, order]),
+      )
+      const stops = current.stops.filter((stop) => !next.has(stop.id))
+      for (const id of returned) {
+        const order = byId.get(id)
+        if (!order || order.latitude === null || order.longitude === null) continue
+        if (stops.some((stop) => stop.id === order.id)) continue
+        stops.push({
+          id: order.id,
+          number: order.number,
+          customer: order.customer,
+          phone: order.phone,
+          address: order.address,
+          latitude: order.latitude,
+          longitude: order.longitude,
+        })
+      }
+      const same =
+        stops.length === current.stops.length &&
+        stops.every((stop, index) => stop.id === current.stops[index]?.id)
+      if (same) return current
+      return {
+        ...current,
+        stops,
+        geometry: [],
+        roadRoute: false,
+        distanceMeters: 0,
+        durationSeconds: 0,
+      }
+    })
+  }, [postalKey, postalIds, orders])
+
+  function reloadCards() {
+    if (!day) return
+    routeCardContents(day)
+      .then((next) => {
+        setCardLines(next.lines)
+        setCardTimes(next.deliveredAt)
+        setCardDay(day)
+        setCardFailed(false)
+      })
+      .catch(() => setCardFailed(true))
+  }
+
+  function dropMovedStop(stopId: string) {
+    setPlan((current) => (current ? { ...current, stops: current.stops.filter((stop) => stop.id !== stopId) } : current))
+    setDraftStops((current) => current?.filter((stop) => stop.id !== stopId) ?? null)
+    setPinned((current) => pinnedAfterDrop(current, stopId))
+    reloadCards()
+  }
+
+  useEffect(() => {
+    if (!day) return
+    let cancel = false
+    setCardFailed(false)
+    routeCardContents(day)
+      .then((next) => {
+        if (cancel) return
+        setCardLines(next.lines)
+        setCardTimes(next.deliveredAt)
+        setCardDay(day)
+      })
+      .catch(() => {
+        if (cancel) return
+        setCardLines({})
+        setCardTimes({})
+        setCardDay(day)
+        setCardFailed(true)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [day])
+  useEffect(() => {
+    rememberDayInAddress(day)
+    const kept = readDayMemory(day)
+    if (!kept?.plan) return
+    setPlan(kept.plan)
+    setDraftStops(kept.draftStops)
+    setNumbers(stopNumbers(kept.plan.stops, postal))
+    setSelected(kept.selected)
+    setPinned(kept.moved)
+    // The address and the saved copy are read once, when this screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const skipMemoryWrite = useRef(true)
+  useEffect(() => {
+    if (skipMemoryWrite.current) {
+      skipMemoryWrite.current = false
+      return
+    }
+    writeDayMemory(day, { plan, draftStops, selected, moved: pinned })
+  }, [day, plan, draftStops, selected, pinned])
+  const dayOrders = useMemo(() => ordersOnDay(orders, day), [orders, day])
   const visibleOrders = useMemo(
-    () => ordersOnDay(orders, day).filter((order) => order.source !== "pickup"),
-    [orders, day],
+    () =>
+      dayOrders.filter(
+        (order) => order.source !== "pickup" && !postal.has(order.id),
+      ),
+    [dayOrders, postal],
+  )
+  const missingOrders = useMemo(() => {
+    if (!plan) return []
+    const placed = new Set(plan.stops.map((stop) => stop.id))
+    return visibleOrders.filter(
+      (order) =>
+        order.latitude !== null &&
+        order.longitude !== null &&
+        !placed.has(order.id),
+    )
+  }, [plan, visibleOrders])
+  const postalOrders = useMemo(
+    () =>
+      dayOrders.filter(
+        (order) => order.source !== "pickup" && postal.has(order.id),
+      ),
+    [dayOrders, postal],
   )
   const selectable = visibleOrders.filter(
     (order) => order.latitude !== null && order.longitude !== null,
@@ -146,7 +457,7 @@ export function DeliveryPlanner({
   const days = useMemo(() => {
     const counts = new Map<string, number>()
     for (const order of orders) {
-      if (order.source === "pickup") continue
+      if (order.source === "pickup" || postal.has(order.id)) continue
       const key = deliveryKey(order)
       counts.set(key, (counts.get(key) ?? 0) + 1)
     }
@@ -156,17 +467,25 @@ export function DeliveryPlanner({
       if (!right) return -1
       return left.localeCompare(right)
     })
-  }, [orders])
+  }, [orders, postal])
 
   function chooseDay(nextDay: string) {
+    writeDayMemory(day, { plan, draftStops, selected, moved: pinned })
     setDay(nextDay)
-    setPlan(null)
     setError(null)
+    const kept = readDayMemory(nextDay)
+    const nextPlan =
+      kept?.plan?.deliveryDate === nextDay ? kept.plan : planFromSaved(orders, nextDay, storedPlans[nextDay], postal, refunded)
+    setPlan(nextPlan)
+    setDraftStops(kept?.plan?.deliveryDate === nextDay ? kept.draftStops : null)
+    setNumbers(stopNumbers(nextPlan?.stops ?? [], postal))
     setSelected(
-      ordersOnDay(orders, nextDay)
-        .filter((order) => order.latitude !== null && order.longitude !== null)
-        .map((order) => order.id),
+      kept?.plan?.deliveryDate === nextDay && kept.selected
+        ? kept.selected
+        : savedSelection(orders, nextDay, storedPlans[nextDay], postal),
     )
+    setPinned(kept?.plan?.deliveryDate === nextDay ? kept.moved : [])
+    rememberDayInAddress(nextDay)
   }
 
   function toggle(id: string, checked: boolean) {
@@ -186,16 +505,25 @@ export function DeliveryPlanner({
       title: depot.name,
       detail: depot.address,
     }
+    const times = cardDay === day ? cardTimes : {}
     const stops: RouteMapPoint[] = plan
-      ? plan.stops.map((stop, index) => ({
-          id: stop.id,
-          latitude: stop.latitude,
-          longitude: stop.longitude,
-          kind: stop.id.startsWith("pick:") ? "pickup" : "stop",
-          label: String(index + 1),
-          title: `${index + 1}. ${stop.number} · ${stop.customer}`,
-          detail: stop.address,
-        }))
+      ? plan.stops.filter((stop) => !postal.has(stop.id)).map((stop) => {
+          const marked = times[stop.id]
+          const stamp = marked
+            ? `${stop.id.startsWith("pick:") ? "Забрано" : "Доставлено"} в ${formatDriverClock(marked, "ru-RU")}`
+            : ""
+          return {
+            id: stop.id,
+            latitude: stop.latitude,
+            longitude: stop.longitude,
+            kind: stop.id.startsWith("pick:") ? "pickup" as const : "stop" as const,
+            done: Boolean(marked),
+            moved: pinned.includes(stop.id) && !stop.id.startsWith("pick:"),
+            label: numbers[stop.id] == null ? "" : String(numbers[stop.id]),
+            title: `${numbers[stop.id] ?? ""}. ${stop.number} · ${stop.customer}`,
+            detail: stamp ? `${stop.address} · ${stamp}` : stop.address,
+          }
+        })
       : visibleOrders.flatMap((order) => {
           if (!selectedSet.has(order.id)) return []
           if (order.latitude === null || order.longitude === null) return []
@@ -213,32 +541,88 @@ export function DeliveryPlanner({
           ]
         })
 
-    return [depotPoint, ...stops]
-  }, [plan, visibleOrders, selectedSet])
-  const mapPath = useMemo(
-    () =>
-      plan?.geometry.map(
-        ([longitude, latitude]) => [latitude, longitude] as [number, number],
-      ) ?? [],
-    [plan],
-  )
+    const leftOut: RouteMapPoint[] = missingOrders.flatMap((order) => {
+      if (order.latitude === null || order.longitude === null) return []
+      return [
+        {
+          id: order.id,
+          latitude: order.latitude,
+          longitude: order.longitude,
+          kind: "stop" as const,
+          label: "+",
+          title: `Не в маршруте · ${order.number} · ${order.customer}`,
+          detail: order.address,
+        },
+      ]
+    })
+    const mailed: RouteMapPoint[] = postalOrders.flatMap((order) => {
+      if (order.latitude === null || order.longitude === null) return []
+      return [
+        {
+          id: order.id,
+          latitude: order.latitude,
+          longitude: order.longitude,
+          kind: "postal" as const,
+          label: "П",
+          title: `Почтой · ${order.number} · ${order.customer}`,
+          detail: order.address,
+        },
+      ]
+    })
 
-  function commitStops(stops: DeliveryStop[]) {
-    if (!plan) return
+    return [depotPoint, ...stops, ...leftOut, ...mailed]
+  }, [plan, postal, visibleOrders, selectedSet, postalOrders, missingOrders, numbers, cardDay, cardTimes, day, pinned])
+  useEffect(() => {
+    if (!plan || plan.deliveryDate !== day || draftStops) return
+    const placed = new Set(plan.stops.map((stop) => stop.id))
+    const missing = visibleOrders.filter(
+      (order) =>
+        order.latitude !== null &&
+        order.longitude !== null &&
+        !placed.has(order.id),
+    )
+    if (missing.length === 0) return
+    let stops = plan.stops.filter((stop) => !postal.has(stop.id))
+    for (const order of missing) {
+      if (order.latitude === null || order.longitude === null || stops.length >= 100) continue
+      stops = insertAfterNearest(stops, {
+        id: order.id,
+        number: order.number,
+        customer: order.customer,
+        phone: order.phone,
+        address: order.address,
+        latitude: order.latitude,
+        longitude: order.longitude,
+      })
+    }
+    if (stops.length === plan.stops.length) return
+    setNumbers(stopNumbers(stops, postal))
+    setPlan({
+      ...plan,
+      stops,
+      geometry: [],
+      roadRoute: false,
+      distanceMeters: 0,
+      durationSeconds: 0,
+    })
+  }, [plan, day, draftStops, visibleOrders, postal])
+  const measuredWithoutMail = useRef("")
+  useEffect(() => {
+    if (!plan || plan.geometry.length > 1 || !mapboxToken) return
+    const stops = plan.stops.filter((stop) => !postal.has(stop.id))
+    if (stops.length === 0 || stops.every((stop) => stop.id.startsWith("pick:"))) return
     const orderKey = stops.map((stop) => stop.id).join("|")
-    setPlan(withMeasuredOrder(plan, stops))
-    if (!mapboxToken) return
-
+    if (measuredWithoutMail.current === orderKey) return
+    measuredWithoutMail.current = orderKey
     startTransition(async () => {
       const result = await remeasureDeliveries(stops)
       if (!result.ok) return
       setPlan((current) => {
         if (!current) return current
-        if (current.stops.map((stop) => stop.id).join("|") !== orderKey) {
-          return current
-        }
+        if (current.stops.map((stop) => stop.id).join("|") !== orderKey) return current
         return {
           ...current,
+          stops,
           distanceMeters: result.distanceMeters,
           durationSeconds: result.durationSeconds,
           geometry: result.geometry,
@@ -246,49 +630,173 @@ export function DeliveryPlanner({
         }
       })
     })
+  }, [plan, postal, mapboxToken])
+
+  const mapPath = useMemo(
+    () =>
+      plan?.geometry.map(
+        ([longitude, latitude]) => [latitude, longitude] as [number, number],
+      ) ?? [],
+    [plan],
+  )
+  const numbersMoved = Boolean(
+    plan &&
+      (draftStops ?? plan.stops)
+        .filter((stop) => !postal.has(stop.id))
+        .some((stop, index) => numbers[stop.id] !== index + 1),
+  )
+
+  function arrangedStops() {
+    return draftStops ?? plan?.stops ?? []
+  }
+
+  function stageStops(stops: DeliveryStop[]) {
+    setDraftStops(stops)
   }
 
   function moveStop(fromId: string, toId: string) {
     if (!plan || fromId === toId) return
-    const stops = [...plan.stops]
+    const stops = [...arrangedStops()]
     const from = stops.findIndex((stop) => stop.id === fromId)
     const to = stops.findIndex((stop) => stop.id === toId)
     if (from < 0 || to < 0) return
     const [moved] = stops.splice(from, 1)
     if (!moved) return
     stops.splice(to, 0, moved)
-    commitStops(stops)
+    stageStops(stops)
+    setPinned((current) => (current.includes(fromId) ? current : [...current, fromId]))
   }
 
   function moveStopToEnd(fromId: string) {
     if (!plan) return
-    const stops = [...plan.stops]
+    const stops = [...arrangedStops()]
     const from = stops.findIndex((stop) => stop.id === fromId)
     if (from < 0 || from === stops.length - 1) return
     const [moved] = stops.splice(from, 1)
     if (!moved) return
     stops.push(moved)
-    commitStops(stops)
+    stageStops(stops)
+    setPinned((current) => (current.includes(fromId) ? current : [...current, fromId]))
   }
 
   function buildPlan() {
     setError(null)
+    setPinned([])
     const pickupIds = ordersOnDay(orders, day)
       .filter((order) => order.source === "pickup" && order.latitude !== null && order.longitude !== null)
       .map((order) => order.id)
-    const ids = [...selected.filter((id) => !id.startsWith("pick:")), ...pickupIds]
+    const chosen = visibleOrders.flatMap((order) =>
+      order.latitude === null || order.longitude === null ? [] : [order.id],
+    )
+    setSelected(chosen)
+    const ids = [...chosen, ...pickupIds]
     startTransition(async () => {
       const result = await planDeliveries(ids)
 
       if (!result.ok) {
         setPlan(null)
+        setDraftStops(null)
+        setNumbers({})
         setError(result.error)
         return
       }
 
       setPlan(result)
+      setDraftStops(null)
+      setNumbers(stopNumbers(result.stops, postal))
     })
   }
+
+  function savePlan() {
+    if (!plan) return
+    const placed = new Set((draftStops ?? plan.stops).map((stop) => stop.id))
+    let stops = (draftStops ?? plan.stops).filter((stop) => !postal.has(stop.id))
+    for (const order of visibleOrders) {
+      if (order.latitude === null || order.longitude === null) continue
+      if (placed.has(order.id) || stops.length >= 100) continue
+      stops = insertAfterNearest(stops, {
+        id: order.id,
+        number: order.number,
+        customer: order.customer,
+        phone: order.phone,
+        address: order.address,
+        latitude: order.latitude,
+        longitude: order.longitude,
+      })
+      placed.add(order.id)
+    }
+    const next = withMeasuredOrder(plan, stops)
+    setError(null)
+    startTransition(async () => {
+      const measured = await remeasureDeliveries(stops)
+      const ready = measured.ok
+        ? {
+            ...next,
+            distanceMeters: measured.distanceMeters,
+            durationSeconds: measured.durationSeconds,
+            geometry: measured.geometry,
+            roadRoute: measured.roadRoute,
+          }
+        : next
+      const stored = await saveDeliveryRoute(ready)
+      if (!stored.ok) {
+        setError(stored.error)
+        return
+      }
+      setPlan(ready)
+      setDraftStops(null)
+      setNumbers(stopNumbers(ready.stops, postal))
+      setPinned(pinnedAfterSave())
+      const route = rememberRoute(ready)
+      if (!route || !ready.deliveryDate) return
+      setStoredPlans((current) => ({ ...current, [ready.deliveryDate!]: route }))
+    })
+  }
+
+  function finishPlan() {
+    if (!plan) return
+    const stops = (draftStops ?? plan.stops).filter((stop) => !postal.has(stop.id))
+    const pinnedSet = new Set(pinned)
+    let last = -1
+    stops.forEach((stop, index) => {
+      if (pinnedSet.has(stop.id)) last = index
+    })
+    const prefix = (last >= 0 ? stops.slice(0, last + 1) : stops).map((stop) => stop.id)
+    const pickupIds = ordersOnDay(orders, day)
+      .filter((order) => order.source === "pickup" && order.latitude !== null && order.longitude !== null)
+      .map((order) => order.id)
+    const chosen = visibleOrders.flatMap((order) =>
+      order.latitude === null || order.longitude === null ? [] : [order.id],
+    )
+    const ids = [...new Set([...prefix, ...chosen, ...pickupIds])]
+    setError(null)
+    startTransition(async () => {
+      const result = await planDeliveries(ids, prefix)
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      const stored = await saveDeliveryRoute(result)
+      if (!stored.ok) {
+        setError(stored.error)
+        return
+      }
+      setPlan(result)
+      setDraftStops(null)
+      setNumbers(stopNumbers(result.stops, postal))
+      setPinned(pinnedAfterSave())
+      setSelected(chosen)
+      const route = rememberRoute(result)
+      if (!route || !result.deliveryDate) return
+      setStoredPlans((current) => ({ ...current, [result.deliveryDate!]: route }))
+    })
+  }
+
+  const planKey = plan ? plan.stops.map((stop) => stop.id).join("|") : ""
+  const storedKey = plan?.deliveryDate
+    ? (storedPlans[plan.deliveryDate]?.stopIds.join("|") ?? "")
+    : ""
+  const routeSaved = planKey !== "" && planKey === storedKey
 
   if (orders.length === 0) {
     return (
@@ -311,7 +819,10 @@ export function DeliveryPlanner({
           <CardDescription>
             {day ? formatDeliveryDay(day) : "Без даты доставки"}. Выбрано{" "}
             {selected.filter((id) => selectable.some((order) => order.id === id)).length} из{" "}
-            {selectable.length}. У клиента можно убрать этот день или перенести его.
+            {selectable.length}.
+            {postalOrders.length > 0
+              ? ` Почтой ${postalOrders.length}: на карте жёлтым, в маршрут не входят.`
+              : " У клиента можно убрать этот день или перенести его. Заказ с сайта можно убрать из тура: в списке заказов он останется."}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -333,16 +844,23 @@ export function DeliveryPlanner({
             <Button
               type="button"
               variant="outline"
-              onClick={() => setSelected(selectable.map((order) => order.id))}
+              onClick={() =>
+                setSelected(
+                  selectable.filter((order) => !postal.has(order.id)).map((order) => order.id),
+                )
+              }
             >
               Выбрать все
             </Button>
             <Button
               type="button"
               variant="ghost"
-              onClick={() => {
+                onClick={() => {
                 setSelected([])
                 setPlan(null)
+                setDraftStops(null)
+                setNumbers({})
+                setPinned([])
                 setError(null)
               }}
             >
@@ -352,11 +870,42 @@ export function DeliveryPlanner({
               {pending ? <Loader2 className="animate-spin" /> : null}
               Построить маршрут
             </Button>
+            {plan ? (
+              <Button
+                type="button"
+                variant={routeSaved && missingOrders.length === 0 ? "outline" : "default"}
+                disabled={pending}
+                onClick={savePlan}
+              >
+                Сохранить порядок
+              </Button>
+            ) : null}
+            {plan ? (
+              <Button type="button" variant="outline" disabled={pending} onClick={finishPlan}>
+                {pending ? <Loader2 className="animate-spin" /> : null}
+                Сохранить и достроить
+              </Button>
+            ) : null}
           </div>
+          <DayBakeryGoodsButton key={day} day={day} />
+          <p className="text-sm text-muted-foreground">
+            {missingOrders.length > 0
+              ? "«Сохранить порядок» добавит заказ, которого ещё нет в маршруте, рядом с ближайшей остановкой. Остальной порядок останется."
+              : routeSaved
+                ? "Порядок сохранён. Смена дня его не меняет, и сам он больше не перестраивается."
+                : "«Построить маршрут» собирает все доставки этого дня в один путь и ничего не записывает. Поставьте нужных клиентов в начало и нажмите «Сохранить и достроить»: они останутся первыми, остальные встанут следом по дороге."}
+          </p>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          {plan ? <RouteOrder plan={plan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} /> : (
-          <div className="flex flex-col gap-2">
-            {visibleOrders.map((order) => {
+          {plan ? <RouteOrder key={`route-${day}`} plan={{ ...plan, stops: (draftStops ?? plan.stops).filter((stop) => !postal.has(stop.id)) }} numbers={numbers} pending={pending} onSave={savePlan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} contents={cardDay === day ? cardLines : null} contentsFailed={cardDay === day && cardFailed} deliveredAt={cardDay === day ? cardTimes : {}} movedIds={pinned} onCardsReload={reloadCards} onStopMoved={dropMovedStop} /> : (
+          <div className="flex flex-col gap-4">
+            {[
+              { title: "Абонементы", orders: visibleOrders.filter((order) => order.source === "subscription") },
+              { title: "Заказы с сайта", orders: visibleOrders.filter((order) => order.source !== "subscription") },
+            ].map((group) =>
+              group.orders.length === 0 ? null : (
+                <div key={group.title} className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">{group.title}</h3>
+            {group.orders.map((order) => {
               const hasCoordinates =
                 order.latitude !== null && order.longitude !== null
 
@@ -392,6 +941,20 @@ export function DeliveryPlanner({
                       customer={order.customer}
                       onDone={() => {
                         setPlan(null)
+                        setDraftStops(null)
+                        setNumbers({})
+                        setSelected((current) => current.filter((id) => id !== order.id))
+                      }}
+                    />
+                  ) : order.source === "shopify" ? (
+                    <WebsiteTourAction
+                      orderId={order.id}
+                      day={day}
+                      customer={`${order.number} · ${order.customer}`}
+                      onDone={() => {
+                        setPlan(null)
+                        setDraftStops(null)
+                        setNumbers({})
                         setSelected((current) => current.filter((id) => id !== order.id))
                       }}
                     />
@@ -399,8 +962,17 @@ export function DeliveryPlanner({
                 </div>
               )
             })}
+                </div>
+              ),
+            )}
           </div>
           )}
+          <MissingDay orders={missingOrders} />
+          <PostalNotes
+            orders={postalOrders}
+            contents={cardDay === day ? cardLines : null}
+            contentsFailed={cardDay === day && cardFailed}
+          />
         </CardContent>
       </Card>
       <div className="lg:sticky lg:top-4">
@@ -409,8 +981,8 @@ export function DeliveryPlanner({
             <CardTitle>Карта</CardTitle>
             <CardDescription>
               {plan
-                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${deliveryCount(plan.stops)} · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам, с учётом односторонних" : ""}`
-                : "На карте пекарня и выбранные адреса этого дня."}
+                ? `${plan.deliveryDate ? `${formatDeliveryDay(plan.deliveryDate)} · ` : ""}${deliveryCount(plan.stops.filter((stop) => !postal.has(stop.id)))} · ${formatDistance(plan.distanceMeters)} · ${formatDuration(plan.durationSeconds)}${plan.roadRoute ? " · по дорогам, с учётом односторонних" : ""}${postalOrders.length > 0 ? ` · почтой ${postalOrders.length}` : ""}`
+                : "На карте пекарня и выбранные адреса этого дня. Жёлтые метки — почта, маршрут к ним не строится."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -419,10 +991,21 @@ export function DeliveryPlanner({
                 token={mapboxToken}
                 points={mapPoints}
                 path={plan?.geometry ?? []}
+                onReorder={plan ? moveStop : undefined}
               />
             ) : (
-              <RouteMap points={mapPoints} path={mapPath} />
+              <RouteMap
+                points={mapPoints}
+                path={mapPath}
+                onReorder={plan ? moveStop : undefined}
+              />
             )}
+            {numbersMoved ? (
+              <Button type="button" className="mt-3" disabled={pending} onClick={savePlan}>
+                {pending ? <Loader2 className="animate-spin" /> : null}
+                Сохранить
+              </Button>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -430,42 +1013,179 @@ export function DeliveryPlanner({
   )
 }
 
+function MissingDay({ orders }: { orders: PlannableOrder[] }) {
+  if (orders.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted-foreground">
+        Этот заказ уже есть на выбранный день, но построенный маршрут его не содержит. «Сохранить порядок» добавит его рядом с ближайшей остановкой.
+      </p>
+      {orders.map((order) => (
+        <div key={order.id} className="rounded-lg border px-3 py-2 text-sm">
+          <span className="font-medium">
+            {order.number} · {order.customer}
+          </span>
+          <span className="mt-0.5 block text-muted-foreground">{order.address}</span>
+          {order.summary ? (
+            <span className="mt-0.5 block text-xs text-muted-foreground">{order.summary}</span>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function PostalNotes({
+  orders,
+  contents,
+  contentsFailed,
+}: {
+  orders: PlannableOrder[]
+  contents: Record<string, RouteCardLine[]> | null
+  contentsFailed: boolean
+}) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  if (orders.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm text-muted-foreground">
+        Почтой. На карте жёлтым, маршрут к ним не строится. Нажмите карточку, чтобы увидеть заказ.
+      </p>
+      {orders.map((order) => (
+        <div
+          key={order.id}
+          className={`rounded-lg border border-yellow-400 bg-yellow-100 px-3 py-2 text-sm ${
+            openId === order.id ? "ring-2 ring-foreground/30" : ""
+          }`}
+        >
+          <div
+            className="cursor-pointer"
+            onClick={() => setOpenId((current) => (current === order.id ? null : order.id))}
+          >
+            <span className="font-medium">
+              Почтой · {order.number} · {order.customer}
+            </span>
+            <span className="mt-0.5 block text-muted-foreground">{order.address}</span>
+            {order.latitude === null || order.longitude === null ? (
+              <span className="mt-0.5 block text-xs text-destructive">Нет координат</span>
+            ) : null}
+          </div>
+          {openId === order.id ? (
+            <StopContents
+              lines={contents ? contents[order.id] ?? [] : null}
+              failed={contentsFailed}
+              stamp=""
+              nextCustomer={false}
+              onNext={() => {}}
+            />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function RouteOrder({
   plan,
+  numbers,
+  pending,
+  onSave,
   draggingId,
   overId,
   setDraggingId,
   setOverId,
   moveStop,
   moveStopToEnd,
+  contents,
+  contentsFailed,
+  deliveredAt,
+  movedIds,
+  onCardsReload,
+  onStopMoved,
 }: {
   plan: ReadyPlan
+  numbers: Record<string, number>
+  pending: boolean
+  onSave: () => void
   draggingId: string | null
   overId: string | null
   setDraggingId: (id: string | null) => void
   setOverId: (id: string | null) => void
   moveStop: (fromId: string, toId: string) => void
   moveStopToEnd: (fromId: string) => void
+  contents: Record<string, RouteCardLine[]> | null
+  contentsFailed: boolean
+  deliveredAt: Record<string, string>
+  movedIds: string[]
+  onCardsReload: () => void
+  onStopMoved: (stopId: string) => void
 }) {
+  const listRef = useRef<HTMLOListElement>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+
   function droppedId(event: DragEvent) {
     return draggingId || event.dataTransfer.getData("text/plain")
   }
 
+  function openRelative(step: 1 | -1) {
+    const from = plan.stops.findIndex((stop) => stop.id === openId)
+    const scan = step > 0 ? plan.stops.slice(from + 1) : plan.stops.slice(0, Math.max(from, 0)).reverse()
+    const next = scan.find((stop) => !stop.id.startsWith("pick:"))
+    if (!next) return
+    setOpenId(next.id)
+    listRef.current?.focus({ preventScroll: true })
+    requestAnimationFrame(() => {
+      document.getElementById(`route-stop-${next.id}`)?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  const numbersMoved = plan.stops.some((stop, index) => numbers[stop.id] !== index + 1)
+  const customers = plan.stops.filter((stop) => !stop.id.startsWith("pick:"))
+  const marked = customers.filter((stop) => deliveredAt[stop.id]).length
+
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">
-        Потяните номер заказа, чтобы поменять остановки местами. Ниже последней остановки отпустите на «Возврат».
-      </p>
-      <ol className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+          Нажмите карточку, чтобы увидеть заказ. У абонемента здесь меняются число, дата и позиции. Стрелка вниз открывает следующего клиента. Потяните номер, чтобы поменять порядок.
+          {marked > 0 ? ` Зелёным — уже отмечено водителем: ${marked} из ${customers.length}.` : ""}
+        </p>
+        {numbersMoved ? (
+          <Button type="button" disabled={pending} onClick={onSave}>
+            {pending ? <Loader2 className="animate-spin" /> : null}
+            Сохранить
+          </Button>
+        ) : null}
+      </div>
+      <ol
+        ref={listRef}
+        tabIndex={0}
+        className="flex flex-col gap-2 outline-none focus-visible:ring-2 focus-visible:ring-foreground/20"
+        onKeyDown={(event) => {
+          const target = event.target
+          if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
+          event.preventDefault()
+          openRelative(event.key === "ArrowDown" ? 1 : -1)
+        }}
+      >
         <li className="rounded-lg border border-blue-300 bg-blue-50 px-3 py-2 text-sm">
           <span className="font-medium">{plan.depotName}</span>
           <span className="mt-0.5 block text-muted-foreground">Старт · {plan.depotAddress}</span>
         </li>
         {plan.stops.map((stop, index) => {
           const pickup = stop.id.startsWith("pick:")
+          const moved = movedIds.includes(stop.id) && !pickup
+          const markedAt = deliveredAt[stop.id] ?? ""
+          const cardBakeries = stopBakeries(contents?.[stop.id])
+          const cardBakery = stopCardBakery(stop, cardBakeries)
+          const stamp = markedAt
+            ? `${pickup ? "Забрано" : "Доставлено"} в ${formatDriverClock(markedAt, "ru-RU")}`
+            : ""
           return (
           <li
             key={stop.id}
+            id={`route-stop-${stop.id}`}
             onDragOver={(event) => {
               event.preventDefault()
               setOverId(stop.id)
@@ -477,15 +1197,32 @@ function RouteOrder({
               setDraggingId(null)
               setOverId(null)
             }}
-            className={`flex items-start gap-3 rounded-lg border px-3 py-2 text-sm ${
-              pickup ? "border-orange-300 bg-orange-50" : ""
-            } ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
+            className={`group rounded-lg border px-3 py-2 text-sm ${
+              markedAt
+                ? "border-emerald-400 bg-emerald-50"
+                : moved
+                  ? "border-indigo-300 bg-indigo-50"
+                  : cardBakery
+                    ? `${BAKERY_COLOR[cardBakery]} text-neutral-950`
+                    : pickup
+                      ? "border-orange-300 bg-orange-50"
+                      : ""
+            } ${openId === stop.id ? "ring-2 ring-foreground/30" : ""} ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
               draggingId === stop.id ? "opacity-50" : ""
             }`}
           >
+            <div
+              className="flex cursor-pointer items-start gap-3"
+              title={stamp || undefined}
+              onClick={() => {
+                setOpenId((current) => (current === stop.id ? null : stop.id))
+                listRef.current?.focus({ preventScroll: true })
+              }}
+            >
             <button
               type="button"
               draggable
+              onClick={(event) => event.stopPropagation()}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move"
                 event.dataTransfer.setData("text/plain", stop.id)
@@ -496,20 +1233,47 @@ function RouteOrder({
                 setOverId(null)
               }}
               className={`flex shrink-0 cursor-grab items-center gap-2 rounded-md px-2 py-1 font-medium text-white active:cursor-grabbing ${
-                pickup ? "bg-orange-700" : "bg-foreground"
+                markedAt ? "bg-emerald-700" : pickup ? "bg-orange-700" : moved ? "bg-indigo-700" : "bg-foreground"
               }`}
-              aria-label={`Перетащить ${stop.number}, сейчас ${index + 1}-й`}
+              aria-label={`Перетащить ${stop.number}, номер ${numbers[stop.id] ?? ""}`}
             >
-              <span>{index + 1}</span>
+              <span>{numbers[stop.id] ?? ""}</span>
               <span>{stop.number}</span>
             </button>
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block font-medium">{stop.customer}</span>
               <span className="mt-0.5 block text-muted-foreground">
                 {stop.address}
                 {stop.phone ? ` · ${stop.phone}` : ""}
               </span>
             </span>
+            {cardBakeries.length > 1 ? (
+              <span className="flex shrink-0 gap-1" aria-hidden>
+                {cardBakeries.map((bakery) => (
+                  <span key={bakery} className={`size-3 rounded-full ring-1 ring-black/10 ${BAKERY_COLOR[bakery]}`} />
+                ))}
+              </span>
+            ) : null}
+            {stamp ? (
+              <span className="shrink-0 text-xs tabular-nums text-emerald-800">
+                {formatDriverClock(markedAt, "ru-RU")}
+              </span>
+            ) : null}
+            </div>
+            {openId === stop.id ? (
+              <StopContents
+                lines={contents ? contents[stop.id] ?? [] : null}
+                failed={contentsFailed}
+                stamp={stamp}
+                nextCustomer={plan.stops.slice(index + 1).some((item) => !item.id.startsWith("pick:"))}
+                onNext={() => openRelative(1)}
+                stopId={stop.id}
+                day={plan.deliveryDate ?? ""}
+                customer={stop.customer}
+                onSaved={onCardsReload}
+                onMoved={() => onStopMoved(stop.id)}
+              />
+            ) : null}
           </li>
           )
         })}
@@ -535,6 +1299,105 @@ function RouteOrder({
         <p className="text-sm text-muted-foreground">
           Без координат пропущено: {plan.skippedWithoutCoordinates}.
         </p>
+      ) : null}
+    </div>
+  )
+}
+
+function stopBakeries(lines: RouteCardLine[] | undefined): DriverBakery[] {
+  return [...new Set(lines?.flatMap((line) => (line.bakery && !line.addition ? [line.bakery] : [])) ?? [])]
+}
+
+function stopCardBakery(
+  stop: { id: string; customer: string },
+  bakeries: DriverBakery[],
+): DriverBakery | "" {
+  if (bakeries.length === 1) return bakeries[0]
+  if (bakeries.length > 1) return ""
+  return stop.id.startsWith("pick:") ? bakeryFromName(stop.customer) : ""
+}
+
+function lineTone(line: RouteCardLine, index: number) {
+  if (line.addition) return "bg-amber-300 text-neutral-950"
+  if (line.bakery) return `${BAKERY_COLOR[line.bakery]} text-neutral-950`
+  return index % 2 === 0 ? "bg-zinc-100" : "bg-white"
+}
+
+function StopContents({
+  lines,
+  failed,
+  stamp,
+  nextCustomer,
+  onNext,
+  stopId = "",
+  day = "",
+  customer = "",
+  onSaved,
+  onMoved,
+}: {
+  lines: RouteCardLine[] | null
+  failed: boolean
+  stamp: string
+  nextCustomer: boolean
+  onNext: () => void
+  stopId?: string
+  day?: string
+  customer?: string
+  onSaved?: () => void
+  onMoved?: () => void
+}) {
+  const editable = stopId.startsWith("sub:") && Boolean(day) && Boolean(onSaved) && Boolean(onMoved)
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t pt-2">
+      {stamp ? <p className="text-sm font-medium text-emerald-800">{stamp}</p> : null}
+      {editable && lines !== null && onSaved && onMoved ? (
+        <RouteStopEditor
+          key={lines.map((line) => `${line.article}:${line.name}:${line.quantity}`).join("|")}
+          stopId={stopId}
+          day={day}
+          customer={customer}
+          lines={lines}
+          onSaved={onSaved}
+          onMoved={onMoved}
+        />
+      ) : lines === null ? (
+        <p className="text-xs text-muted-foreground">Загрузка…</p>
+      ) : failed && lines.length === 0 ? (
+        <p className="text-xs text-destructive">Заказ не прочитался.</p>
+      ) : lines.length === 0 ? (
+        <p className="text-xs text-muted-foreground">В заказе нет позиций.</p>
+      ) : (
+        <ul className="flex flex-col">
+          {lines.map((line, index) => {
+            const additionHeading = line.addition && !lines[index - 1]?.addition
+            return (
+            <li key={`${line.name}|${index}`} className="flex flex-col gap-1">
+              {additionHeading ? (
+                <p className="rounded-md bg-amber-400 px-2 py-1 text-sm font-black tracking-wide text-neutral-950">Nachbestellung</p>
+              ) : null}
+              <div className={`flex items-center gap-3 rounded-md px-2 py-1.5 ${lineTone(line, index)}`}>
+                {line.image ? (
+                  <img src={line.image} alt="" className="size-12 shrink-0 rounded-md object-cover" />
+                ) : (
+                  <span className="block size-12 shrink-0 rounded-md bg-black/5" />
+                )}
+                <span className="min-w-0 flex-1 font-medium">{line.name}</span>
+                <span className="shrink-0 tabular-nums">{line.quantity} шт.</span>
+              </div>
+            </li>
+            )
+          })}
+        </ul>
+      )}
+      {nextCustomer ? (
+        <button
+          type="button"
+          onClick={onNext}
+          aria-label="Следующий клиент"
+          className="flex h-9 w-full items-center justify-center rounded-lg border bg-background text-muted-foreground"
+        >
+          <ChevronDown className="size-4" />
+        </button>
       ) : null}
     </div>
   )
@@ -604,6 +1467,50 @@ function TourDayActions({
             void run(null)
           }}
         >
+          Убрать из тура
+        </Button>
+      </div>
+      {message ? <p className="text-xs text-destructive">{message}</p> : null}
+    </div>
+  )
+}
+
+function WebsiteTourAction({
+  orderId,
+  day,
+  customer,
+  onDone,
+}: {
+  orderId: string
+  day: string
+  customer: string
+  onDone: () => void
+}) {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const when = formatDeliveryDay(day)
+
+  async function remove() {
+    if (!window.confirm(`Убрать ${customer} из тура${when ? ` ${when}` : ""}? В списке заказов он останется, в эту доставку не войдёт.`)) {
+      return
+    }
+    setBusy(true)
+    setMessage(null)
+    const result = await removeWebsiteOrderFromTour(orderId)
+    setBusy(false)
+    if (!result.ok) {
+      setMessage(result.error)
+      return
+    }
+    onDone()
+    router.refresh()
+  }
+
+  return (
+    <div className="mt-2 flex flex-col gap-2 pl-7">
+      <div>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => void remove()}>
           Убрать из тура
         </Button>
       </div>

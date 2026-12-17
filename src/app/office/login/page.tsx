@@ -8,18 +8,28 @@ import { officeHasPassword, officeIsProtected, readOfficeAuth } from "@/lib/offi
 import { hasOfficeSession } from "@/lib/office-session"
 import { totpAuthUrl } from "@/lib/totp"
 
-export default function OfficeLoginPage() {
+export default function OfficeLoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ reset?: string | string[] }>
+}) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-10">
       <Suspense fallback={<p className="text-muted-foreground">Проверяем вход…</p>}>
-        <Login />
+        <Login searchParams={searchParams} />
       </Suspense>
     </main>
   )
 }
 
-async function Login() {
+async function Login({
+  searchParams,
+}: {
+  searchParams: Promise<{ reset?: string | string[] }>
+}) {
   await connection()
+  const params = await searchParams
+  const reset = Array.isArray(params.reset) ? params.reset[0] : params.reset
   const record = await readOfficeAuth()
   if (!record || !officeIsProtected(record)) redirect("/office/setup")
   if (await hasOfficeSession()) redirect("/dashboard")
@@ -31,10 +41,11 @@ async function Login() {
         <h1 className="text-3xl font-semibold tracking-tight">Админка</h1>
         <p className="text-sm text-muted-foreground">
           {hasPassword
-            ? "Войдите почтой и паролем. Если отпечаток уже добавлен на этом телефоне, можно войти им."
-            : "Задайте почту и пароль. Код из Google Authenticator нужен только этот раз. Отпечаток добавите сразу после входа."}
+            ? "Войдите почтой, паролем и кодом из Google Authenticator. Пароль меняется раз в год. Если отпечаток уже добавлен на этом телефоне, можно войти им."
+            : "Задайте почту и пароль: 12 знаков и хотя бы один спецсимвол. Код из Google Authenticator нужен при каждом входе. Отпечаток добавите сразу после входа."}
         </p>
       </div>
+      {reset === "1" ? <p className="text-sm">Das Passwort ist geändert. Bitte melden Sie sich erneut an.</p> : null}
       <OfficeLoginForm
         hasPassword={hasPassword}
         login={record.login}

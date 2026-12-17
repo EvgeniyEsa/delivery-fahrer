@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
-import { readClosureStore, closedBakeriesOn, subscriberClosedOn } from "@/lib/bakery-closures"
+import { readClosureStore, deliveryDayClosed, subscriberClosedOn } from "@/lib/bakery-closures"
+import { dayIsPaused } from "@/lib/subscription-pause"
 import { todayInBerlin } from "@/lib/delivery-date"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
@@ -15,13 +16,17 @@ import {
   formatPeriod,
   invoiceNumber,
   invoiceLineFromDraft,
+  lineFromGross,
   parseGross,
+  roundMoney,
   type Invoice,
   type InvoiceDraft,
   type InvoiceLine,
 } from "@/lib/invoice-math"
 import { bakeryHint } from "@/lib/product-photos"
-import { bakeryCodeForArticle, bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
+import { deliveryUnits } from "@/lib/delivery-bakeries"
+import { readBakeryPrices, sheetQuote } from "@/lib/bakery-prices"
+import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
 import { formatPrice, type CatalogProduct } from "@/lib/product-types"
 import { deliverInvoice } from "@/lib/invoice-mail"
 import { listProducts } from "@/lib/products"
@@ -31,7 +36,7 @@ import type { Subscriber, SubscriberProduct } from "@/lib/subscriber-types"
 
 const LEDGER_FILE = path.join(process.cwd(), "data", "invoices.json")
 const LEDGER_NAME = "invoices.json"
-const BILLING_START = "2026-11-01"
+const BILLING_START = "2026-12-01"
 
 type Ledger = {
   sequence: Record<number, number>
@@ -51,7 +56,8 @@ const NAME_ALIASES: Record<string, string> = {
   "broetchenset 10er": "broetchen set 10er",
   "broetchenset 6er": "broetchen set 6er",
   "suesse broetchen": "suesses broetchen",
-  "halbes oberlaender geschnitten": "oberlaender 1000g",
+  "halbes oberlaender geschnitten": "oberlander 500g",
+  "oberlander 500g geschnitten": "oberlander 500g",
   "schoko streusel brotchen": "schoko streuselbrotchen",
 }
 
@@ -60,6 +66,32 @@ const VENDOR_RANK: Record<string, number> = {
   Moss: 1,
   Kockartz: 2,
 }
+
+const GIVEN_ARTICLE_PRICES: Record<string, number> = {
+  "0308": 7.2,
+  "0334": 8.2,
+  "0352": 7.6,
+  "0301": 7.2,
+}
+
+const STATED_PRODUCT_PRICES: Record<string, number> = {
+  "siebenkorn 750g": 4.35,
+  "obstschnitte gemischt": 2.8,
+  nussschlingen: 2.1,
+  "oberlaender 1000g": 4.5,
+  "oberlaender 500g": 3.15,
+  "weisse eier": 0.45,
+  "braune eier": 0.45,
+  "bio eier": 0.45,
+}
+
+const CUSTOMER_PRODUCT_PRICES: Record<string, Record<string, number>> = {
+  "gabriele johnen": { broetchen: 0.5 },
+  esser: { aprikosenfladen: 7.2 },
+  missionshaus: { "weck mit rosinen 500g": 5 },
+}
+
+const SLICED_BASES = ["siebenkorn 750g", "oberlaender 1000g", "oberlaender 500g"]
 
 type Quote = {
   vendor: string
@@ -127,6 +159,7 @@ export function mailingItems(invoices: Invoice[], subscribers: Subscriber[], yea
   }
   return invoices.flatMap((invoice) => {
     const [invoiceYear, invoiceMonth] = invoice.issuedOn.split("-").map(Number)
+    if (invoice.source === "amazon") return []
     if (invoiceYear !== year || invoiceMonth !== month) return []
     return [
       {
@@ -204,6 +237,7 @@ export async function ensureDueInvoices() {
     portals,
     eveningOrders,
     index: priceIndex(catalog),
+    remembered: rememberedUnitPrices(ledger.invoices),
   }
   const groups = new Map<string, Subscriber[]>()
   for (const subscriber of subscribers) {
@@ -215,10 +249,10 @@ export async function ensureDueInvoices() {
   }
 
   const waiting: InvoiceWait[] = []
-  let created = 0
   for (const [key, cards] of groups) {
     const segment = cards.some((card) => card.segment === "b2b") ? "b2b" : "b2c"
     for (const period of closedBillingPeriods(segment, today, BILLING_START)) {
+      if (period.to.slice(0, 7) >= today.slice(0, 7)) continue
       const exists = ledger.invoices.some(
         (invoice) =>
           sameInvoiceClient(invoice.customerName, cards[0]?.name ?? "") &&
@@ -229,44 +263,16 @@ export async function ensureDueInvoices() {
       const draft = await composeInvoiceDraft(context, key, period.from, period.to)
       if (!draft.ok) continue
       const missing = draft.draft.lines.filter((line) => !line.gross)
-      if (missing.length > 0) {
-        waiting.push({
-          customerName: draft.draft.customerName,
-          periodLabel: draft.draft.periodLabel,
-          reason: missing.map((line) => `${line.name}: ${line.note || "нет цены"}`).join("; "),
-          segment,
-        })
-        continue
-      }
-      const lines = draft.draft.lines.flatMap((line) => {
-        const gross = parseGross(line.gross)
-        return gross == null ? [] : [invoiceLineFromDraft(line, gross, draft.draft.discountPercent)]
-      })
-      if (lines.length !== draft.draft.lines.length) continue
-      const year = Number(draft.draft.issuedOn.slice(0, 4))
-      const serial = nextSerial(ledger.sequence, year, ledger.invoices)
-      ledger.sequence[year] = serial + 1
-      ledger.invoices.push({
-        id: randomUUID(),
-        number: invoiceNumber(year, serial),
-        issuedOn: draft.draft.issuedOn,
-        dueOn: draft.draft.dueOn,
-        periodFrom: draft.draft.periodFrom,
-        periodTo: draft.draft.periodTo,
-        periodLabel: draft.draft.periodLabel,
+      if (missing.length === 0) continue
+      waiting.push({
         customerName: draft.draft.customerName,
-        customerLines: draft.draft.customerLines,
-        lines,
-        comment: "",
-        source: "subscription",
-        taxMode: "included",
-        segment: draft.draft.segment,
+        periodLabel: draft.draft.periodLabel,
+        reason: missing.map((line) => `${line.name}: ${line.note || "нет цены"}`).join("; "),
+        segment,
       })
-      created += 1
     }
   }
-  if (created > 0) await persistLedger(ledger)
-  return { created, waiting }
+  return { created: 0, waiting }
 }
 
 export async function buildInvoiceDraft(input: {
@@ -286,9 +292,19 @@ export async function buildInvoiceDraft(input: {
     const message = error instanceof Error ? error.message : "Не удалось прочитать данные"
     return { ok: false, error: message }
   }
-  const [portals, eveningOrders] = await Promise.all([listB2bPortals(), listEveningOrders()])
+  const [portals, eveningOrders, ledger] = await Promise.all([
+    listB2bPortals(),
+    listEveningOrders(),
+    loadLedger(),
+  ])
   return await composeInvoiceDraft(
-    { subscribers, portals, eveningOrders, index: priceIndex(catalog) },
+    {
+      subscribers,
+      portals,
+      eveningOrders,
+      index: priceIndex(catalog),
+      remembered: rememberedUnitPrices(ledger.invoices),
+    },
     input.clientKey,
     input.from,
     input.to,
@@ -301,12 +317,15 @@ async function composeInvoiceDraft(
     portals: Awaited<ReturnType<typeof listB2bPortals>>
     eveningOrders: Awaited<ReturnType<typeof listEveningOrders>>
     index: ReturnType<typeof priceIndex>
+    remembered: Map<string, Map<string, number>>
   },
   clientKeyValue: string,
   from: string,
   to: string,
 ): Promise<{ ok: true; draft: InvoiceDraft } | { ok: false; error: string }> {
-  const { subscribers, portals, eveningOrders, index } = context
+  const { subscribers, portals, eveningOrders, index, remembered } = context
+  const priceLists = await readBakeryPrices()
+  const knownPrices = remembered.get(clientKeyValue) ?? new Map<string, number>()
   const closures = await readClosureStore()
   const named = subscribers.filter((subscriber) => clientKey(subscriber.name) === clientKeyValue)
   if (named.length === 0) return { ok: false, error: "Клиент не найден." }
@@ -318,11 +337,31 @@ async function composeInvoiceDraft(
   const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
   const hotelIds = kockartzHotelIds(portals)
   const deliveryDays = new Set<string>()
+  let deliveryUnitsTotal = 0
+  function addDeliveryDay(date: string, lines: Array<{ name: string; quantity: number; article?: string }>) {
+    deliveryDays.add(date)
+    deliveryUnitsTotal += deliveryUnits(lines)
+  }
   const buckets = new Map<
     string,
-    { key: string; name: string; quantity: number; quotes: Quote[]; missing: boolean }
+    { key: string; name: string; quantity: number; quotes: Quote[]; missing: boolean; sheetMiss: string }
   >()
   const active: Subscriber[] = []
+  const portalName = new Map<string, string>()
+  for (const portal of portals) {
+    const owner = subscribers.find((item) => item.id === portal.subscriberId)
+    if (owner) portalName.set(owner.name.trim().toLocaleLowerCase("ru"), portal.bakery)
+  }
+  function splitMossDelivery(card: Subscriber) {
+    const name = card.name.trim().toLocaleLowerCase("ru")
+    if (portalName.get(name) !== "Moss") return false
+    const addresses = new Set(
+      subscribers
+        .filter((item) => !item.archivedAt && item.name.trim().toLocaleLowerCase("ru") === name)
+        .map((item) => item.address.trim().toLocaleLowerCase("ru")),
+    )
+    return addresses.size > 1
+  }
 
   function addProduct(product: SubscriberProduct, times: number, hint: string) {
     if (product.quantity <= 0 || times <= 0) return
@@ -331,11 +370,33 @@ async function composeInvoiceDraft(
     const article = normalizeArticle(described.article || product.article || "")
     const key = article ? `product:${article}:${normalizeName(name)}` : `product:${normalizeName(name)}`
     const vendor = described.bakery || hint
-    const quotes = quotesFor(index, product, vendor)
-    const bucket = buckets.get(key) ?? { key, name, quantity: 0, quotes: [], missing: false }
+    const listed = quotesFor(index, product, vendor)
+    const given = GIVEN_ARTICLE_PRICES[article]
+    const stated =
+      CUSTOMER_PRODUCT_PRICES[clientKeyValue]?.[normalizeName(product.name)] ?? statedProductPrice(product.name)
+    const sheet = sheetQuote(priceLists, vendor, name)
+    const quotes =
+      sheet.kind === "price"
+        ? [{ vendor: sheet.bakery, price: sheet.price }]
+        : sheet.kind === "miss"
+          ? []
+          : stated != null
+            ? [{ vendor: "", price: stated }]
+            : listed.length > 0 || given == null
+              ? listed
+              : [{ vendor: "", price: given }]
+    const bucket = buckets.get(key) ?? { key, name, quantity: 0, quotes: [], missing: false, sheetMiss: "" }
     bucket.quantity += product.quantity * times
-    if (quotes.length === 0) bucket.missing = true
-    else bucket.quotes.push(...quotes)
+    if (sheet.kind === "price") {
+      bucket.sheetMiss = ""
+      bucket.quotes.push(...quotes)
+    } else if (sheet.kind === "miss") {
+      if (bucket.quotes.length === 0) bucket.sheetMiss = sheet.bakery
+    } else if (quotes.length === 0) {
+      bucket.missing = true
+    } else {
+      bucket.quotes.push(...quotes)
+    }
     buckets.set(key, bucket)
   }
 
@@ -345,32 +406,69 @@ async function composeInvoiceDraft(
       let ordered = false
       for (let date = from; date <= to; date = addDays(date, 1)) {
         const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-        if (lines.length === 0 || lieferscheinClosed(lines, date, closures)) continue
+        if (lines.length === 0 || lieferscheinClosed(lines, date, closures) || dayIsPaused(card.pauses, date)) continue
         ordered = true
-        deliveryDays.add(date)
+        addDeliveryDay(date, lines)
         for (const line of lines) addProduct(line, 1, "Kockartz")
       }
       if (ordered) active.push(card)
       continue
     }
 
-    const dates = card.deliveryDates.filter(
-      (date) => date >= from && date <= to && !subscriberClosedOn(card, date, closures),
-    )
-    if (dates.length > 0) {
-      active.push(card)
-      for (const date of dates) deliveryDays.add(date)
-      for (const product of card.products) addProduct(product, dates.length, hint)
+    if (splitMossDelivery(card)) {
+      const dates = card.deliveryDates.filter(
+        (date) => date >= from && date <= to && !subscriberClosedOn(card, date, closures) && !dayIsPaused(card.pauses, date),
+      )
+      const standing = new Set(dates)
+      let ordered = false
+      for (const date of dates) {
+        const evening = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
+        if (evening.length > 0 && lieferscheinClosed(evening, date, closures)) continue
+        const lines = evening.length > 0 ? evening : card.products
+        if (lines.length === 0) continue
+        ordered = true
+        addDeliveryDay(date, lines)
+        for (const line of lines) addProduct(line, 1, hint || "Moss")
+      }
+      for (let date = from; date <= to; date = addDays(date, 1)) {
+        if (standing.has(date) || dayIsPaused(card.pauses, date)) continue
+        const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
+        if (lines.length === 0 || lieferscheinClosed(lines, date, closures)) continue
+        ordered = true
+        addDeliveryDay(date, lines)
+        for (const line of lines) addProduct(line, 1, "Moss")
+      }
+      if (ordered) active.push(card)
+      continue
     }
+
+    const dates = card.deliveryDates.filter(
+      (date) => date >= from && date <= to && !subscriberClosedOn(card, date, closures) && !dayIsPaused(card.pauses, date),
+    )
+    const standingDates: string[] = []
+    if (dates.length > 0) active.push(card)
+    for (const date of dates) {
+      const evening = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
+      if (evening.length > 0 && lieferscheinClosed(evening, date, closures)) continue
+      const lines = evening.length > 0 ? evening : card.products
+      if (lines.length === 0) continue
+      addDeliveryDay(date, lines)
+      if (evening.length > 0) {
+        for (const line of lines) addProduct(line, 1, hint)
+      } else {
+        standingDates.push(date)
+      }
+    }
+    for (const product of card.products) addProduct(product, standingDates.length, hint)
     if (portalBakery.get(card.id) !== "Moss") continue
     const standing = new Set(dates)
     let extra = false
     for (let date = from; date <= to; date = addDays(date, 1)) {
-      if (standing.has(date)) continue
+      if (standing.has(date) || dayIsPaused(card.pauses, date)) continue
       const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
       if (lines.length === 0 || lieferscheinClosed(lines, date, closures)) continue
       extra = true
-      deliveryDays.add(date)
+      addDeliveryDay(date, lines)
       for (const line of lines) addProduct(line, 1, "Moss")
     }
     if (extra && !active.includes(card)) active.push(card)
@@ -398,12 +496,23 @@ async function composeInvoiceDraft(
   const lines: InvoiceDraft["lines"] = [...buckets.values()].map((bucket) => {
     const prices = uniqueQuotes(bucket.quotes)
     const ready = !bucket.missing && prices.length === 1
+    const known = prices.length === 0 ? knownPrices.get(normalizeName(bucket.name)) : undefined
     return {
       key: bucket.key,
       name: bucket.name,
       quantity: bucket.quantity,
-      gross: ready && prices[0] ? formatGrossInput(prices[0].price) : "",
-      note: ready ? "" : priceNote(bucket.missing, prices),
+      gross: bucket.sheetMiss
+        ? ""
+        : ready && prices[0]
+          ? formatGrossInput(prices[0].price)
+          : known == null
+            ? ""
+            : formatGrossInput(known),
+      note: bucket.sheetMiss
+        ? `Нет в прайсе ${bucket.sheetMiss}.`
+        : ready || known != null
+          ? ""
+          : priceNote(bucket.missing, prices),
     }
   })
 
@@ -414,7 +523,7 @@ async function composeInvoiceDraft(
   lines.push({
     key: "versand",
     name: "Versand",
-    quantity: days.length,
+    quantity: deliveryUnitsTotal > 0 ? deliveryUnitsTotal : days.length,
     gross: deliveryPrices.length === 1 && deliveryPrices[0] != null ? formatGrossInput(deliveryPrices[0]) : "",
     note:
       deliveryPrices.length === 1
@@ -462,15 +571,36 @@ export async function saveInvoice(input: {
   to: string
   prices: Record<string, string>
   discountPercent: number
+  customerName: string
+  extras: Array<{ name: string; quantity: number; gross: string }>
 }): Promise<{ ok: true; invoice: Invoice } | { ok: false; error: string }> {
   const built = await buildInvoiceDraft(input)
   if (!built.ok) return built
   if (!Number.isFinite(input.discountPercent) || input.discountPercent < 0 || input.discountPercent > 100) {
     return { ok: false, error: "Укажите скидку от 0 до 100." }
   }
+  const customerName = input.customerName.trim()
+  if (!customerName) return { ok: false, error: "Укажите имя." }
 
   const lines: InvoiceLine[] = []
-  for (const line of built.draft.lines) {
+  const versand = built.draft.lines.filter((line) => line.key === "versand")
+  const products = built.draft.lines.filter((line) => line.key !== "versand")
+  for (const line of products) {
+    const gross = parseGross(input.prices[line.key] ?? "")
+    if (gross == null) return { ok: false, error: `Укажите цену: ${line.name}.` }
+    lines.push(invoiceLineFromDraft(line, gross, input.discountPercent))
+  }
+  for (const extra of input.extras) {
+    const name = extra.name.trim()
+    if (!name) return { ok: false, error: "Укажите название дополнительной позиции." }
+    if (!Number.isInteger(extra.quantity) || extra.quantity < 1 || extra.quantity > 9999) {
+      return { ok: false, error: `Укажите количество: ${name}.` }
+    }
+    const gross = parseGross(extra.gross)
+    if (gross == null) return { ok: false, error: `Укажите цену: ${name}.` }
+    lines.push(invoiceLineFromDraft({ key: "extra", name, quantity: extra.quantity }, gross, input.discountPercent))
+  }
+  for (const line of versand) {
     const gross = parseGross(input.prices[line.key] ?? "")
     if (gross == null) return { ok: false, error: `Укажите цену: ${line.name}.` }
     lines.push(invoiceLineFromDraft(line, gross, input.discountPercent))
@@ -488,7 +618,7 @@ export async function saveInvoice(input: {
     periodFrom: built.draft.periodFrom,
     periodTo: built.draft.periodTo,
     periodLabel: built.draft.periodLabel,
-    customerName: built.draft.customerName,
+    customerName,
     customerLines: built.draft.customerLines,
     lines,
     comment: "",
@@ -497,6 +627,118 @@ export async function saveInvoice(input: {
     segment: built.draft.segment,
   }
   ledger.invoices.push(invoice)
+  await persistLedger(ledger)
+  return { ok: true, invoice }
+}
+
+export async function saveUploadedAmazonInvoice(input: {
+  from: string
+  to: string
+  segment: "b2c" | "b2b"
+  lines: Array<{ name: string; quantity: number; amount: number }>
+  customerName?: string
+  customerLines?: string[]
+  issuedOn?: string
+  orderNumber?: string
+}): Promise<{ ok: true; invoice: Invoice; already: boolean } | { ok: false; error: string }> {
+  if (input.segment !== "b2c" && input.segment !== "b2b") return { ok: false, error: "Выберите B2C или B2B." }
+  const from = isIsoDate(input.from) ? input.from : ""
+  const to = isIsoDate(input.to) ? input.to : ""
+  if (!from || !to || from > to) return { ok: false, error: "Укажите период счёта." }
+  const orderNumber = (input.orderNumber ?? "").trim()
+  if (orderNumber && !/^\d{3}-\d{7}-\d{7}$/.test(orderNumber)) {
+    return { ok: false, error: "Не вижу номер заказа Amazon." }
+  }
+  const customerName = (input.customerName ?? "Amazon").replace(/\s+/g, " ").trim().slice(0, 160)
+  if (!customerName) return { ok: false, error: "Укажите имя покупателя." }
+  const customerLines = (input.customerLines ?? ["amazon.de"])
+    .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 160))
+    .filter(Boolean)
+    .slice(0, 6)
+  if (input.lines.length === 0 || input.lines.length > 200) {
+    return { ok: false, error: "В отчёте нет товаров для счёта." }
+  }
+  const lines: InvoiceLine[] = []
+  for (const line of input.lines) {
+    const name = line.name.replace(/\s+/g, " ").trim()
+    if (!name || name.length > 240) return { ok: false, error: "В строке нет названия товара." }
+    if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99999) {
+      return { ok: false, error: `Укажите количество: ${name}.` }
+    }
+    if (!Number.isFinite(line.amount) || line.amount <= 0) return { ok: false, error: `Укажите сумму: ${name}.` }
+    const amount = roundMoney(line.amount)
+    lines.push({
+      name,
+      quantity: line.quantity,
+      unitNet: roundMoney(amount / line.quantity),
+      tax: null,
+      amount,
+      discountPercent: null,
+    })
+  }
+  const id = orderNumber
+    ? `amazon:order:${orderNumber}`
+    : `amazon:report:${createHash("sha256")
+        .update(lines.map((line) => `${line.name}|${line.quantity}|${line.amount}`).join("\n"))
+        .digest("hex")
+        .slice(0, 20)}`
+  const ledger = await loadLedger()
+  const existing = ledger.invoices.find((invoice) => invoice.id === id)
+  if (existing) return { ok: true, invoice: existing, already: true }
+  const documentDate = isIsoDate(input.issuedOn ?? "") ? (input.issuedOn as string) : ""
+  const issuedOn = documentDate || to
+  const periodFrom = documentDate || from
+  const periodTo = documentDate || to
+  const year = Number(issuedOn.slice(0, 4))
+  const serial = nextSerial(ledger.sequence, year, ledger.invoices)
+  ledger.sequence[year] = serial + 1
+  const invoice: Invoice = {
+    id,
+    number: invoiceNumber(year, serial),
+    issuedOn,
+    dueOn: addDays(issuedOn, 7),
+    periodFrom,
+    periodTo,
+    periodLabel: formatPeriod(periodFrom, periodTo),
+    customerName,
+    customerLines: customerLines.length > 0 ? customerLines : ["amazon.de"],
+    lines,
+    comment: orderNumber ? `Amazon Bestellung ${orderNumber}` : "Amazon, Verkäufe nach Erstattungen",
+    source: "amazon",
+    taxMode: "included",
+    segment: input.segment,
+  }
+  ledger.invoices.push(invoice)
+  await persistLedger(ledger)
+  return { ok: true, invoice, already: false }
+}
+
+export async function updateInvoice(input: {
+  id: string
+  customerName: string
+  lines: Array<{ name: string; quantity: number; gross: string; discountPercent: number }>
+}): Promise<{ ok: true; invoice: Invoice } | { ok: false; error: string }> {
+  const customerName = input.customerName.trim()
+  if (!customerName) return { ok: false, error: "Укажите имя." }
+  if (input.lines.length === 0) return { ok: false, error: "В счёте нужна хотя бы одна позиция." }
+  const ledger = await loadLedger()
+  const invoice = ledger.invoices.find((item) => item.id === input.id)
+  if (!invoice || invoice.source !== "subscription") return { ok: false, error: "Счёт не найден." }
+
+  const lines: InvoiceLine[] = []
+  for (const line of input.lines) {
+    const name = line.name.trim()
+    if (!name) return { ok: false, error: "Укажите название позиции." }
+    if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 9999) {
+      return { ok: false, error: `Укажите количество: ${name}.` }
+    }
+    const gross = parseGross(line.gross)
+    if (gross == null) return { ok: false, error: `Укажите цену: ${name}.` }
+    const discount = normalizeName(name) === "versand" ? 0 : line.discountPercent
+    lines.push(lineFromGross(name, line.quantity, gross, discount))
+  }
+  invoice.customerName = customerName
+  invoice.lines = lines
   await persistLedger(ledger)
   return { ok: true, invoice }
 }
@@ -512,21 +754,41 @@ export async function removeInvoice(id: string) {
 }
 
 function lieferscheinClosed(
-  lines: Array<{ article: string }>,
+  lines: Array<{ article?: string }>,
   date: string,
   closures: Awaited<ReturnType<typeof readClosureStore>>,
 ) {
-  const closed = closedBakeriesOn(date, closures)
-  if (closed.size === 0) return false
-  const codes = lines.flatMap((line) => {
-    const code = bakeryCodeForArticle(line.article)
-    return code ? [code] : []
-  })
-  return codes.length > 0 && codes.every((code) => closed.has(code))
+  return deliveryDayClosed(lines, date, closures)
+}
+
+function statedProductPrice(name: string) {
+  const normalized = normalizeName(name)
+  const sliced = /\bgeschnitten\b|\bgeschn\b|\bschnitt\b/.test(normalized)
+  const base = normalized.replace(/\bgeschnitten\b|\bgeschn\b|\bschnitt\b/g, " ").replace(/\s+/g, " ").trim()
+  const price = STATED_PRODUCT_PRICES[base]
+  if (price == null) return undefined
+  if (sliced && SLICED_BASES.includes(base)) return roundMoney(price + 0.5)
+  return price
 }
 
 function clientKey(name: string) {
   return name.trim().toLocaleLowerCase("ru")
+}
+
+function rememberedUnitPrices(invoices: Invoice[]) {
+  const byClient = new Map<string, Map<string, number>>()
+  const ordered = [...invoices].sort(
+    (left, right) => left.issuedOn.localeCompare(right.issuedOn) || invoiceOrder(left.number) - invoiceOrder(right.number),
+  )
+  for (const invoice of ordered) {
+    const prices = byClient.get(clientKey(invoice.customerName)) ?? new Map<string, number>()
+    for (const line of invoice.lines) {
+      if (normalizeName(line.name) === "versand" || line.unitNet == null) continue
+      prices.set(normalizeName(line.name), line.unitNet)
+    }
+    byClient.set(clientKey(invoice.customerName), prices)
+  }
+  return byClient
 }
 
 function priceIndex(catalog: CatalogProduct[]) {
@@ -649,7 +911,10 @@ async function loadLedger(): Promise<Ledger> {
   const remote = parseLedger(remoteText)
   const invoices = new Map<string, Invoice>()
   for (const invoice of [...remote.invoices, ...local.invoices]) {
-    const key = `${clientKey(invoice.customerName)}|${invoice.periodFrom}|${invoice.periodTo}`
+    const key =
+      invoice.source === "amazon"
+        ? `amazon|${invoice.id}`
+        : `${clientKey(invoice.customerName)}|${invoice.periodFrom}|${invoice.periodTo}`
     const current = invoices.get(key)
     if (!current) invoices.set(key, invoice)
     else if (invoice.sentAt && !current.sentAt) invoices.set(key, invoice)
@@ -752,11 +1017,12 @@ function parseInvoice(value: unknown): Invoice | null {
     customerLines: Array.isArray(record.customerLines) ? record.customerLines.map(String) : [],
     lines,
     comment: record.comment ? String(record.comment) : "",
-    source: "subscription",
+    source: record.source === "amazon" ? "amazon" : record.source === "example" ? "example" : "subscription",
     taxMode: record.taxMode === "separate" ? "separate" : "included",
     segment: record.segment === "b2b" || record.segment === "b2c" ? record.segment : undefined,
     sentAt: record.sentAt ? String(record.sentAt) : null,
     sentTo: record.sentTo ? String(record.sentTo) : "",
+    ...(record.paid === true ? { paid: true } : {}),
   }
 }
 

@@ -3,9 +3,9 @@ import type { Metadata } from "next"
 export const metadata: Metadata = {
   title: {
     template: "%s · Printen",
-    default: "Учёт Printen",
+    default: "Anmeldung",
   },
-  description: "Учёт Printen",
+  description: "Zugang für Printen",
   manifest: "/printen.webmanifest",
   icons: {
     icon: [{ url: "/brand/brotli-mark.png", type: "image/png" }],

@@ -1,8 +1,10 @@
 "use client"
 
 import { useActionState } from "react"
+import Link from "next/link"
 
 import { loginB2b } from "@/app/order/login/actions"
+import { PasswordField } from "@/components/password-field"
 import { buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "cn"
@@ -17,7 +19,7 @@ export function B2bLoginForm({ next }: { next: string }) {
         E-Mail
         <Input
           name="login"
-          type="email"
+          type="text"
           autoComplete="username"
           autoCapitalize="none"
           required
@@ -26,14 +28,20 @@ export function B2bLoginForm({ next }: { next: string }) {
       </label>
       <label className="flex flex-col gap-1.5 text-sm">
         Passwort
-        <Input
+        <PasswordField
           name="password"
-          type="password"
           autoComplete="current-password"
           required
-          className="h-12 text-base"
+          showLabel="Passwort anzeigen"
+          hideLabel="Passwort verbergen"
         />
       </label>
+      <Link
+        href={next ? `/order/forgot?next=${encodeURIComponent(next)}` : "/order/forgot"}
+        className="-mt-2 text-sm text-muted-foreground underline"
+      >
+        Passwort vergessen
+      </Link>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <button
         type="submit"

@@ -92,6 +92,22 @@ export function closedBakeriesOn(isoDate: string, store: ClosureStore) {
   return new Set(CLOSED_BY_MONTH_DAY.get(key) ?? [])
 }
 
+export function deliveryDayClosed(
+  lines: Array<{ article?: string }>,
+  isoDate: string,
+  store: ClosureStore,
+) {
+  if (store.blocked.includes(isoDate)) return true
+  const closed = closedBakeriesOn(isoDate, store)
+  if (closed.size === 0) return false
+  const codes = lines.flatMap((line) => {
+    const code = bakeryCodeForArticle(line.article ?? "")
+    return code ? [code] : []
+  })
+  if (codes.length === 0) return closed.size === BAKERY_CODES.length
+  return codes.every((code) => closed.has(code))
+}
+
 export function subscriberClosedOn(subscriber: Subscriber, isoDate: string, store: ClosureStore) {
   if (store.blocked.includes(isoDate)) return true
   const closed = closedBakeriesOn(isoDate, store)

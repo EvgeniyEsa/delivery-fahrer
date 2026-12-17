@@ -2,14 +2,11 @@ import { extractTextItems, getDocumentProxy } from "unpdf"
 
 type TextItem = Awaited<ReturnType<typeof extractTextItems>>["items"][number][number]
 
-const MAX_PAGES = 8
-
 export async function invoiceRowsFromPdf(bytes: Uint8Array) {
   if (bytes.length < 5 || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") {
     throw new Error("not-pdf")
   }
   const pdf = await getDocumentProxy(bytes)
-  if (pdf.numPages > MAX_PAGES) throw new Error("too-many-pages")
   const extracted = await extractTextItems(pdf)
   return extracted.items.flatMap((page) => rowsFromItems(page))
 }

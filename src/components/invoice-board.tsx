@@ -1,19 +1,22 @@
 "use client"
 
-import { useState, useTransition, type FormEvent } from "react"
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react"
 import { Folder } from "lucide-react"
 
-import { createInvoice, deleteInvoice, prepareInvoiceDraft, sendMonthlyInvoices } from "@/app/(dashboard)/invoices/actions"
+import { createInvoice, deleteInvoice, prepareInvoiceDraft, reviseInvoice, sendMonthlyInvoices } from "@/app/(dashboard)/invoices/actions"
+import { AmazonInvoiceUpload } from "@/components/amazon-invoice-upload"
 import { InvoiceDocument } from "@/components/invoice-document"
+import { MonthOrderTable } from "@/components/month-order-table"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
   formatEuro,
+  formatGrossInput,
   invoiceLineFromDraft,
+  lineFromGross,
   invoiceTotals,
   parseGross,
-  parsePercent,
   type Invoice,
   type InvoiceDraft,
 } from "@/lib/invoice-math"
@@ -59,34 +62,91 @@ export function InvoiceBoard({
   const [draft, setDraft] = useState<InvoiceDraft | null>(null)
   const [discount, setDiscount] = useState("")
   const [prices, setPrices] = useState<Record<string, string>>({})
+  const [customerName, setCustomerName] = useState("")
+  const [extras, setExtras] = useState<ExtraLine[]>([])
+  const [editing, setEditing] = useState<InvoiceEdit | null>(null)
   const [selected, setSelected] = useState("")
   const [extra, setExtra] = useState<Invoice[]>([])
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [error, setError] = useState("")
   const [newestFirst, setNewestFirst] = useState(true)
   const [pending, startTransition] = useTransition()
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    const saved = readInvoiceWork()
+    if (saved) {
+      setSegment(saved.segment)
+      setClientKey(saved.clientKey)
+      setFrom(saved.from)
+      setTo(saved.to)
+      setDraft(saved.draft)
+      setDiscount(saved.discount)
+      setPrices(saved.prices)
+      setCustomerName(saved.customerName)
+      setExtras(saved.extras)
+      const editingLeft = saved.editing && invoices.some((invoice) => invoice.id === saved.editing?.id) ? saved.editing : null
+      const selectedLeft =
+        saved.selected === "draft" || invoices.some((invoice) => invoice.id === saved.selected)
+          ? saved.selected
+          : saved.draft
+            ? "draft"
+            : ""
+      setEditing(editingLeft)
+      setSelected(selectedLeft)
+    }
+    setReady(true)
+  }, [])
+
+  useEffect(() => {
+    if (!ready) return
+    writeInvoiceWork({
+      segment,
+      clientKey,
+      from,
+      to,
+      draft,
+      discount,
+      prices,
+      customerName,
+      extras,
+      editing,
+      selected,
+    })
+  }, [ready, segment, clientKey, from, to, draft, discount, prices, customerName, extras, editing, selected])
 
   const known = new Set(invoices.map((invoice) => invoice.id))
-  const saved = [...invoices, ...extra.filter((invoice) => !known.has(invoice.id))].filter(
-    (invoice) => !removed.has(invoice.id),
-  )
+  const overrides = new Map(extra.map((invoice) => [invoice.id, invoice]))
+  const saved = [
+    ...invoices.map((invoice) => overrides.get(invoice.id) ?? invoice),
+    ...extra.filter((invoice) => !known.has(invoice.id)),
+  ].filter((invoice) => !removed.has(invoice.id))
   const segmentClients = clients.filter((client) => client.segment === segment)
   const segmentInvoices = saved.filter((invoice) => invoiceSegment(invoice, clients) === segment)
   const segmentWaiting = waiting.filter((item) => item.segment === segment)
   const segmentMailing = {
     ...mailing,
-    items: mailing.items.filter((item) => {
+    items: mailing.items.flatMap((item) => {
       const invoice = saved.find((entry) => entry.id === item.id)
-      return invoice ? invoiceSegment(invoice, clients) === segment : false
+      if (!invoice || invoiceSegment(invoice, clients) !== segment) return []
+      return [{
+        ...item,
+        issuedOn: invoice.issuedOn,
+        periodLabel: invoice.periodLabel,
+        paid: invoice.paid === true,
+      }]
     }),
   }
-  const discountPercent = parsePercent(discount)
-  const preview = draft ? draftInvoice(draft, prices, nextNumber, discountPercent ?? 0) : null
+  const preview = draft
+    ? draftInvoice(draft, prices, draft.discountPercent, draft.customerName, [])
+    : null
   const picked =
     selected === "draft" && preview
       ? preview
       : saved.find((invoice) => invoice.id === selected) ?? null
   const shown = picked && invoiceSegment(picked, clients) === segment ? picked : null
+  const edited = editing && shown && editing.id === shown.id ? invoiceFromEdit(shown, editing) : null
+  const documentInvoice = edited ?? shown
   const missingPrice = draft
     ? draft.lines.filter((line) => parseGross(prices[line.key] ?? "") == null).length
     : 0
@@ -115,18 +175,32 @@ export function InvoiceBoard({
       }
       setDraft(result.draft)
       setPrices(Object.fromEntries(result.draft.lines.map((line) => [line.key, line.gross])))
+      setCustomerName(result.draft.customerName)
+      setExtras([])
       setDiscount(result.draft.discountPercent > 0 ? String(result.draft.discountPercent).replace(".", ",") : "")
+      setSelected("draft")
+    })
+  }
+
+  function refreshDraft() {
+    if (!draft) return
+    setError("")
+    startTransition(async () => {
+      const result = await prepareInvoiceDraft({ clientKey, from, to })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setDraft(result.draft)
+      setPrices(Object.fromEntries(result.draft.lines.map((line) => [line.key, line.gross])))
+      setCustomerName(result.draft.customerName)
       setSelected("draft")
     })
   }
 
   function save() {
     if (!draft) return
-    const percent = parsePercent(discount)
-    if (percent == null) {
-      setError("Укажите скидку от 0 до 100.")
-      return
-    }
+    if (!window.confirm(`Сохранить счёт? Номер ${nextNumber} присвоится только сейчас.`)) return
     setError("")
     startTransition(async () => {
       const result = await createInvoice({
@@ -134,7 +208,9 @@ export function InvoiceBoard({
         from: draft.from,
         to: draft.to,
         prices,
-        discountPercent: percent,
+        discountPercent: draft.discountPercent,
+        customerName: draft.customerName,
+        extras: [],
       })
       if (!result.ok) {
         setError(result.error)
@@ -142,6 +218,53 @@ export function InvoiceBoard({
       }
       setExtra((current) => [result.invoice, ...current])
       setDraft(null)
+      setSelected(result.invoice.id)
+    })
+  }
+
+  function startEdit(invoice: Invoice) {
+    setEditing({
+      id: invoice.id,
+      name: invoice.customerName,
+      lines: invoice.lines.map((line, index) => ({
+        id: `${invoice.id}-${index}`,
+        name: line.name,
+        quantity: String(line.quantity),
+        price: line.unitNet == null ? "" : formatGrossInput(line.unitNet),
+        discount: line.discountPercent ?? 0,
+      })),
+    })
+    setError("")
+  }
+
+  function updateEditedLine(id: string, patch: Partial<InvoiceEditLine>) {
+    setEditing((current) =>
+      current
+        ? { ...current, lines: current.lines.map((line) => (line.id === id ? { ...line, ...patch } : line)) }
+        : current,
+    )
+  }
+
+  function saveEdit() {
+    if (!editing) return
+    const lines = editing.lines.flatMap((line) => {
+      const quantity = extraQuantity(line.quantity)
+      if (!line.name.trim() || quantity == null) return []
+      return [{ name: line.name, quantity, gross: line.price, discountPercent: line.discount }]
+    })
+    if (lines.length !== editing.lines.length) {
+      setError("У каждой позиции нужны название, количество и цена.")
+      return
+    }
+    setError("")
+    startTransition(async () => {
+      const result = await reviseInvoice({ id: editing.id, customerName: editing.name, lines })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setExtra((current) => [result.invoice, ...current.filter((item) => item.id !== result.invoice.id)])
+      setEditing(null)
       setSelected(result.invoice.id)
     })
   }
@@ -193,29 +316,19 @@ export function InvoiceBoard({
         ))}
       </div>
       <form onSubmit={assemble} className="flex flex-wrap items-end gap-3 print:hidden">
-        <div className="flex min-w-56 flex-1 flex-col gap-1 text-sm">
-          <Label htmlFor="invoice-client">Клиент</Label>
-          <select
-            id="invoice-client"
-            value={clientKey}
-            onChange={(event) => setClientKey(event.target.value)}
-            className="h-8 rounded-lg border border-input bg-background px-2 text-sm"
-          >
-            {segmentClients.map((client) => (
-              <option key={client.key} value={client.key}>
-                {client.number}. {client.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1 text-sm">
-          <Label htmlFor="invoice-from">С</Label>
-          <Input id="invoice-from" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1 text-sm">
-          <Label htmlFor="invoice-to">По</Label>
-          <Input id="invoice-to" type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-        </div>
+        <ClientPicker
+          clients={segmentClients}
+          value={clientKey}
+          onChange={setClientKey}
+        />
+        <InvoicePeriodPicker
+          from={from}
+          to={to}
+          onChange={(nextFrom, nextTo) => {
+            setFrom(nextFrom)
+            setTo(nextTo)
+          }}
+        />
         <Button type="submit" disabled={pending || !segmentClients.some((client) => client.key === clientKey)}>
           Собрать
         </Button>
@@ -223,6 +336,16 @@ export function InvoiceBoard({
           Печать
         </Button>
       </form>
+      <AmazonInvoiceUpload
+        segment={segment}
+        from={from}
+        to={to}
+        nextNumber={nextNumber}
+        onCreated={(invoice) => {
+          setExtra((current) => [invoice, ...current.filter((item) => item.id !== invoice.id)])
+          setSelected(invoice.id)
+        }}
+      />
       {error ? <p className="text-sm text-destructive print:hidden">{error}</p> : null}
       {segmentWaiting.length > 0 ? (
         <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm print:hidden">
@@ -238,7 +361,7 @@ export function InvoiceBoard({
           </ul>
         </div>
       ) : null}
-      <InvoiceMailing mailing={segmentMailing} />
+      <InvoiceMailing mailing={segmentMailing} journal={segment === "b2b"} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-3 print:hidden">
@@ -270,6 +393,13 @@ export function InvoiceBoard({
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
+          <MonthOrderTable
+            clientKey={clientKey}
+            from={from}
+            to={to}
+            enabled={ready}
+            onSaved={refreshDraft}
+          />
           {selected === "draft" && draft ? (
             <div className="flex flex-col gap-3 print:hidden">
               {draft.warnings.map((warning) => (
@@ -277,63 +407,107 @@ export function InvoiceBoard({
                   {warning}
                 </p>
               ))}
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="grid gap-1">
-                  <Label htmlFor="invoice-discount">Скидка на товары, %</Label>
-                  <Input
-                    id="invoice-discount"
-                    value={discount}
-                    inputMode="decimal"
-                    placeholder="0"
-                    className="w-24"
-                    onChange={(event) => setDiscount(event.target.value)}
-                  />
-                </div>
-                <p className="pb-2 text-xs text-muted-foreground">Доставка без скидки.</p>
-              </div>
-              <div className="grid grid-cols-[minmax(0,1fr)_4rem_7rem] gap-2 text-xs text-muted-foreground">
-                <span>Позиция</span>
-                <span className="text-right">Кол-во</span>
-                <span className="text-right">Цена</span>
-              </div>
-              {draft.lines.map((line) => (
-                <div key={line.key} className="grid grid-cols-[minmax(0,1fr)_4rem_7rem] items-center gap-2">
-                  <div className="min-w-0">
-                    <div className="text-sm">{line.name}</div>
-                    {line.note ? <div className="text-xs text-muted-foreground">{line.note}</div> : null}
-                  </div>
-                  <div className="text-right text-sm tabular-nums">{line.quantity}</div>
-                  <Input
-                    value={prices[line.key] ?? ""}
-                    inputMode="decimal"
-                    aria-label={`Цена ${line.name}`}
-                    onChange={(event) =>
-                      setPrices((current) => ({ ...current, [line.key]: event.target.value }))
-                    }
-                  />
-                </div>
-              ))}
+              {draft.lines
+                .filter((line) => line.note)
+                .map((line) => (
+                  <p key={line.key} className="text-sm text-muted-foreground">
+                    {line.name}: {line.note}
+                  </p>
+                ))}
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="button" disabled={pending || missingPrice > 0 || discountPercent == null} onClick={save}>
+                <Button type="button" disabled={pending || missingPrice > 0 || !draft.customerName.trim()} onClick={save}>
                   Сохранить счёт
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Цена как на сайте. Скидка считается от неё и не касается доставки.
+                  Цены из прайса пекарни. После сохранения счёт получит {nextNumber}. Скидка берётся с карточки и не касается доставки.
                 </p>
               </div>
             </div>
           ) : null}
-          {shown ? (
+          {editing && shown && editing.id === shown.id ? (
+            <div className="flex flex-col gap-3 print:hidden">
+              <div className="grid max-w-md gap-1">
+                <Label htmlFor="saved-invoice-name">Имя</Label>
+                <Input
+                  id="saved-invoice-name"
+                  value={editing.name}
+                  onChange={(event) => setEditing((current) => (current ? { ...current, name: event.target.value } : current))}
+                />
+              </div>
+              {editing.lines.map((line) => (
+                <div key={line.id} className="grid grid-cols-[minmax(0,1fr)_4rem_7rem_auto] items-center gap-2">
+                  <Input
+                    value={line.name}
+                    aria-label="Позиция"
+                    onChange={(event) => updateEditedLine(line.id, { name: event.target.value })}
+                  />
+                  <Input
+                    value={line.quantity}
+                    inputMode="numeric"
+                    aria-label="Количество"
+                    className="text-right"
+                    onChange={(event) => updateEditedLine(line.id, { quantity: event.target.value })}
+                  />
+                  <Input
+                    value={line.price}
+                    inputMode="decimal"
+                    aria-label="Цена"
+                    onChange={(event) => updateEditedLine(line.id, { price: event.target.value })}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setEditing((current) =>
+                        current ? { ...current, lines: current.lines.filter((item) => item.id !== line.id) } : current,
+                      )
+                    }
+                  >
+                    Убрать
+                  </Button>
+                </div>
+              ))}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    setEditing((current) =>
+                      current
+                        ? {
+                            ...current,
+                            lines: [...current.lines, { id: `edit-${Date.now()}`, name: "", quantity: "1", price: "", discount: 0 }],
+                          }
+                        : current,
+                    )
+                  }
+                >
+                  Добавить позицию
+                </Button>
+                <Button type="button" disabled={pending || !editing.name.trim()} onClick={saveEdit}>
+                  Сохранить изменения
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                  Отмена
+                </Button>
+              </div>
+            </div>
+          ) : null}
+          {documentInvoice ? (
             <div className="overflow-x-auto">
-              <InvoiceDocument invoice={shown} />
+              <InvoiceDocument invoice={documentInvoice} />
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">
               Соберите счёт: выберите клиента и период.
             </p>
           )}
-          {shown && shown.source === "subscription" && shown.id !== "draft" ? (
-            <div className="print:hidden">
+          {shown && shown.source === "subscription" && shown.id !== "draft" && editing?.id !== shown.id ? (
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => startEdit(shown)}>
+                Изменить
+              </Button>
               <Button type="button" variant="destructive" size="sm" disabled={pending} onClick={() => remove(shown.id)}>
                 Удалить
               </Button>
@@ -343,6 +517,191 @@ export function InvoiceBoard({
       </div>
     </div>
   )
+}
+
+function InvoicePeriodPicker({
+  from,
+  to,
+  onChange,
+}: {
+  from: string
+  to: string
+  onChange: (from: string, to: string) => void
+}) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [month, setMonth] = useState(from.slice(0, 7))
+  const [pendingFrom, setPendingFrom] = useState<string | null>(null)
+  const [hover, setHover] = useState<string | null>(null)
+  const start = pendingFrom
+  const end = pendingFrom && hover && hover !== pendingFrom ? hover : null
+  const rangeStart = end ? (start && start < end ? start : end) : start
+  const rangeEnd = end ? (start && start < end ? end : start) : start
+
+  useEffect(() => {
+    if (!open) return
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+        setPendingFrom(null)
+      }
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== "Escape") return
+      setOpen(false)
+      setPendingFrom(null)
+    }
+    document.addEventListener("mousedown", onPointer)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onPointer)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  function toggle() {
+    setOpen((current) => {
+      const next = !current
+      if (next) setMonth((from || to).slice(0, 7))
+      return next
+    })
+    setPendingFrom(null)
+  }
+
+  function pick(day: string) {
+    if (!pendingFrom) {
+      setPendingFrom(day)
+      return
+    }
+    const nextFrom = pendingFrom <= day ? pendingFrom : day
+    const nextTo = pendingFrom <= day ? day : pendingFrom
+    onChange(nextFrom, nextTo)
+    setPendingFrom(null)
+    setOpen(false)
+  }
+
+  return (
+    <div ref={rootRef} className="relative flex items-end gap-3">
+      <div className="flex flex-col gap-1 text-sm">
+        <Label>С</Label>
+        <button
+          type="button"
+          onClick={toggle}
+          className="h-8 min-w-32 rounded-lg border border-input bg-transparent px-2.5 text-left text-sm tabular-nums"
+        >
+          {formatInvoiceDay(pendingFrom ?? from)}
+        </button>
+      </div>
+      <div className="flex flex-col gap-1 text-sm">
+        <Label>По</Label>
+        <button
+          type="button"
+          onClick={toggle}
+          className="h-8 min-w-32 rounded-lg border border-input bg-transparent px-2.5 text-left text-sm tabular-nums"
+        >
+          {pendingFrom ? "…" : formatInvoiceDay(to)}
+        </button>
+      </div>
+      {open ? (
+        <div className="absolute top-full left-0 z-30 mt-2 w-72 rounded-xl border bg-popover p-3 shadow-lg">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              aria-label="Предыдущий месяц"
+              className="flex size-8 items-center justify-center rounded-lg border text-lg"
+              onClick={() => setMonth((current) => shiftInvoiceMonth(current, -1))}
+            >
+              ‹
+            </button>
+            <p className="text-sm font-medium capitalize">{invoiceMonthTitle(month)}</p>
+            <button
+              type="button"
+              aria-label="Следующий месяц"
+              className="flex size-8 items-center justify-center rounded-lg border text-lg"
+              onClick={() => setMonth((current) => shiftInvoiceMonth(current, 1))}
+            >
+              ›
+            </button>
+          </div>
+          <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+            {["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map((day) => (
+              <div key={day} className="py-1">
+                {day}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1">
+            {invoiceMonthCells(month).map((day, index) => {
+              if (!day) return <div key={`empty-${index}`} />
+              const chosen = Boolean(rangeStart && rangeEnd && day >= rangeStart && day <= rangeEnd)
+              const saved = !pendingFrom && day >= from && day <= to
+              const marked = chosen || saved
+              const endpoint = pendingFrom ? day === rangeStart || day === rangeEnd : day === from || day === to
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  aria-pressed={marked}
+                  aria-label={formatInvoiceDay(day)}
+                  onMouseEnter={() => setHover(day)}
+                  onMouseLeave={() => setHover(null)}
+                  onClick={() => pick(day)}
+                  className={`flex h-8 items-center justify-center rounded-lg text-sm tabular-nums ${
+                    endpoint || (pendingFrom === day && !end)
+                      ? "bg-foreground text-background"
+                      : marked
+                        ? "bg-muted"
+                        : "hover:bg-muted"
+                  }`}
+                >
+                  {Number(day.slice(8))}
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {pendingFrom ? "Теперь выберите дату «По»." : "Сначала дата «С», затем дата «По»."}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function formatInvoiceDay(isoDate: string) {
+  const [year, month, day] = isoDate.split("-")
+  if (!year || !month || !day) return isoDate
+  return `${day}.${month}.${year}`
+}
+
+function invoiceMonthCells(month: string) {
+  const [year, monthNumber] = month.split("-").map(Number)
+  if (!year || !monthNumber) return []
+  const first = new Date(Date.UTC(year, monthNumber - 1, 1))
+  const offset = (first.getUTCDay() + 6) % 7
+  const count = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+  const cells: Array<string | null> = Array.from({ length: offset }, () => null)
+  for (let day = 1; day <= count; day += 1) {
+    cells.push(`${month}-${String(day).padStart(2, "0")}`)
+  }
+  return cells
+}
+
+function shiftInvoiceMonth(month: string, delta: number) {
+  const [year, monthNumber] = month.split("-").map(Number)
+  if (!year || !monthNumber) return month
+  const date = new Date(Date.UTC(year, monthNumber - 1 + delta, 1))
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
+function invoiceMonthTitle(month: string) {
+  const [year, monthNumber] = month.split("-").map(Number)
+  if (!year || !monthNumber) return month
+  return new Intl.DateTimeFormat("ru-RU", {
+    month: "long",
+    year: "numeric",
+    timeZone: "Europe/Berlin",
+  }).format(new Date(Date.UTC(year, monthNumber - 1, 1, 12)))
 }
 
 const MONTHS = [
@@ -360,8 +719,27 @@ const MONTHS = [
   "Декабрь",
 ]
 
+function compactDay(iso: string) {
+  const value = iso.includes("T") ? iso : `${iso}T12:00:00Z`
+  const date = new Date(value)
+  if (!iso || Number.isNaN(date.getTime())) return ""
+  return new Intl.DateTimeFormat("de-DE", {
+    timeZone: "Europe/Berlin",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date)
+}
+
+function sentMark(item: { email: string; sentAt: string | null }) {
+  if (!item.sentAt) return item.email || "нет почты"
+  const when = compactDay(item.sentAt)
+  return item.email ? `отправлен ${when} · ${item.email}` : `отправлен ${when}`
+}
+
 function InvoiceMailing({
   mailing,
+  journal = false,
 }: {
   mailing: {
     year: number
@@ -374,8 +752,12 @@ function InvoiceMailing({
       customerName: string
       email: string
       sentAt: string | null
+      issuedOn?: string
+      periodLabel?: string
+      paid?: boolean
     }>
   }
+  journal?: boolean
 }) {
   const [pending, startTransition] = useTransition()
   const [notice, setNotice] = useState("")
@@ -400,7 +782,7 @@ function InvoiceMailing({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-sm font-medium">
-            {mailing.scheduled ? `Рассылка: ${mailing.label}` : `Счета за ${mailing.label}`}
+            {journal ? "Кому отправлено" : mailing.scheduled ? `Рассылка: ${mailing.label}` : `Счета за ${mailing.label}`}
           </div>
           <p className="text-xs text-muted-foreground">
             {mailing.scheduled
@@ -417,11 +799,22 @@ function InvoiceMailing({
       ) : (
         <ul className="flex flex-col gap-1 text-sm">
           {mailing.items.map((item) => (
-            <li key={item.id} className="flex flex-wrap gap-x-3">
+            <li
+              key={item.id}
+              data-paid={item.paid ? "paid" : "unpaid"}
+              className={cn(
+                "flex flex-wrap gap-x-3 rounded-md px-1",
+                item.paid && "bg-green-100 text-green-950",
+              )}
+            >
               <span className="font-medium">{item.number}</span>
+              {journal ? <span>{compactDay(item.issuedOn ?? "")}</span> : null}
               <span>{item.customerName}</span>
-              <span className="text-muted-foreground">
-                {item.sentAt ? "отправлен" : item.email || "нет почты"}
+              {journal && item.periodLabel ? (
+                <span className="text-muted-foreground">{item.periodLabel}</span>
+              ) : null}
+              <span className={cn("text-muted-foreground", item.paid && "text-green-950")}>
+                {sentMark(item)}
               </span>
             </li>
           ))}
@@ -432,6 +825,105 @@ function InvoiceMailing({
       ) : null}
       {notice ? <p className="text-sm text-muted-foreground">{notice}</p> : null}
     </section>
+  )
+}
+
+function ClientPicker({
+  clients,
+  value,
+  onChange,
+}: {
+  clients: Array<{ key: string; number: number; name: string }>
+  value: string
+  onChange: (key: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState("")
+  const root = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+  const selected = clients.find((client) => client.key === value)
+  const needle = query.trim().toLocaleLowerCase("ru")
+  const visible = clients.filter((client) => {
+    if (!needle) return true
+    return `${client.number}. ${client.name}`.toLocaleLowerCase("ru").includes(needle)
+  })
+
+  useEffect(() => {
+    if (!open) return
+    search.current?.focus()
+    function onPointer(event: MouseEvent) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("mousedown", onPointer)
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.removeEventListener("mousedown", onPointer)
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [open])
+
+  return (
+    <div ref={root} className="relative flex min-w-56 flex-1 flex-col gap-1 text-sm">
+      <Label htmlFor="invoice-client">Клиент</Label>
+      <button
+        id="invoice-client"
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => {
+          setQuery("")
+          setOpen((current) => !current)
+        }}
+        className="h-8 rounded-lg border border-input bg-background px-2 text-left text-sm"
+      >
+        {selected ? `${selected.number}. ${selected.name}` : "Выберите клиента"}
+      </button>
+      {open ? (
+        <div className="absolute top-full z-30 mt-1 flex max-h-80 w-full min-w-64 flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-md">
+          <div className="border-b p-2">
+            <Input
+              ref={search}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.preventDefault()
+              }}
+              placeholder="Имя или номер"
+              aria-label="Поиск клиента"
+              className="h-8"
+            />
+          </div>
+          <ul role="listbox" className="overflow-y-auto py-1">
+            {visible.length === 0 ? (
+              <li className="px-3 py-2 text-muted-foreground">Никого не нашли.</li>
+            ) : (
+              visible.map((client) => (
+                <li key={client.key}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={client.key === value}
+                    onClick={() => {
+                      onChange(client.key)
+                      setOpen(false)
+                    }}
+                    className={cn(
+                      "w-full px-3 py-1.5 text-left hover:bg-muted",
+                      client.key === value && "bg-muted font-medium",
+                    )}
+                  >
+                    {client.number}. {client.name}
+                  </button>
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -565,32 +1057,164 @@ function InvoicePick({
   )
 }
 
+type InvoiceEditLine = {
+  id: string
+  name: string
+  quantity: string
+  price: string
+  discount: number
+}
+
+type InvoiceEdit = {
+  id: string
+  name: string
+  lines: InvoiceEditLine[]
+}
+
+function invoiceFromEdit(invoice: Invoice, editing: InvoiceEdit): Invoice {
+  return {
+    ...invoice,
+    customerName: editing.name.trim() || invoice.customerName,
+    lines: editing.lines.map((line) => {
+      const quantity = extraQuantity(line.quantity)
+      const gross = parseGross(line.price)
+      if (!line.name.trim() || quantity == null || gross == null) {
+        return { name: line.name || "…", quantity: quantity ?? 0, unitNet: null, tax: null, amount: null }
+      }
+      const discount = line.name.trim().toLocaleLowerCase("de-DE") === "versand" ? 0 : line.discount
+      return lineFromGross(line.name.trim(), quantity, gross, discount)
+    }),
+  }
+}
+
+type ExtraLine = {
+  id: string
+  name: string
+  quantity: string
+  price: string
+}
+
+function extraQuantity(value: string) {
+  const quantity = Number(value.trim().replace(",", "."))
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) return null
+  return quantity
+}
+
 function draftInvoice(
   draft: InvoiceDraft,
   prices: Record<string, string>,
-  nextNumber: string,
   discountPercent: number,
+  customerName: string,
+  extras: Array<{ name: string; quantity: number; gross: number }>,
 ): Invoice {
+  const priced = draft.lines.map((line) => {
+    const gross = parseGross(prices[line.key] ?? "")
+    if (gross == null) {
+      return { key: line.key, line: { name: line.name, quantity: line.quantity, unitNet: null, tax: null, amount: null } }
+    }
+    return { key: line.key, line: invoiceLineFromDraft(line, gross, discountPercent) }
+  })
+  const added = extras.map((extra) =>
+    invoiceLineFromDraft({ key: "extra", name: extra.name, quantity: extra.quantity }, extra.gross, discountPercent),
+  )
+  const versandAt = priced.findIndex((item) => item.key === "versand")
+  const lines = priced.map((item) => item.line)
+  if (versandAt === -1) lines.push(...added)
+  else lines.splice(versandAt, 0, ...added)
   return {
     id: "draft",
-    number: nextNumber,
+    number: "Entwurf",
     issuedOn: draft.issuedOn,
     dueOn: draft.dueOn,
     periodFrom: draft.periodFrom,
     periodTo: draft.periodTo,
     periodLabel: draft.periodLabel,
-    customerName: draft.customerName,
+    customerName: customerName.trim() || draft.customerName,
     customerLines: draft.customerLines,
-    lines: draft.lines.map((line) => {
-      const gross = parseGross(prices[line.key] ?? "")
-      if (gross == null) {
-        return { name: line.name, quantity: line.quantity, unitNet: null, tax: null, amount: null }
-      }
-      return invoiceLineFromDraft(line, gross, discountPercent)
-    }),
+    lines,
     comment: "",
     source: "subscription",
     taxMode: "included",
     segment: draft.segment,
   }
+}
+
+const INVOICE_WORK_KEY = "rechnung-draft"
+
+type InvoiceWork = {
+  segment: "b2c" | "b2b"
+  clientKey: string
+  from: string
+  to: string
+  draft: InvoiceDraft | null
+  discount: string
+  prices: Record<string, string>
+  customerName: string
+  extras: ExtraLine[]
+  editing: InvoiceEdit | null
+  selected: string
+}
+
+function readInvoiceWork(): InvoiceWork | null {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(INVOICE_WORK_KEY) ?? "")
+    if (!parsed || typeof parsed !== "object") return null
+    const work = parsed as Partial<InvoiceWork>
+    if (work.segment !== "b2c" && work.segment !== "b2b") return null
+    if (typeof work.clientKey !== "string" || typeof work.from !== "string" || typeof work.to !== "string") return null
+    if (typeof work.discount !== "string" || typeof work.customerName !== "string" || typeof work.selected !== "string") return null
+    if (!work.prices || typeof work.prices !== "object" || Array.isArray(work.prices)) return null
+    if (!Array.isArray(work.extras)) return null
+    if (work.draft != null && !isStoredDraft(work.draft)) return null
+    if (work.editing != null && !isStoredEdit(work.editing)) return null
+    const prices: Record<string, string> = {}
+    for (const [key, value] of Object.entries(work.prices)) {
+      if (typeof value === "string") prices[key] = value
+    }
+    return {
+      segment: work.segment,
+      clientKey: work.clientKey,
+      from: work.from,
+      to: work.to,
+      draft: work.draft ?? null,
+      discount: work.discount,
+      prices,
+      customerName: work.customerName,
+      extras: work.extras.filter(isStoredExtra),
+      editing: work.editing ?? null,
+      selected: work.selected,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeInvoiceWork(work: InvoiceWork) {
+  localStorage.setItem(INVOICE_WORK_KEY, JSON.stringify(work))
+}
+
+function isStoredDraft(value: unknown): value is InvoiceDraft {
+  if (!value || typeof value !== "object") return false
+  const draft = value as Partial<InvoiceDraft>
+  if (typeof draft.clientKey !== "string" || typeof draft.customerName !== "string") return false
+  if (draft.segment !== "b2c" && draft.segment !== "b2b") return false
+  if (typeof draft.issuedOn !== "string" || typeof draft.dueOn !== "string" || typeof draft.periodLabel !== "string") return false
+  if (!Array.isArray(draft.customerLines) || !Array.isArray(draft.warnings) || !Array.isArray(draft.lines)) return false
+  return draft.lines.every((line) => {
+    if (!line || typeof line !== "object") return false
+    const item = line as Partial<InvoiceDraft["lines"][number]>
+    return typeof item.key === "string" && typeof item.name === "string" && typeof item.quantity === "number"
+  })
+}
+
+function isStoredExtra(value: unknown): value is ExtraLine {
+  if (!value || typeof value !== "object") return false
+  const line = value as Partial<ExtraLine>
+  return typeof line.id === "string" && typeof line.name === "string" && typeof line.quantity === "string" && typeof line.price === "string"
+}
+
+function isStoredEdit(value: unknown): value is InvoiceEdit {
+  if (!value || typeof value !== "object") return false
+  const edit = value as Partial<InvoiceEdit>
+  return typeof edit.id === "string" && typeof edit.name === "string" && Array.isArray(edit.lines)
 }

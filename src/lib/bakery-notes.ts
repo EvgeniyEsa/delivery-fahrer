@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { driverPreview, previewPath } from "@/lib/data-scope"
 import { formatDeliveredAt } from "@/lib/delivery-date"
 import type { DriverBakery } from "@/lib/product-photos"
 
@@ -190,8 +191,7 @@ function ensureBucket(url: string, key: string) {
   return bucketReady
 }
 
-async function readRemoteManifest(): Promise<Manifest> {
-  const bytes = await readRemoteFile(MANIFEST)
+function parseManifestBytes(bytes: Uint8Array | null): Manifest {
   if (!bytes) return {}
   try {
     return parseManifest(JSON.parse(new TextDecoder().decode(bytes)))
@@ -200,11 +200,20 @@ async function readRemoteManifest(): Promise<Manifest> {
   }
 }
 
-async function writeRemoteManifest(body: string) {
-  await writeRemoteFile(MANIFEST, new TextEncoder().encode(body), "application/json")
+async function readRemoteManifest(): Promise<Manifest> {
+  if (!driverPreview()) return parseManifestBytes(await fetchNote(MANIFEST))
+  const [prod, preview] = await Promise.all([
+    fetchNote(MANIFEST),
+    fetchNote(previewPath(MANIFEST)),
+  ])
+  return { ...parseManifestBytes(prod), ...parseManifestBytes(preview) }
 }
 
-async function readRemoteFile(notePath: string) {
+async function writeRemoteManifest(body: string) {
+  await writeRemoteFile(previewPath(MANIFEST), new TextEncoder().encode(body), "application/json", false)
+}
+
+async function fetchNote(notePath: string) {
   const cfg = storage()
   if (!cfg || !(await ensureBucket(cfg.url, cfg.key))) return null
   try {
@@ -219,12 +228,25 @@ async function readRemoteFile(notePath: string) {
   }
 }
 
-async function writeRemoteFile(notePath: string, bytes: Uint8Array, contentType = "image/jpeg") {
+async function readRemoteFile(notePath: string) {
+  const scoped = previewPath(notePath)
+  const found = await fetchNote(scoped)
+  if (found || scoped === notePath) return found
+  return fetchNote(notePath)
+}
+
+async function writeRemoteFile(
+  notePath: string,
+  bytes: Uint8Array,
+  contentType = "image/jpeg",
+  scope = true,
+) {
   const cfg = storage()
   if (!cfg || !(await ensureBucket(cfg.url, cfg.key))) return false
+  const stored = scope ? previewPath(notePath) : notePath
   try {
     const response = await fetch(
-      `${cfg.url}/storage/v1/object/${BUCKET}/${notePath.split("/").map(encodeURIComponent).join("/")}`,
+      `${cfg.url}/storage/v1/object/${BUCKET}/${stored.split("/").map(encodeURIComponent).join("/")}`,
       {
         method: "POST",
         headers: {

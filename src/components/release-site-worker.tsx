@@ -9,11 +9,13 @@ export function ReleaseSiteWorker() {
       let removed = false
       for (const registration of registrations) {
         if (new URL(registration.scope).pathname !== "/") continue
+        if (registration.active?.scriptURL.endsWith("/driver-sw.js")) continue
         await registration.unregister()
         removed = true
       }
       if (!removed || !navigator.serviceWorker.controller) return
       if (sessionStorage.getItem("site-worker-released")) return
+      if (!navigator.onLine) return
       sessionStorage.setItem("site-worker-released", "1")
       window.location.reload()
     })

@@ -1,0 +1,236 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+
+import {
+  buildMailView,
+  classifyFile,
+  folderLine,
+  hideSecret,
+  emptyInboxText,
+  imapQuote,
+  imapTaggedResult,
+  MAILBOX_USERS,
+  mailBanner,
+  mailboxAddress,
+  mailboxPassword,
+  mailboxTabHref,
+  mxPointsHere,
+  parseImapUnseen,
+  parseSnapshot,
+  selectedMailbox,
+  sortRows,
+  unreadBadge,
+  type MailFile,
+} from "./mailbox.ts"
+
+function file(patch: Partial<MailFile> = {}): MailFile {
+  return {
+    folder: "new",
+    ageMinutes: 1,
+    bytes: 120,
+    from: "Bäcker <rechnung@example.com>",
+    subject: "Rechnung 12",
+    date: "Thu, 17 Dec 2026 09:00:00 +0100",
+    readable: true,
+    ...patch,
+  }
+}
+
+describe("invoice mailbox", () => {
+  it("keeps a new letter as not yet opened", () => {
+    const row = classifyFile(file())
+    assert.equal(row.state, "pending")
+    assert.equal(row.from, "Bäcker <rechnung@example.com>")
+    assert.equal(row.subject, "Rechnung 12")
+    assert.equal(row.date, "Thu, 17 Dec 2026 09:00:00 +0100")
+    assert.equal(row.folder, "new")
+  })
+
+  it("treats an opened letter in cur as already taken", () => {
+    const row = classifyFile(file({ folder: "cur" }))
+    assert.equal(row.state, "seen")
+  })
+
+  it("names a letter without a subject", () => {
+    assert.equal(classifyFile(file({ subject: "   " })).subject, "без темы")
+  })
+
+  it("marks a fresh tmp file as still being written", () => {
+    const row = classifyFile(file({ folder: "tmp", ageMinutes: 14, readable: false }))
+    assert.equal(row.state, "writing")
+    assert.equal(row.subject, "запись письма не закончилась")
+    assert.equal(row.from, "")
+  })
+
+  it("marks a tmp file left for 15 minutes as stuck", () => {
+    assert.equal(classifyFile(file({ folder: "tmp", ageMinutes: 15 })).state, "stuck")
+    assert.equal(classifyFile(file({ folder: "tmp", ageMinutes: 90 })).state, "stuck")
+  })
+
+  it("marks a header that cannot be read as broken", () => {
+    const row = classifyFile(file({ folder: "cur", readable: false, from: "x", subject: "y" }))
+    assert.equal(row.state, "broken")
+    assert.equal(row.subject, "заголовок не прочитался")
+    assert.equal(row.from, "")
+    assert.equal(row.date, "")
+  })
+
+  it("puts stuck and pending letters ahead of ones already taken", () => {
+    const rows = sortRows([
+      classifyFile(file({ folder: "cur", subject: "seen" })),
+      classifyFile(file({ folder: "new", subject: "new" })),
+      classifyFile(file({ folder: "tmp", ageMinutes: 20 })),
+    ])
+    assert.deepEqual(
+      rows.map((row) => row.state),
+      ["stuck", "pending", "seen"],
+    )
+  })
+
+  it("says which Maildir folders are missing", () => {
+    assert.equal(folderLine({ new: true, cur: false, tmp: true }), "new есть, cur нет, tmp есть")
+  })
+
+  it("treats only this server address as the domain mail target", () => {
+    assert.equal(mxPointsHere(["104.16.1.1", "95.111.236.145"]), true)
+    assert.equal(mxPointsHere(["104.16.1.1"]), false)
+    assert.equal(mxPointsHere([]), false)
+  })
+
+  it("removes the mailbox password if a login error repeats it", () => {
+    assert.equal(hideSecret("denied for secret-value", "secret-value"), "denied for ")
+    assert.equal(hideSecret("plain", ""), "plain")
+  })
+
+  it("explains an empty inbox only when the list was actually read", () => {
+    assert.match(emptyInboxText(false, false), /не загрузился/)
+    assert.match(emptyInboxText(true, false), /Cloudflare/)
+    assert.equal(emptyInboxText(true, true), "В ящике писем нет.")
+  })
+
+  it("warns when the mailbox cannot be read", () => {
+    const banner = mailBanner({ sshOk: false, sshError: "вход не удался", mxHere: false, mx: [] })
+    assert.equal(banner.tone, "warn")
+    assert.match(banner.text, /вход не удался/)
+  })
+
+  it("warns that internet mail still goes through Cloudflare", () => {
+    const banner = mailBanner({
+      sshOk: true,
+      sshError: "",
+      mxHere: false,
+      mx: ["10 route1.mx.cloudflare.net"],
+    })
+    assert.equal(banner.tone, "warn")
+    assert.match(banner.text, /Cloudflare/)
+    assert.match(banner.text, /route1\.mx\.cloudflare\.net/)
+  })
+
+  it("does not invent a Cloudflare warning when DNS itself failed", () => {
+    const banner = mailBanner({ sshOk: true, sshError: "", mxHere: false, mx: [] })
+    assert.equal(banner.tone, "warn")
+    assert.match(banner.text, /Не удалось проверить/)
+    assert.doesNotMatch(banner.text, /Cloudflare/)
+  })
+
+  it("reads a mailbox listing and rejects a broken one", () => {
+    const parsed = parseSnapshot(
+      JSON.stringify({
+        folders: { new: true, cur: false, tmp: true },
+        files: [
+          {
+            folder: "new",
+            ageMinutes: 2,
+            bytes: 40,
+            from: "A <a@b.c>",
+            subject: "Счёт",
+            date: "today",
+            readable: true,
+          },
+        ],
+      }),
+    )
+    assert.equal(parsed?.folders.cur, false)
+    assert.equal(parsed?.files[0]?.subject, "Счёт")
+    assert.equal(parseSnapshot("не json"), null)
+    assert.equal(parseSnapshot(JSON.stringify({ folders: {}, files: [{ folder: "sent" }] })), null)
+  })
+
+  it("says the domain points here when an MX address is this server", () => {
+    const banner = mailBanner({ sshOk: true, sshError: "", mxHere: true, mx: ["10 mail.example"] })
+    assert.equal(banner.tone, "ok")
+  })
+
+  it("builds an empty inbox with the Cloudflare warning", () => {
+    const view = buildMailView({
+      checkedAt: "2026-12-17T12:30:00+01:00",
+      sshOk: true,
+      sshError: "",
+      mx: ["13 route1.mx.cloudflare.net"],
+      addresses: ["104.16.1.1"],
+      snapshot: { folders: { new: true, cur: true, tmp: true }, files: [] },
+    })
+    assert.equal(view.rows.length, 0)
+    assert.equal(view.mxHere, false)
+    assert.equal(view.mailbox, "rechnungen@broetli.com")
+    assert.match(view.banner.text, /Cloudflare/)
+    assert.equal(view.folderLine, "new есть, cur есть, tmp есть")
+  })
+
+  it("lists every broetli mailbox and keeps the rechnungen tab as the default", () => {
+    assert.deepEqual(
+      [...MAILBOX_USERS],
+      ["rechnungen", "info", "evgeniy", "saulko", "tarasbulba"],
+    )
+    assert.equal(selectedMailbox(undefined), "rechnungen")
+    assert.equal(selectedMailbox("nope"), "rechnungen")
+    assert.equal(selectedMailbox("evgeniy"), "evgeniy")
+    assert.equal(mailboxAddress("info"), "info@broetli.com")
+    assert.equal(mailboxTabHref("rechnungen"), "/mail")
+    assert.equal(mailboxTabHref("saulko"), "/mail?box=saulko")
+  })
+
+  it("reads the unseen count from an IMAP status and hides a missing login", () => {
+    assert.equal(parseImapUnseen("* STATUS INBOX (UNSEEN 4)\r\na2 OK\r\n"), 4)
+    assert.equal(parseImapUnseen("a1 NO Authentication failed"), null)
+    assert.equal(imapTaggedResult("a1 OK Logged in\r\n", "a1"), "OK")
+    assert.equal(imapTaggedResult("a1 NO [AUTHENTICATIONFAILED]\r\n", "a1"), "NO")
+    assert.equal(imapQuote('a"b'), '"a\\"b"')
+    assert.equal(unreadBadge(3), "3")
+    assert.equal(unreadBadge(null), "—")
+    assert.equal(mailboxPassword("rechnungen", { MAIL_READ_PASSWORD: " secret " }), "secret")
+    assert.equal(mailboxPassword("info", { MAIL_PASSWORD_INFO: "box" }), "box")
+    assert.equal(mailboxPassword("info", {}), "")
+  })
+
+  it("names the selected mailbox on the view", () => {
+    const view = buildMailView({
+      checkedAt: "2026-12-17T13:00:00+01:00",
+      sshOk: true,
+      sshError: "",
+      mx: ["10 mail.example"],
+      addresses: ["95.111.236.145"],
+      snapshot: { folders: { new: true, cur: true, tmp: true }, files: [] },
+      mailbox: "info@broetli.com",
+      maildir: "/home/info/Maildir",
+    })
+    assert.equal(view.mailbox, "info@broetli.com")
+    assert.equal(view.maildir, "/home/info/Maildir")
+    assert.equal(view.mxHere, true)
+  })
+
+  it("does not call the mailbox a success when the password was not given", () => {
+    const view = buildMailView({
+      checkedAt: "2026-12-17T12:30:00+01:00",
+      sshOk: false,
+      sshError: "пароль ящика не передан странице",
+      mx: [],
+      addresses: [],
+      snapshot: null,
+    })
+    assert.equal(view.sshOk, false)
+    assert.equal(view.rows.length, 0)
+    assert.match(view.banner.text, /пароль ящика не передан странице/)
+    assert.equal(view.folders.new, false)
+  })
+})

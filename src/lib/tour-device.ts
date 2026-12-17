@@ -79,7 +79,186 @@ export function rememberDelivery(day: string, stopId: string, row: LocalDelivery
   localStorage.setItem(deliveriesKey(day), JSON.stringify(deliveries))
 }
 
+export function forgetPastTourDays(today: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return
+  const keys: string[] = []
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key) keys.push(key)
+    }
+  } catch {
+    return
+  }
+  const prefixes = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:"]
+  for (const key of keys) {
+    const prefix = prefixes.find((item) => key.startsWith(item))
+    if (!prefix) continue
+    const day = key.slice(prefix.length)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day >= today) continue
+    if (prefix === "tour-deliveries:" || prefix === "driver-corrections:") {
+      const raw = localStorage.getItem(key)
+      if (raw && raw !== "{}" && raw !== "[]") continue
+    }
+    localStorage.removeItem(key)
+  }
+}
+
+function berlinDay() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date())
+}
+
+export { berlinDay }
+
+function screenKey(day: string) {
+  return `driver-screen:${day}`
+}
+
+export function rememberScreen(day: string, stopId: string) {
+  if (!day || !stopId) return
+  try {
+    localStorage.setItem(screenKey(day), stopId)
+  } catch {
+    // The open card stays on the page that is already showing.
+  }
+}
+
+export function readScreen(day: string) {
+  try {
+    const id = localStorage.getItem(screenKey(day))
+    return id && id.length > 0 ? id : null
+  } catch {
+    return null
+  }
+}
+
+const SCREEN_HOLD = "driver-hold"
+
+export function screenHeld() {
+  try {
+    return sessionStorage.getItem(SCREEN_HOLD) === "1"
+  } catch {
+    return false
+  }
+}
+
+export function holdScreen() {
+  try {
+    sessionStorage.setItem(SCREEN_HOLD, "1")
+  } catch {
+    // The open card is still on the page.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("driver-hold"))
+}
+
+export function releaseScreen() {
+  try {
+    sessionStorage.removeItem(SCREEN_HOLD)
+  } catch {
+    // The next online check opens the route again.
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("driver-live"))
+}
+
+const OFFLINE_PREFIXES = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "tour-acked:"]
+const TOUR_CACHE = "driver-tour-v6"
+const KEPT_STORES = ["driver-fuel", "driver-day-settle", "driver-pay.json", "driver-days.json"]
+
+export function shiftEndKeeps(store: string) {
+  return (
+    KEPT_STORES.includes(store) ||
+    store.startsWith("driver-day-settled:") ||
+    store.startsWith("driver-day-settle")
+  )
+}
+
+export function shiftEndClears(kind: "local" | "session" | "indexeddb" | "cache", key: string) {
+  if (shiftEndKeeps(key)) return false
+  if (kind === "local") {
+    return OFFLINE_PREFIXES.some((prefix) => key.startsWith(prefix)) || key === "printen-warehouse-taken"
+  }
+  if (kind === "session") {
+    return key.startsWith("tour-leg:") || key === SCREEN_HOLD || key === "driver-screen-day"
+  }
+  if (kind === "indexeddb") return key === "driver-tour"
+  return key === TOUR_CACHE
+}
+
+export async function clearOfflineCache() {
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index)
+      if (key) keys.push(key)
+    }
+    for (const key of keys) {
+      if (shiftEndClears("local", key)) {
+        localStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // Whatever is still open on the page can stay for this visit.
+  }
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index)
+      if (key) keys.push(key)
+    }
+    for (const key of keys) {
+      if (shiftEndClears("session", key)) {
+        sessionStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // The hold flag only lasts for this visit.
+  }
+  try {
+    const db = await openDb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("photos", "readwrite")
+      tx.objectStore("photos").clear()
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+  } catch {
+    // The photos stay until the next end of shift.
+  }
+  try {
+    if (typeof caches !== "undefined") await caches.delete(TOUR_CACHE)
+  } catch {
+    // The service worker keeps the last stored tour.
+  }
+}
+
+function ackedKey(day: string) {
+  return `tour-acked:${day}`
+}
+
+export function acknowledgeDelivery(day: string, stopId: string) {
+  if (!day || !stopId) return
+  const ids = readAcknowledged(day)
+  ids.add(stopId)
+  try {
+    localStorage.setItem(ackedKey(day), JSON.stringify([...ids]))
+  } catch {
+    // The card still has the mark painted on this page.
+  }
+}
+
+export function readAcknowledged(day: string) {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(ackedKey(day)) ?? "[]")
+    if (!Array.isArray(parsed)) return new Set<string>()
+    return new Set(parsed.filter((id): id is string => typeof id === "string" && id.length > 0))
+  } catch {
+    return new Set<string>()
+  }
+}
+
 export function forgetDelivery(day: string, stopId: string) {
+  acknowledgeDelivery(day, stopId)
   const deliveries = readDeliveries(day)
   delete deliveries[stopId]
   if (Object.keys(deliveries).length === 0) localStorage.removeItem(deliveriesKey(day))

@@ -40,7 +40,7 @@ function closedOrderText(vendor: string, day: string) {
     const when = deadline ? ` ${formatDeliveryDay(deadline)}` : ""
     return `Доставка ${formatDeliveryDay(day)}: заказ Moss нужно внести до 11:45${when}. Срок прошёл.`
   }
-  return `Доставка ${formatDeliveryDay(day)}: заказ ${vendor} нужно внести не позже 17:00 накануне. Срок прошёл.`
+  return `Доставка ${formatDeliveryDay(day)}: заказ ${vendor} нужно внести не позже 21:00 накануне. Срок прошёл.`
 }
 
 function productIdFor(products: ProductOption[], line: SavedLine) {
@@ -108,7 +108,8 @@ export function EveningOrderForm({
         <CardTitle>Вечерний заказ</CardTitle>
         <CardDescription>
           Если утром булочек больше или меньше, чем обычно, внесите список сюда. Heidbüchel и
-          Kockartz — не позже 17:00 накануне доставки. Moss — до 11:45 в день заказа пекарне.
+          Kockartz — не позже 21:00 накануне доставки. То, что пришло после 17:01, в 21:01 уходит
+          пекарне письмом Nachbestellung für morgen. Moss — до 11:45 в день заказа пекарне.
           Водитель увидит это количество и фото по SKU только в выбранный день.
         </CardDescription>
       </CardHeader>

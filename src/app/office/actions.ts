@@ -25,6 +25,14 @@ import {
   officeFingerprintRegistration,
   officeFingerprintSave,
 } from "@/lib/office-webauthn"
+import {
+  OFFICE_PASSWORD_EXPIRED,
+  OFFICE_PASSWORD_FINGERPRINT,
+  OFFICE_PASSWORD_RULE,
+  OFFICE_PASSWORD_WEAK,
+  officePasswordExpired,
+  officePasswordProblem,
+} from "@/lib/office-password"
 import { createTotpSecret, totpAuthUrl, totpMatches } from "@/lib/totp"
 
 export async function officeSetupView() {
@@ -56,6 +64,7 @@ export async function loginOfficeWithCode(
 ): Promise<string | null> {
   const record = await readOfficeAuth()
   if (!record) redirect("/office/setup")
+  if (officeHasPassword(record)) return "Войдите почтой, паролем и кодом."
   if (!totpMatches(record.totpSecret, String(formData.get("code") ?? ""))) {
     return "Код не совпал. Нажмите плюс в Google Authenticator, отсканируйте код на экране и введите 6 цифр из новой записи."
   }
@@ -72,12 +81,13 @@ export async function loginOfficeWithPassword(
   if (!record) redirect("/office/setup")
   const login = normalizeOfficeLogin(String(formData.get("login") ?? ""))
   const password = String(formData.get("password") ?? "")
+  const code = String(formData.get("code") ?? "")
   if (!login) return "Укажите почту целиком, с @ и доменом."
-  if (password.length < 8) return "Пароль должен быть не короче 8 знаков."
+  if (officePasswordProblem(password) && !officeHasPassword(record)) return OFFICE_PASSWORD_RULE
 
   if (!officeHasPassword(record)) {
-    if (!totpMatches(record.totpSecret, String(formData.get("code") ?? ""))) {
-      return "Код из Google Authenticator не совпал. Он нужен один раз, чтобы задать пароль."
+    if (!totpMatches(record.totpSecret, code)) {
+      return "Код из Google Authenticator не совпал. Он нужен, чтобы задать пароль."
     }
     try {
       await writeOfficeAuth({
@@ -85,12 +95,25 @@ export async function loginOfficeWithPassword(
         totpConfirmed: true,
         login,
         ...officePasswordHash(password),
+        passwordSetAt: new Date().toISOString(),
       })
     } catch {
       return "Не удалось сохранить пароль."
     }
   } else if (login !== record.login || !officePasswordMatches(record, password)) {
     return "Почта или пароль не подошли."
+  } else if (officePasswordProblem(password)) {
+    return OFFICE_PASSWORD_WEAK
+  } else if (officePasswordExpired(record.passwordSetAt)) {
+    return OFFICE_PASSWORD_EXPIRED
+  } else if (!totpMatches(record.totpSecret, code)) {
+    return "Код не совпал. Введите текущие 6 цифр из Google Authenticator."
+  } else if (!record.passwordSetAt) {
+    try {
+      await writeOfficeAuth({ ...record, passwordSetAt: new Date().toISOString() })
+    } catch {
+      return "Не удалось записать срок пароля."
+    }
   }
 
   if (!(await openOfficeSession())) return "Сессия сервера не настроена."
@@ -109,6 +132,9 @@ export async function beginOfficeFingerprintLogin() {
 export async function finishOfficeFingerprintLogin(response: AuthenticationResponseJSON) {
   const result = await officeFingerprintLogin(response)
   if (!result.ok) return result
+  const record = await readOfficeAuth()
+  if (!record?.passwordSetAt) return { ok: false as const, error: OFFICE_PASSWORD_FINGERPRINT }
+  if (officePasswordExpired(record.passwordSetAt)) return { ok: false as const, error: OFFICE_PASSWORD_EXPIRED }
   if (!(await openOfficeSession())) return { ok: false as const, error: "Сессия сервера не настроена." }
   return { ok: true as const }
 }
@@ -141,6 +167,7 @@ async function ensureSetupRecord() {
     login: "",
     passwordSalt: "",
     passwordHash: "",
+    passwordSetAt: "",
     passkeys: [],
   }
   await writeOfficeAuth(created)

@@ -15,7 +15,8 @@ const NAME_ALIASES: Record<string, string> = {
   laugenecken: "laugenecke",
   "kaeseroetchen gebacken": "kaesebroetchen gebacken",
   "suesse broetchen": "suesses broetchen",
-  "halbes oberlaender geschnitten": "oberlaender 1000g",
+  "halbes oberlaender geschnitten": "oberlander 500g",
+  "oberlander 500g geschnitten": "oberlander 500g",
 }
 
 const BAKERIES = ["Heidbüchel", "Moss", "Kockartz"] as const
@@ -71,6 +72,26 @@ function choose(products: CatalogProduct[], vendor: string) {
     if (vendorOrder !== 0) return vendorOrder
     return left.sku.localeCompare(right.sku, "de")
   })[0]
+}
+
+export function replacementNames(catalog: Array<{ name: string; vendor: string }>) {
+  const names: Record<DriverBakery, string[]> = { Heidbüchel: [], Moss: [], Kockartz: [] }
+  const seen: Record<DriverBakery, Set<string>> = {
+    Heidbüchel: new Set(),
+    Moss: new Set(),
+    Kockartz: new Set(),
+  }
+  for (const product of catalog) {
+    if (!isDriverBakery(product.vendor)) continue
+    const name = product.name.trim()
+    if (!name || seen[product.vendor].has(name)) continue
+    seen[product.vendor].add(name)
+    names[product.vendor].push(name)
+  }
+  for (const bakery of BAKERIES) {
+    names[bakery].sort((left, right) => left.localeCompare(right, "de"))
+  }
+  return names
 }
 
 export function driverBakeryLookup(catalog: CatalogProduct[]) {
@@ -191,6 +212,7 @@ export function productPhotoLookup(catalog: CatalogProduct[]) {
     const matches = byName.get(key) ?? []
     const inBakery = bakery ? matches.filter((product) => product.vendor === bakery) : matches
     if (inBakery.length === 0) return ""
+    if (!bakery && new Set(inBakery.map((product) => product.vendor)).size !== 1) return ""
     return choose(inBakery, bakery)?.image ?? ""
   }
 }

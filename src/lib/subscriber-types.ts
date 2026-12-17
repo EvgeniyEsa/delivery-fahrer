@@ -1,3 +1,7 @@
+import type { SubscriptionPause } from "@/lib/subscription-pause"
+
+export type { SubscriptionPause }
+
 export type SubscriberProduct = {
   name: string
   quantity: number
@@ -16,11 +20,13 @@ export type Subscriber = {
   comment: string
   products: SubscriberProduct[]
   deliveryDates: string[]
+  pauses: SubscriptionPause[]
   deliveryPrice: number | null
   discountPercent: number | null
   latitude: number | null
   longitude: number | null
   createdAt: string | null
+  openedAt: string | null
   archivedAt: string | null
 }
 

@@ -21,11 +21,12 @@ export type Invoice = {
   customerLines: string[]
   lines: InvoiceLine[]
   comment: string
-  source: "example" | "subscription"
+  source: "example" | "subscription" | "amazon"
   taxMode: "separate" | "included"
   segment?: "b2c" | "b2b"
   sentAt?: string | null
   sentTo?: string
+  paid?: boolean
 }
 
 export type InvoiceDraftLine = {

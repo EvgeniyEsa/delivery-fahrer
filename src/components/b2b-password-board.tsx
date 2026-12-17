@@ -1,8 +1,11 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useActionState, useState, useTransition } from "react"
 
 import { removeB2bAccess, saveB2bAccess, type PasswordState } from "@/app/(dashboard)/b2b-access/actions"
+import { saveCabinetBakery } from "@/app/(dashboard)/b2c-access/actions"
+import { nameLoginAllowed } from "@/lib/b2b-name-login"
+import { clientMatchesQuery } from "@/lib/b2c-client-search"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -10,42 +13,124 @@ export type B2bAccessClient = {
   id: string
   name: string
   address: string
+  addresses?: string[]
   login: string
   password: string
   hasPassword: boolean
   href: string
+  guide?: string
+  ready?: boolean
+  bakery?: "" | "Heidbüchel" | "Moss" | "Kockartz"
+  note?: string
+  lookupOnly?: boolean
 }
 
-export function B2bPasswordBoard({ clients }: { clients: B2bAccessClient[] }) {
+export function B2bPasswordBoard({
+  clients,
+  directory,
+  saveAccess = saveB2bAccess,
+  removeAccess = removeB2bAccess,
+}: {
+  clients: B2bAccessClient[]
+  directory?: B2bAccessClient[]
+  saveAccess?: typeof saveB2bAccess
+  removeAccess?: typeof removeB2bAccess
+}) {
+  const [query, setQuery] = useState("")
+  const needle = query.trim()
+  const pool = directory ?? clients
+  const visible = needle
+    ? pool.filter((client) =>
+        clientMatchesQuery(needle, [client.name, client.address, ...(client.addresses ?? []), client.login, client.note ?? ""]),
+      )
+    : clients
+
   return (
     <div className="flex flex-col gap-4">
-      {clients.map((client) => (
-        <PasswordCard key={client.id} client={client} />
-      ))}
+      <label className="flex flex-col gap-1.5 text-sm">
+        Поиск клиента
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Имя, адрес или почта"
+          className="h-11"
+        />
+      </label>
+      {needle ? (
+        <p className="text-sm text-muted-foreground">
+          {visible.length === 0 ? "Никого не нашли." : `Найдено: ${visible.length}`}
+        </p>
+      ) : null}
+      {visible.map((client) =>
+        client.lookupOnly ? (
+          <LookupCard key={client.id} client={client} />
+        ) : (
+          <PasswordCard key={client.id} client={client} saveAccess={saveAccess} removeAccess={removeAccess} />
+        ),
+      )}
     </div>
   )
 }
 
-function PasswordCard({ client }: { client: B2bAccessClient }) {
-  const [state, save, pending] = useActionState(saveB2bAccess, null)
+function LookupCard({ client }: { client: B2bAccessClient }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-xl border bg-card p-4">
+      <div className="font-medium">{client.name}</div>
+      {client.note ? <div className="text-sm text-muted-foreground">{client.note}</div> : null}
+      {client.login ? <div className="text-sm">{client.login}</div> : null}
+    </div>
+  )
+}
+
+function PasswordCard({
+  client,
+  saveAccess,
+  removeAccess,
+}: {
+  client: B2bAccessClient
+  saveAccess: typeof saveB2bAccess
+  removeAccess: typeof removeB2bAccess
+}) {
+  const [state, save, pending] = useActionState(saveAccess, null)
   const [login, setLogin] = useState(client.login)
   const [password, setPassword] = useState(client.password)
-  const [copied, setCopied] = useState<"yes" | "no" | "">("")
+  const [copied, setCopied] = useState<"link" | "card" | "no" | "">("")
+  const [guide, setGuide] = useState(client.guide ?? "")
+  const nameLogin = nameLoginAllowed(client.id)
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+    <div
+      className={`flex flex-col gap-3 rounded-xl border p-4 ${
+        client.ready
+          ? "border-[#e4d8c4] bg-[#f6f1e6] dark:border-[#4d463c] dark:bg-[#35312b]"
+          : "bg-card"
+      }`}
+    >
       <form action={save} className="flex flex-col gap-3">
         <input type="hidden" name="subscriberId" value={client.id} />
         <div className="flex flex-col gap-1">
           <div className="font-medium">{client.name}</div>
-          {client.address ? <div className="text-sm text-muted-foreground">{client.address}</div> : null}
+          {client.note ? <div className="text-sm text-muted-foreground">{client.note}</div> : null}
+          {client.addresses && client.addresses.length > 1 ? (
+            <ul className="text-sm text-muted-foreground">
+              {client.addresses.map((address) => (
+                <li key={address}>{address}</li>
+              ))}
+            </ul>
+          ) : client.address ? (
+            <div className="text-sm text-muted-foreground">{client.address}</div>
+          ) : null}
+          {client.addresses && client.addresses.length > 1 ? (
+            <p className="text-sm text-muted-foreground">Один кабинет. В заказе можно переключить адрес.</p>
+          ) : null}
           <div className="text-sm">{client.hasPassword ? "Пароль задан" : "Пароля ещё нет"}</div>
         </div>
+        {client.bakery !== undefined ? <CabinetBakeryPicker subscriberId={client.id} bakery={client.bakery} /> : null}
         <label className="flex flex-col gap-1.5 text-sm">
-          Почта для входа
+          {nameLogin ? "Имя для входа" : "Почта для входа"}
           <Input
             name="login"
-            type="email"
+            type={nameLogin ? "text" : "email"}
             autoComplete="off"
             value={login}
             onChange={(event) => setLogin(event.target.value)}
@@ -82,6 +167,15 @@ function PasswordCard({ client }: { client: B2bAccessClient }) {
             Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего.
           </p>
         ) : null}
+        <details className="text-sm">
+          <summary className="cursor-pointer">Как пользоваться</summary>
+          <textarea
+            value={guide}
+            onChange={(event) => setGuide(event.target.value)}
+            rows={4}
+            className="mt-2 w-full rounded-lg border border-input bg-background px-3 py-2"
+          />
+        </details>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={() => setPassword(createPassword())}>
             Сгенерировать
@@ -89,38 +183,83 @@ function PasswordCard({ client }: { client: B2bAccessClient }) {
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              if (copyWithCommand(client.href)) {
-                setCopied("yes")
-                return
-              }
-              const writing = navigator.clipboard?.writeText(client.href)
-              if (!writing) {
-                setCopied("no")
-                return
-              }
-              writing.then(
-                () => setCopied("yes"),
-                () => setCopied("no"),
-              )
-            }}
+            onClick={() => copyText(client.href, "link", setCopied)}
           >
-            {copied === "yes" ? "Ссылка скопирована" : "Копировать ссылку"}
+            {copied === "link" ? "Ссылка скопирована" : "Копировать ссылку"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              copyText(
+                accessMessage(login, password || client.password, client.href, guide),
+                "card",
+                setCopied,
+              )
+            }
+          >
+            {copied === "card" ? "Скопировано" : "Копировать"}
           </Button>
           <Button type="submit" disabled={pending}>
             {pending ? "Сохраняю…" : "Сохранить"}
           </Button>
         </div>
-        {copied === "no" ? <p className="text-sm text-destructive">Не удалось скопировать ссылку.</p> : null}
+        {copied === "no" ? <p className="text-sm text-destructive">Не удалось скопировать.</p> : null}
         <Status state={state} />
       </form>
-      {client.hasPassword ? <RemoveButton subscriberId={client.id} /> : null}
+      {client.hasPassword ? <RemoveButton subscriberId={client.id} removeAccess={removeAccess} /> : null}
     </div>
   )
 }
 
-function RemoveButton({ subscriberId }: { subscriberId: string }) {
-  const [state, remove, pending] = useActionState(removeB2bAccess, null)
+const CABINET_BAKERIES = ["Heidbüchel", "Moss", "Kockartz"] as const
+
+function CabinetBakeryPicker({ subscriberId, bakery }: { subscriberId: string; bakery: string }) {
+  const [current, setCurrent] = useState(bakery)
+  const [error, setError] = useState("")
+  const [pending, startTransition] = useTransition()
+
+  function choose(next: (typeof CABINET_BAKERIES)[number]) {
+    setError("")
+    startTransition(async () => {
+      const result = await saveCabinetBakery(subscriberId, next)
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setCurrent(next)
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">Сначала показывать</p>
+      <div className="flex flex-wrap gap-2">
+        {CABINET_BAKERIES.map((name) => (
+          <Button
+            key={name}
+            type="button"
+            variant={current === name ? "default" : "outline"}
+            disabled={pending}
+            onClick={() => choose(name)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+    </div>
+  )
+}
+
+function RemoveButton({
+  subscriberId,
+  removeAccess,
+}: {
+  subscriberId: string
+  removeAccess: typeof removeB2bAccess
+}) {
+  const [state, remove, pending] = useActionState(removeAccess, null)
 
   return (
     <form action={remove}>
@@ -137,6 +276,33 @@ function Status({ state }: { state: PasswordState }) {
   if (!state) return null
   if (state.ok) return <p className="text-sm text-green-700">{state.message}</p>
   return <p className="text-sm text-destructive">{state.error}</p>
+}
+
+function accessMessage(login: string, password: string, href: string, guide: string) {
+  return [
+    href ? `Link\n${href}` : "",
+    login ? `Anmeldung\n${login}` : "",
+    password ? `Passwort\n${password}` : "",
+    guide.trim(),
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+function copyText(value: string, kind: "link" | "card", setCopied: (value: "link" | "card" | "no" | "") => void) {
+  if (copyWithCommand(value)) {
+    setCopied(kind)
+    return
+  }
+  const writing = navigator.clipboard?.writeText(value)
+  if (!writing) {
+    setCopied("no")
+    return
+  }
+  writing.then(
+    () => setCopied(kind),
+    () => setCopied("no"),
+  )
 }
 
 function createPassword() {

@@ -3,8 +3,14 @@
 import { ArrowDown, Printer } from "lucide-react"
 
 import { pinInvoiceSheet } from "@/lib/invoice-sheet-layout"
-import { buildNotePdf, type NoteLogo } from "@/lib/note-pdf"
-import { formatEuro, formatInvoiceDate, invoiceTotals, type Invoice } from "@/lib/invoice-math"
+import { buildInvoicePdf, type NoteLogo } from "@/lib/note-pdf"
+import {
+  formatDiscountNote,
+  formatEuro,
+  formatInvoiceDate,
+  invoiceTotals,
+  type Invoice,
+} from "@/lib/invoice-math"
 
 const square =
   "inline-flex size-8 shrink-0 items-center justify-center border border-zinc-300 text-zinc-900"
@@ -36,26 +42,23 @@ export function InvoiceActions({ invoice }: { invoice: Invoice }) {
 
 async function downloadInvoice(invoice: Invoice) {
   const totals = invoiceTotals(invoice.lines)
-  const bytes = buildNotePdf(
+  const bytes = buildInvoicePdf(
     {
-      title: `Rechnung ${invoice.number}`,
-      date: `Liefertermine: ${invoice.periodLabel}`,
-      customer: invoice.customerName,
-      address: invoice.customerLines.join(", "),
-      rows: invoice.lines.map((line) => ({
-        name: `${line.name} · ${line.quantity} × ${line.unitNet == null ? "" : formatEuro(line.unitNet)}${line.discountPercent ? ` · nach ${line.discountPercent}%` : ""}`,
-        quantity: line.amount == null ? "" : formatEuro(line.amount),
+      number: invoice.number,
+      issuedOn: formatInvoiceDate(invoice.issuedOn),
+      dueOn: formatInvoiceDate(invoice.dueOn),
+      periodLabel: invoice.periodLabel,
+      customerName: invoice.customerName,
+      customerLines: invoice.customerLines,
+      lines: invoice.lines.map((line) => ({
+        name: line.name,
+        quantity: String(line.quantity),
+        unit: line.unitNet == null ? "—" : formatEuro(line.unitNet),
+        amount: line.amount == null ? "—" : formatEuro(line.amount),
+        note: line.discountPercent ? formatDiscountNote(line.discountPercent) : "",
       })),
       totalLabel: invoice.segment === "b2c" ? "Gesamt inkl. MwSt." : "Gesamt",
       total: formatEuro(totals.total),
-      notes: [
-        `Rechnungsdatum: ${formatInvoiceDate(invoice.issuedOn)}`,
-        `Fälligkeitsdatum: ${formatInvoiceDate(invoice.dueOn)}`,
-        "Bitte überweisen Sie den Betrag auf das unten genannte Konto.",
-        "Evgenii Esaulko, Commerzbank",
-        "IBAN DE10 3904 0013 0118 4407 00",
-        "BIC COBADEFXXX",
-      ],
     },
     await loadLogo(),
   )

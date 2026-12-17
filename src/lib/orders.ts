@@ -10,6 +10,7 @@ import {
   getShopifyOrderFacts,
   getShopifyOrders,
   updateShopifyDeliveryDate,
+  updateShopifyOrderEmail,
   type ShopifyOrder,
 } from "@/lib/shopify"
 
@@ -50,7 +51,7 @@ function normalizeStatus(status: string | null): OrderStatus {
 
 function toOrder(
   row: StoredOrderRow,
-  facts?: { deliveryDate: string | null; comment: string },
+  facts?: { deliveryDate: string | null; comment: string; email?: string; createdAt?: string },
   deliveredAt?: string | null,
 ): Order {
   return {
@@ -68,22 +69,8 @@ function toOrder(
     latitude: typeof row.lat === "number" ? row.lat : null,
     longitude: typeof row.lng === "number" ? row.lng : null,
     comment: facts?.comment ?? "",
-  }
-}
-
-function toInsert(order: ShopifyOrder) {
-  const latitude = order.shippingAddress?.latitude
-  const longitude = order.shippingAddress?.longitude
-
-  return {
-    shopify_order_id: order.id,
-    order_number: order.name,
-    customer_name: order.customer || "Без имени",
-    customer_phone: order.phone,
-    address: formatShopifyAddress(order.shippingAddress) || "Адрес не указан",
-    status: "pending",
-    ...(typeof latitude === "number" ? { lat: latitude } : {}),
-    ...(typeof longitude === "number" ? { lng: longitude } : {}),
+    email: facts?.email?.trim().toLowerCase() || "",
+    createdAt: facts?.createdAt || undefined,
   }
 }
 
@@ -100,33 +87,10 @@ function createOrdersClient() {
 
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }),
+    },
   })
-}
-
-async function finishImport(
-  saved: ShopifyOrder[],
-  imported: number,
-  skipped: number,
-): Promise<ImportOrdersResult> {
-  if (imported === 0) {
-    return { ok: true, imported, skipped, slack: "skipped" }
-  }
-
-  try {
-    await notifyNewOrders(saved)
-    return { ok: true, imported, skipped, slack: "sent" }
-  } catch (error) {
-    return {
-      ok: true,
-      imported,
-      skipped,
-      slack: "failed",
-      slackError:
-        error instanceof Error
-          ? error.message
-          : "Не удалось отправить сообщение в Slack",
-    }
-  }
 }
 
 function readableDatabaseError(message: string, code?: string) {
@@ -151,6 +115,7 @@ export type PlannableOrder = {
   source: "shopify" | "subscription" | "pickup"
   summary: string
   sequence: number
+  addedAfterPlan?: boolean
 }
 
 function toPlannableOrder(
@@ -203,19 +168,38 @@ async function withDeliveryDates(
   )
 }
 
+export async function listShopifyOrdersSince(sinceIso: string) {
+  const supabase = createOrdersClient()
+  const { data, error } = await supabase
+    .from("orders")
+    .select("shopify_order_id, created_at")
+    .gte("created_at", sinceIso)
+  if (error || !data) return []
+  return (data as Array<{ shopify_order_id: string | number | null; created_at: string | null }>).flatMap((row) => {
+    if (row.shopify_order_id == null || !row.created_at) return []
+    return [{ id: String(row.shopify_order_id), createdAt: row.created_at }]
+  })
+}
+
 let shopifySync: Promise<void> | null = null
 
-async function syncNewShopifyOrders() {
-  if (shopifySync) return shopifySync
-
-  shopifySync = (async () => {
-    await connection()
-    const result = await importShopifyOrders()
-    if (!result.ok) console.error("[shopify sync]", result.error)
-  })().finally(() => {
-    shopifySync = null
-  })
-
+function syncNewShopifyOrders() {
+  if (!shopifySync) {
+    shopifySync = (async () => {
+      try {
+        try {
+          await connection()
+        } catch (error) {
+          const message = error instanceof Error ? error.message : ""
+          if (!message.includes("outside a request scope")) throw error
+        }
+        const result = await importShopifyOrders()
+        if (!result.ok) console.error("[shopify sync]", result.error)
+      } finally {
+        shopifySync = null
+      }
+    })()
+  }
   return shopifySync
 }
 
@@ -358,6 +342,83 @@ export async function changeDeliveryDate(
   }
 }
 
+export async function changeOrderEmail(
+  orderId: string,
+  email: string,
+): Promise<{ ok: true; email: string } | { ok: false; error: string }> {
+  const normalized = email.trim().toLowerCase()
+  if (normalized && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+    return { ok: false, error: "Укажите почту целиком, с @ и доменом." }
+  }
+
+  const supabase = createOrdersClient()
+  const { data, error } = await supabase
+    .from("orders")
+    .select("shopify_order_id")
+    .eq("id", orderId)
+    .maybeSingle()
+
+  if (error) {
+    return { ok: false, error: readableDatabaseError(error.message, error.code) }
+  }
+
+  if (!data?.shopify_order_id) {
+    return { ok: false, error: "У заказа нет номера Shopify" }
+  }
+
+  try {
+    await updateShopifyOrderEmail(String(data.shopify_order_id), normalized)
+    return { ok: true, email: normalized }
+  } catch (caught) {
+    return {
+      ok: false,
+      error: caught instanceof Error ? caught.message : "Не удалось сохранить почту",
+    }
+  }
+}
+
+function toInsert(order: ShopifyOrder) {
+  const latitude = order.shippingAddress?.latitude
+  const longitude = order.shippingAddress?.longitude
+
+  return {
+    shopify_order_id: order.id,
+    order_number: order.name,
+    customer_name: order.customer || "Без имени",
+    customer_phone: order.phone,
+    address: formatShopifyAddress(order.shippingAddress) || "Адрес не указан",
+    status: "pending",
+    ...(typeof latitude === "number" ? { lat: latitude } : {}),
+    ...(typeof longitude === "number" ? { lng: longitude } : {}),
+  }
+}
+
+async function finishImport(
+  saved: ShopifyOrder[],
+  imported: number,
+  skipped: number,
+): Promise<ImportOrdersResult> {
+  if (imported === 0) {
+    return { ok: true, imported, skipped, slack: "skipped" }
+  }
+
+  try {
+    await notifyNewOrders(saved)
+    return { ok: true, imported, skipped, slack: "sent" }
+  } catch (error) {
+    return {
+      ok: true,
+      imported,
+      skipped,
+      slack: "failed",
+      slackError:
+        error instanceof Error
+          ? error.message
+          : "Не удалось отправить сообщение в Slack",
+    }
+  }
+}
+
 export async function importShopifyOrders(): Promise<ImportOrdersResult> {
   try {
     const shopifyOrders = await getShopifyOrders()
@@ -383,9 +444,7 @@ export async function importShopifyOrders(): Promise<ImportOrdersResult> {
       return { ok: true, imported: 0, skipped, slack: "skipped" }
     }
 
-    const { error: insertError } = await supabase
-      .from("orders")
-      .insert(fresh.map(toInsert))
+    const { error: insertError } = await supabase.from("orders").insert(fresh.map(toInsert))
 
     if (!insertError) {
       return finishImport(fresh, fresh.length, skipped)

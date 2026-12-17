@@ -2,7 +2,7 @@
 
 import { ArrowDown, Printer } from "lucide-react"
 
-import { buildNotePdf, type NoteDocument, type NoteLogo } from "@/lib/note-pdf"
+import { buildNotePdf, type NoteLogo } from "@/lib/note-pdf"
 
 const square =
   "inline-flex size-8 shrink-0 items-center justify-center border border-zinc-300 text-zinc-900"
@@ -36,7 +36,14 @@ async function saveNote(button: HTMLButtonElement) {
   const article = button.closest("article")
   if (!article) return
   const note = readNote(article)
-  const bytes = buildNotePdf(note, await loadLogo())
+  const rows = await Promise.all(
+    note.rows.map(async (row) => ({
+      name: row.name,
+      quantity: row.quantity,
+      image: row.src ? await loadJpeg(row.src) : null,
+    })),
+  )
+  const bytes = buildNotePdf({ ...note, rows }, await loadJpeg("/brand/brotli.png"))
   const file = new Blob([new Uint8Array(bytes)], { type: "application/pdf" })
   const url = URL.createObjectURL(file)
   const link = document.createElement("a")
@@ -46,7 +53,7 @@ async function saveNote(button: HTMLButtonElement) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function readNote(article: HTMLElement): NoteDocument {
+function readNote(article: HTMLElement) {
   const title = article.querySelector("h2")?.textContent?.trim() || "Lieferschein"
   const date = article.querySelector("header p")?.textContent?.trim() || ""
   const customerBlock = article.querySelector("header")?.nextElementSibling
@@ -59,7 +66,7 @@ function readNote(article: HTMLElement): NoteDocument {
     const cells = [...row.querySelectorAll("td")]
     const name = cells[0]?.textContent?.trim() || ""
     if (!name || cells.length < 2) return []
-    return [{ name, quantity: cells[1]?.textContent?.trim() || "" }]
+    return [{ name, quantity: cells[1]?.textContent?.trim() || "", src: cells[0]?.querySelector("img")?.getAttribute("src") || "" }]
   })
   const total = article.querySelector("table")?.nextElementSibling
   const totals = total ? [...total.querySelectorAll("span")].map((node) => node.textContent?.trim() || "") : []
@@ -81,10 +88,10 @@ function readNote(article: HTMLElement): NoteDocument {
   }
 }
 
-async function loadLogo(): Promise<NoteLogo | null> {
+async function loadJpeg(src: string): Promise<NoteLogo | null> {
   try {
     const image = new Image()
-    image.src = "/brand/brotli.png"
+    image.src = src
     await image.decode()
     const canvas = document.createElement("canvas")
     canvas.width = image.naturalWidth
@@ -94,7 +101,7 @@ async function loadLogo(): Promise<NoteLogo | null> {
     context.fillStyle = "#ffffff"
     context.fillRect(0, 0, canvas.width, canvas.height)
     context.drawImage(image, 0, 0)
-    const binary = atob(canvas.toDataURL("image/jpeg", 0.9).split(",")[1] ?? "")
+    const binary = atob(canvas.toDataURL("image/jpeg", 0.82).split(",")[1] ?? "")
     const jpeg = new Uint8Array(binary.length)
     for (let index = 0; index < binary.length; index += 1) jpeg[index] = binary.charCodeAt(index)
     return { jpeg, width: image.naturalWidth, height: image.naturalHeight }

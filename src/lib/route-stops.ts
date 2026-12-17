@@ -1,4 +1,6 @@
 import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
+import { dayIsPaused } from "@/lib/subscription-pause"
+import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import type { PlannableOrder } from "@/lib/orders"
 import { describeProduct } from "@/lib/product-article"
 import { listLocatedSubscribers } from "@/lib/subscribers"
@@ -29,18 +31,26 @@ export async function listSubscriptionStopsByIds(ids: string[]): Promise<Plannab
   })
   if (wanted.length === 0) return []
 
-  const subscribers = new Map(
-    (await listLocatedSubscribers()).map((subscriber) => [subscriber.id, subscriber]),
-  )
-  const store = await readClosureStore()
+  const [located, store, eveningOrders] = await Promise.all([
+    listLocatedSubscribers(),
+    readClosureStore(),
+    listEveningOrders(),
+  ])
+  const subscribers = new Map(located.map((subscriber) => [subscriber.id, subscriber]))
 
   return wanted.flatMap((stop) => {
     const subscriber = subscribers.get(stop.subscriberId)
-    if (!subscriber || subscriber.archivedAt || !subscriber.deliveryDates.includes(stop.deliveryDate)) {
-      return []
-    }
+    if (!subscriber || subscriber.archivedAt) return []
+    const evening = eveningOrders.get(eveningOrderKey(subscriber.id, stop.deliveryDate)) ?? []
+    const scheduled = subscriber.deliveryDates.includes(stop.deliveryDate)
+    if (!scheduled && evening.length === 0) return []
     const planned = toSubscriptionStop(subscriber, stop.deliveryDate, store)
-    return planned ? [planned] : []
+    if (!planned) return []
+    if (evening.length === 0) return [planned]
+    return [{
+      ...planned,
+      summary: evening.map((line) => describeProduct(line).line).join(", "),
+    }]
   })
 }
 
@@ -50,6 +60,7 @@ function toSubscriptionStop(
   store: Awaited<ReturnType<typeof readClosureStore>>,
 ): PlannableOrder | null {
   if (subscriberClosedOn(subscriber, deliveryDate, store)) return null
+  if (dayIsPaused(subscriber.pauses, deliveryDate)) return null
 
   return {
     id: subscriptionStopId(subscriber.id, deliveryDate),

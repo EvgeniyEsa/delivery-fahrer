@@ -1,15 +1,17 @@
 "use client"
 
-import { useRef, useState, useTransition } from "react"
+import { useState, useTransition } from "react"
 import { ChevronDown, ChevronUp, Loader2 } from "lucide-react"
 
 import {
   createPartner,
   reorderPartners,
+  saveBakeryEmail,
   updatePartner,
 } from "@/app/(dashboard)/bakery/actions"
 import { Button } from "@/components/ui/button"
-import { bakeryFromName, BAKERY_COLOR } from "@/lib/product-photos"
+import type { BakeryMailRow } from "@/lib/bakery-order-mail"
+import { bakeryFromName, BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { cn } from "cn"
 import {
   Card,
@@ -22,9 +24,19 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { Partner } from "@/lib/partner-types"
 
-export function PartnerBoard({ partners }: { partners: Partner[] }) {
-  const formRef = useRef<HTMLDivElement>(null)
+export function PartnerBoard({
+  partners,
+  rows,
+  mailboxReady,
+}: {
+  partners: Partner[]
+  rows: BakeryMailRow[]
+  mailboxReady: boolean
+}) {
+  const emails = Object.fromEntries(rows.map((row) => [row.bakery, row.email])) as Partial<Record<DriverBakery, string>>
+  const status = Object.fromEntries(rows.map((row) => [row.bakery, row.status])) as Partial<Record<DriverBakery, string>>
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const signature = partners.map((partner) => `${partner.id}:${partner.position}`).join()
   const [order, setOrder] = useState<string[] | null>(null)
   const [seen, setSeen] = useState(signature)
@@ -38,6 +50,21 @@ export function PartnerBoard({ partners }: { partners: Partner[] }) {
     return partner ? [partner] : []
   })
   const editing = shown.find((partner) => partner.id === editingId) ?? null
+
+  function openNew() {
+    setEditingId(null)
+    setAdding(true)
+  }
+
+  function openEdit(id: string) {
+    setAdding(false)
+    setEditingId(id)
+  }
+
+  function closeForm() {
+    setAdding(false)
+    setEditingId(null)
+  }
 
   function move(index: number, direction: -1 | 1) {
     const target = index + direction
@@ -54,52 +81,55 @@ export function PartnerBoard({ partners }: { partners: Partner[] }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div ref={formRef}>
-        <PartnerForm
-          key={editing?.id ?? "new"}
-          partner={editing}
-          onCancel={() => setEditingId(null)}
-          onSaved={() => setEditingId(null)}
-        />
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Очередность заезда</CardTitle>
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <CardTitle>Партнёры</CardTitle>
           <CardDescription>
-            {shown.length > 0
-              ? "Заезд каждый день. Порядок пекарен ручной. Клиентов между ними водитель получает по короткому пути."
-              : "Пока никого нет."}
+            Заезд каждый день. Почта, телефон и адрес правятся в карточке.
           </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          {shown.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Добавьте первого партнёра формой выше.
-            </p>
-          ) : (
-            shown.map((partner, index) => {
-              const bakery = bakeryFromName(partner.name)
-              return (
-              <div
-                key={partner.id}
-                className={cn(
-                  "flex items-start gap-3 rounded-lg border px-3 py-3",
-                  bakery && cn(BAKERY_COLOR[bakery], "text-neutral-950"),
-                )}
-              >
+        </div>
+        <Button type="button" variant={adding ? "default" : "outline"} onClick={() => (adding ? closeForm() : openNew())}>
+          {adding ? "Закрыть" : "Добавить партнёра"}
+        </Button>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        {adding ? (
+          <PartnerForm
+            key="new"
+            partner={null}
+            emails={emails}
+            mailboxReady={mailboxReady}
+            onCancel={closeForm}
+            onSaved={closeForm}
+          />
+        ) : null}
+        {shown.length === 0 && !adding ? (
+          <p className="text-sm text-muted-foreground">Партнёров пока нет.</p>
+        ) : null}
+        {shown.map((partner, index) => {
+          const bakery = bakeryFromName(partner.name)
+          const mail = bakery ? emails[bakery] ?? "" : ""
+          const open = editing?.id === partner.id
+          return (
+            <div
+              key={partner.id}
+              className={cn(
+                "flex flex-col gap-3 rounded-lg border px-3 py-3",
+                bakery && cn(BAKERY_COLOR[bakery], "text-neutral-950"),
+              )}
+            >
+              <div className="flex items-start gap-3">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-foreground text-sm font-medium text-background">
                   {index + 1}
                 </span>
                 <div className="grid min-w-0 flex-1 gap-0.5">
                   <span className="font-medium">{partner.name}</span>
-                  {partner.phone ? (
-                    <span className="text-sm text-muted-foreground">{partner.phone}</span>
-                  ) : null}
-                  <span className="text-sm text-muted-foreground">{partner.address}</span>
-                  {partner.comment ? (
-                    <span className="text-xs text-muted-foreground">{partner.comment}</span>
-                  ) : null}
+                  <span className="text-sm text-muted-foreground">
+                    {[partner.phone, mail || (bakery ? "почты нет" : ""), partner.address].filter(Boolean).join(" · ")}
+                  </span>
+                  {partner.comment ? <span className="text-xs text-muted-foreground">{partner.comment}</span> : null}
+                  {bakery && status[bakery] ? <span className="text-xs text-muted-foreground">{status[bakery]}</span> : null}
                 </div>
                 <div className="flex shrink-0 flex-col gap-1">
                   <Button
@@ -123,33 +153,38 @@ export function PartnerBoard({ partners }: { partners: Partner[] }) {
                     <ChevronDown />
                   </Button>
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setEditingId(partner.id)
-                    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  }}
-                >
-                  Изменить
+                <Button type="button" variant="outline" size="sm" onClick={() => (open ? closeForm() : openEdit(partner.id))}>
+                  {open ? "Закрыть" : "Изменить"}
                 </Button>
               </div>
-              )
-            })
-          )}
-        </CardContent>
-      </Card>
-    </div>
+              {open ? (
+                <PartnerForm
+                  key={partner.id}
+                  partner={partner}
+                  emails={emails}
+                  mailboxReady={mailboxReady}
+                  onCancel={closeForm}
+                  onSaved={closeForm}
+                />
+              ) : null}
+            </div>
+          )
+        })}
+      </CardContent>
+    </Card>
   )
 }
 
 function PartnerForm({
   partner,
+  emails,
+  mailboxReady,
   onCancel,
   onSaved,
 }: {
   partner: Partner | null
+  emails: Partial<Record<DriverBakery, string>>
+  mailboxReady: boolean
   onCancel: () => void
   onSaved: () => void
 }) {
@@ -159,10 +194,21 @@ function PartnerForm({
   const [phone, setPhone] = useState(partner?.phone ?? "")
   const [address, setAddress] = useState(partner?.address ?? "")
   const [comment, setComment] = useState(partner?.comment ?? "")
+  const [email, setEmail] = useState("")
+  const [emailBakery, setEmailBakery] = useState<DriverBakery | "">("")
+  const bakery = bakeryFromName(name)
+  if (bakery !== emailBakery) {
+    setEmailBakery(bakery)
+    setEmail(bakery ? emails[bakery] ?? "" : "")
+  }
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError(null)
+    if (email.trim() && !bakery) {
+      setError("Почта сохраняется для Heidbüchel, Moss или Kockartz.")
+      return
+    }
     const input = {
       name,
       phone,
@@ -177,6 +223,13 @@ function PartnerForm({
         setError(result.error)
         return
       }
+      if (bakery) {
+        const mail = await saveBakeryEmail(bakery, email)
+        if (!mail.ok) {
+          setError(mail.error)
+          return
+        }
+      }
       onSaved()
       if (!partner) {
         setName("")
@@ -188,17 +241,7 @@ function PartnerForm({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{partner ? "Редактирование" : "Новый партнёр"}</CardTitle>
-        <CardDescription>
-          {partner
-            ? partner.name
-            : "Имя, телефон, адрес и заметка для водителя. Заезд каждый день."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
+        <form className="grid gap-3 rounded-lg border bg-background p-3 text-foreground sm:grid-cols-2" onSubmit={submit}>
           <div className="grid gap-1.5">
             <Label htmlFor="partner-name">Имя</Label>
             <Input
@@ -217,6 +260,22 @@ function PartnerForm({
             />
           </div>
           <div className="grid gap-1.5 sm:col-span-2">
+            <Label htmlFor="partner-email">Почта</Label>
+            <Input
+              id="partner-email"
+              type="email"
+              autoComplete="off"
+              value={email}
+              placeholder="name@bakery.de"
+              onChange={(event) => setEmail(event.target.value)}
+            />
+            {mailboxReady ? null : (
+              <p className="text-sm text-destructive">
+                Почтовый ящик ещё не подключён. Адрес сохранится, письма уйдут после подключения.
+              </p>
+            )}
+          </div>
+          <div className="grid gap-1.5 sm:col-span-2">
             <Label htmlFor="partner-address">Адрес</Label>
             <Input
               id="partner-address"
@@ -230,7 +289,7 @@ function PartnerForm({
             <textarea
               id="partner-comment"
               value={comment}
-              rows={3}
+              rows={2}
               onChange={(event) => setComment(event.target.value)}
               className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
@@ -241,14 +300,10 @@ function PartnerForm({
               {pending ? <Loader2 className="animate-spin" /> : null}
               {partner ? "Сохранить" : "Добавить партнёра"}
             </Button>
-            {partner ? (
-              <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
-                Отмена
-              </Button>
-            ) : null}
+            <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
+              Отмена
+            </Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
   )
 }

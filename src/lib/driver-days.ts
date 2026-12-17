@@ -10,13 +10,14 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
 export type DriverDays = {
   chosen: boolean
   dates: string[]
+  committedOn: string | null
 }
 
 export async function readDriverDays(): Promise<DriverDays> {
   try {
     return parseDriverDays(JSON.parse(await readDataText(NAME)))
   } catch {
-    return { chosen: false, dates: [] }
+    return { chosen: false, dates: [], committedOn: null }
   }
 }
 
@@ -25,8 +26,8 @@ export function driverWorksOn(day: string, days: DriverDays) {
   return days.dates.includes(day)
 }
 
-export async function writeDriverDays(dates: string[]) {
-  const body = `${JSON.stringify({ chosen: true, dates }, null, 2)}\n`
+export async function writeDriverDays(dates: string[], committedOn: string) {
+  const body = `${JSON.stringify({ chosen: true, dates, committedOn }, null, 2)}\n`
   let localOk = false
   try {
     await mkdir(path.dirname(FILE), { recursive: true })
@@ -40,11 +41,14 @@ export async function writeDriverDays(dates: string[]) {
 }
 
 function parseDriverDays(value: unknown): DriverDays {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { chosen: false, dates: [] }
-  const record = value as { chosen?: unknown; dates?: unknown }
-  if (record.chosen !== true) return { chosen: false, dates: [] }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { chosen: false, dates: [], committedOn: null }
+  }
+  const record = value as { chosen?: unknown; dates?: unknown; committedOn?: unknown }
+  if (record.chosen !== true) return { chosen: false, dates: [], committedOn: null }
   const dates = Array.isArray(record.dates)
     ? [...new Set(record.dates.filter((day): day is string => typeof day === "string" && DAY.test(day)))].sort()
     : []
-  return { chosen: true, dates }
+  const committedOn = typeof record.committedOn === "string" && DAY.test(record.committedOn) ? record.committedOn : null
+  return { chosen: true, dates, committedOn }
 }

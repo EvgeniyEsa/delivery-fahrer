@@ -27,6 +27,7 @@ import {
 import type { ClosureDay } from "@/lib/closure-mark"
 import { formatDeliveryDay, formatDeliverySchedule } from "@/lib/delivery-date"
 import { describeProduct } from "@/lib/product-article"
+import { isImportedShopifyClient } from "@/lib/shopify-clients"
 import type { Subscriber } from "@/lib/subscriber-types"
 
 function clientKey(name: string) {
@@ -101,10 +102,14 @@ export function SubscriberBoard({
   subscribers,
   closures = [],
   blocked = [],
+  pauseMin,
+  pauseMax,
 }: {
   subscribers: Subscriber[]
   closures?: ClosureDay[]
   blocked?: string[]
+  pauseMin: string
+  pauseMax: string
 }) {
   const formRef = useRef<HTMLDivElement>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -112,7 +117,9 @@ export function SubscriberBoard({
   const [error, setError] = useState<string | null>(null)
   const [, startTransition] = useTransition()
   const active = subscribers.filter((subscriber) => !subscriber.archivedAt)
-  const archived = subscribers.filter((subscriber) => subscriber.archivedAt)
+  const archived = subscribers.filter(
+    (subscriber) => subscriber.archivedAt && !isImportedShopifyClient(subscriber),
+  )
   const editing = active.find((subscriber) => subscriber.id === editingId) ?? null
   const clients = clientNumbers(active)
 
@@ -168,6 +175,8 @@ export function SubscriberBoard({
           subscriber={editing}
           closures={closures}
           blocked={blocked}
+          pauseMin={pauseMin}
+          pauseMax={pauseMax}
           onCancel={() => setEditingId(null)}
           onSaved={() => setEditingId(null)}
         />

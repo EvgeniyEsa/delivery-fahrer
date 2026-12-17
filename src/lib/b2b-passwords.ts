@@ -2,6 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { isNameLogin } from "@/lib/b2b-name-login"
 import { hasB2bSession } from "@/lib/b2b-session"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 
@@ -14,6 +15,7 @@ export type B2bPasswordRecord = {
   salt: string
   hash: string
   password: string
+  createdAt: string
   updatedAt: string
 }
 
@@ -39,7 +41,7 @@ export async function saveB2bPassword(input: {
   login: string
   password: string
 }) {
-  const login = normalizeLogin(input.login)
+  const login = normalizeLogin(input.login, input.subscriberId)
   if (!login) return { ok: false as const, error: "Укажите почту для входа целиком, с @ и доменом." }
   const password = input.password
   const store = await readStore()
@@ -64,6 +66,7 @@ export async function saveB2bPassword(input: {
     salt: next.salt,
     hash: next.hash,
     password: next.password,
+    createdAt: current?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   }
   const written = await writeStore(store)
@@ -88,10 +91,11 @@ export async function verifyB2bLogin(login: string, password: string) {
   return verifyPassword(password, record.salt, record.hash) ? record : null
 }
 
-function normalizeLogin(value: string) {
+function normalizeLogin(value: string, subscriberId = "") {
   const login = value.trim().toLowerCase()
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) return ""
-  return login
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) return login
+  if (isNameLogin(login, subscriberId)) return "missionshaus"
+  return ""
 }
 
 function hashPassword(password: string) {
@@ -135,8 +139,10 @@ function parseStore(text: string | null): Store {
         const hash = typeof record.hash === "string" ? record.hash : ""
         const password = typeof record.password === "string" ? record.password : ""
         const updatedAt = typeof record.updatedAt === "string" ? record.updatedAt : ""
+        const createdAt =
+          typeof record.createdAt === "string" && record.createdAt ? record.createdAt : updatedAt
         if (!login || !salt || !hash) return []
-        return [[subscriberId, { subscriberId, login, salt, hash, password, updatedAt }]]
+        return [[subscriberId, { subscriberId, login, salt, hash, password, createdAt, updatedAt }]]
       }),
     )
   } catch {

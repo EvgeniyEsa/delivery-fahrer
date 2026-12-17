@@ -1,12 +1,11 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { DocumentRange } from "@/components/document-range"
+import { OrderDocumentsMenu } from "@/components/order-documents-menu"
 import { InvoiceDocument } from "@/components/invoice-document"
-import { Button } from "@/components/ui/button"
 import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { portalByToken, portalSubscriber } from "@/lib/b2b-portals"
@@ -49,11 +48,10 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
   const marked = [...new Set(invoices.flatMap((invoice) => periodDays(invoice.periodFrom, invoice.periodTo)))]
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8 print:max-w-none print:gap-0 print:px-0 print:py-0">
+    <main className="mx-auto flex w-full max-w-6xl items-start gap-8 px-4 py-8 print:block print:max-w-none print:gap-0 print:px-0 print:py-0">
+      <OrderDocumentsMenu token={token} current="rechnungen" />
+      <div className="flex min-w-0 flex-1 flex-col gap-6">
       <div className="flex flex-col gap-3 print:hidden">
-        <Button variant="outline" className="h-11 w-fit" render={<Link href={`/order/${token}`} />}>
-          Zurück zur Bestellung
-        </Button>
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Alle Rechnungen</h1>
           <p className="text-sm text-muted-foreground">{subscriber.name}</p>
@@ -68,7 +66,7 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
           emptyLabel="In diesem Zeitraum gibt es keine Rechnungen."
           closures={closureRows(closures)}
           blocked={blockedOrderDays(closures)}
-          bakery={portal.bakery === "Moss" ? "M" : "K"}
+          bakery={portal.bakery === "Moss" ? "M" : portal.bakery === "Heidbüchel" ? "H" : "K"}
         >
           {invoices.map((invoice) => (
             <div key={invoice.id} data-range-from={invoice.periodFrom} data-range-to={invoice.periodTo}>
@@ -77,6 +75,7 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
           ))}
         </DocumentRange>
       )}
+      </div>
     </main>
   )
 }

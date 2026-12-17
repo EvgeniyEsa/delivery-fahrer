@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { driverPreview, previewName } from "@/lib/data-scope"
+
 const FILE = path.join(process.cwd(), "data", "delivery-log.json")
 const BUCKET = "delivery-log"
 const OBJECT = "times.json"
@@ -126,11 +128,11 @@ function ensureBucket(url: string, key: string) {
   return bucketReady
 }
 
-async function readRemote(): Promise<Log> {
+async function readObject(name: string): Promise<Log> {
   const cfg = storage()
   if (!cfg || !(await ensureBucket(cfg.url, cfg.key))) return {}
   try {
-    const response = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${OBJECT}`, {
+    const response = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${name}`, {
       headers: storageHeaders(cfg.key),
       cache: "no-store",
     })
@@ -141,18 +143,34 @@ async function readRemote(): Promise<Log> {
   }
 }
 
+async function readRemote(): Promise<Log> {
+  const prod = await readObject(OBJECT)
+  if (!driverPreview()) return prod
+  return merge(prod, await readObject(previewName(OBJECT)))
+}
+
 async function writeRemote(records: Log) {
   const cfg = storage()
   if (!cfg) return "нет ключа"
   if (!(await ensureBucket(cfg.url, cfg.key))) return "хранилище недоступно"
+  const name = previewName(OBJECT)
+  let body = records
+  if (driverPreview()) {
+    const prod = await readObject(OBJECT)
+    const extra: Log = {}
+    for (const [id, time] of Object.entries(records)) {
+      if (prod[id] !== time) extra[id] = time
+    }
+    body = extra
+  }
   try {
-    const response = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${OBJECT}`, {
+    const response = await fetch(`${cfg.url}/storage/v1/object/${BUCKET}/${name}`, {
       method: "POST",
       headers: {
         ...storageHeaders(cfg.key, true),
         "x-upsert": "true",
       },
-      body: JSON.stringify(records),
+      body: JSON.stringify(body),
       cache: "no-store",
     })
     if (!response.ok) {

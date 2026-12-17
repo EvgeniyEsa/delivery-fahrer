@@ -3,6 +3,17 @@ import { cookies } from "next/headers"
 const COOKIE = "b2b_session"
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
+export async function closeB2bSession() {
+  const jar = await cookies()
+  jar.set(COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  })
+}
+
 export async function openB2bSession(subscriberId: string) {
   const token = await createToken(subscriberId)
   if (!token) return false

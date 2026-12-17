@@ -20,13 +20,16 @@ export function PrintenInvoiceImport() {
   )
   const lines = read?.ok && read.document === "purchase" ? read.lines : []
   const needsDate = lines.some((line) => !line.date)
+  const invoiceTotal = Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100
+  const invoicePieces = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const hasDiscount = lines.some((line) => line.discount != null)
 
   return (
     <section className="flex flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">Накладная</h2>
         <p className="text-sm text-muted-foreground">
-          Пекарня: в закупки попадает только Printen. Лицензия и другие счета садятся в расходы месяца по дате оплаты.
+          PDF, фото JPEG или скриншот. Счёт читается и садится в расходы месяца по дате оплаты. Накладная пекарни садится в закупки.
         </p>
       </div>
       <form action={readAction} className="flex flex-wrap items-end gap-3">
@@ -35,7 +38,7 @@ export function PrintenInvoiceImport() {
           <input
             name="invoice"
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png"
             required
             onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)}
             className="h-10 rounded-lg border bg-background px-2 text-sm file:mr-3 file:border-0 file:bg-transparent file:text-sm"
@@ -109,15 +112,19 @@ export function PrintenInvoiceImport() {
               <thead className="text-muted-foreground">
                 <tr>
                   <th className="py-2 pr-3 font-medium">Дата</th>
+                  <th className="py-2 pr-3 font-medium">Артикул</th>
                   <th className="py-2 pr-3 font-medium">Товар</th>
                   <th className="py-2 pr-3 text-right font-medium">Шт.</th>
+                  <th className="py-2 pr-3 text-right font-medium">Цена</th>
+                  {hasDiscount ? <th className="py-2 pr-3 text-right font-medium">Скидка</th> : null}
                   <th className="py-2 text-right font-medium">Сумма</th>
                 </tr>
               </thead>
               <tbody>
                 {lines.map((line, index) => (
-                  <tr key={`${line.item}-${index}`} className="border-t">
+                  <tr key={`${line.article ?? ""}-${line.item}-${index}`} className="border-t">
                     <td className="py-2 pr-3 whitespace-nowrap">{line.date ?? "дата выше"}</td>
+                    <td className="py-2 pr-3 tabular-nums">{line.article ?? "—"}</td>
                     <td className="py-2 pr-3">
                       {line.item}
                       <input type="hidden" name="lineDate" value={line.date ?? ""} />
@@ -127,12 +134,24 @@ export function PrintenInvoiceImport() {
                       <input type="hidden" name="amount" value={line.amount} />
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">{line.quantity}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{formatPrice(line.unit)}</td>
+                    {hasDiscount ? <td className="py-2 pr-3 text-right tabular-nums">{line.discount == null ? "—" : `${line.discount} %`}</td> : null}
                     <td className="py-2 text-right tabular-nums">{formatPrice(line.amount)}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t font-medium">
+                  <td className="py-2 pr-3" colSpan={3}>Итого</td>
+                  <td className="py-2 pr-3 text-right tabular-nums">{invoicePieces}</td>
+                  <td className="py-2 pr-3" />
+                  {hasDiscount ? <td className="py-2 pr-3" /> : null}
+                  <td className="py-2 text-right tabular-nums">{formatPrice(invoiceTotal)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
+          <p className="text-sm font-medium">Общая сумма {formatPrice(invoiceTotal)}</p>
           <div>
             <Button type="submit" disabled={saving}>
               {saving ? "Записываю…" : "Записать закупки"}

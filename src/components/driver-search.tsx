@@ -4,12 +4,14 @@ import { Search, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { productSearchKey } from "@/lib/product-search"
+import { useDriverPhrase } from "@/components/driver-prefs"
 
 export function DriverSearch({ children }: { children: ReactNode }) {
   const [query, setQuery] = useState("")
   const [count, setCount] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
   const needle = productSearchKey(query)
+  const { t } = useDriverPhrase()
 
   useEffect(() => {
     const root = rootRef.current
@@ -44,13 +46,13 @@ export function DriverSearch({ children }: { children: ReactNode }) {
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Brötchen suchen"
+          placeholder={t("searchRolls")}
           className="h-12 w-full rounded-md border bg-background pr-10 pl-10 text-base"
         />
         {query ? (
           <button
             type="button"
-            aria-label="Suche löschen"
+            aria-label={t("clearSearch")}
             className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center text-muted-foreground"
             onClick={() => setQuery("")}
           >
@@ -60,7 +62,7 @@ export function DriverSearch({ children }: { children: ReactNode }) {
       </label>
       {needle ? (
         <p className="text-sm text-muted-foreground">
-          {count === 0 ? "Dieses Brötchen gibt es nicht." : `Kunden mit diesem Brötchen: ${count}.`}
+          {count === 0 ? t("rollMissing") : t("rollCustomers", { count })}
         </p>
       ) : null}
       <div ref={rootRef}>{children}</div>

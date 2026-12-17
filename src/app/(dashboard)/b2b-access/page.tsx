@@ -5,7 +5,8 @@ import { Suspense } from "react"
 import { B2bPasswordBoard } from "@/components/b2b-password-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { listB2bPortals } from "@/lib/b2b-portals"
+import { listB2bPortals, portalOrderHint, type PortalBakery } from "@/lib/b2b-portals"
+import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import { listB2bPasswords } from "@/lib/b2b-passwords"
 import { customerOrigin } from "@/lib/public-origin"
 import { listSubscribers } from "@/lib/subscribers"
@@ -39,6 +40,16 @@ async function AccessBoard() {
   ])
   const origin = await customerOrigin()
   const pathById = new Map(portals.map((portal) => [portal.subscriberId, `/order/${portal.token}`]))
+  const bakeryById = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
+  const hintDay = addDays(todayInBerlin(), 1)
+  const nameById = new Map(
+    subscribers.map((subscriber) => [subscriber.id, subscriber.name.trim().toLocaleLowerCase("ru")]),
+  )
+  const pathByName = new Map<string, string>()
+  for (const portal of portals) {
+    const name = nameById.get(portal.subscriberId)
+    if (name && !pathByName.has(name)) pathByName.set(name, `/order/${portal.token}`)
+  }
   const cards = subscribers
     .filter((subscriber) => subscriber.segment === "b2b" && !subscriber.archivedAt)
     .map((subscriber) => ({
@@ -57,23 +68,43 @@ async function AccessBoard() {
   const clients = [...grouped.values()].map((group) => {
     return group.find((card) => passwords[card.id]) ?? group[0]
   }).filter((client): client is NonNullable<typeof client> => Boolean(client))
-  const emailCount = new Map<string, number>()
+  const byName = new Map<string, typeof clients>()
   for (const client of clients) {
+    const key = client.name.trim().toLocaleLowerCase("ru")
+    const group = byName.get(key) ?? []
+    group.push(client)
+    byName.set(key, group)
+  }
+  const organizations = [...byName.values()].map((group) => {
+    const owner =
+      group.find((card) => pathById.has(card.id) && passwords[card.id]) ??
+      group.find((card) => pathById.has(card.id)) ??
+      group.find((card) => passwords[card.id]) ??
+      group[0]
+    const addresses = [...new Set(group.map((card) => card.address.trim()).filter(Boolean))].sort((left, right) =>
+      left.localeCompare(right, "de"),
+    )
+    return { ...owner, addresses }
+  })
+  const emailCount = new Map<string, number>()
+  for (const client of organizations) {
     if (!client.email) continue
     emailCount.set(client.email, (emailCount.get(client.email) ?? 0) + 1)
   }
   const sharedEmail = new Set(
     [...emailCount].flatMap(([email, count]) => (count > 1 ? [email] : [])),
   )
-  const rows = clients
+  const rows = organizations
     .map((client) => ({
       id: client.id,
       name: client.name,
-      address: client.address,
+      address: client.addresses[0] ?? client.address,
+      addresses: client.addresses,
       login: passwords[client.id]?.login || (sharedEmail.has(client.email) ? "" : client.email),
       password: passwords[client.id]?.password ?? "",
       hasPassword: Boolean(passwords[client.id]),
-      href: `${origin}${pathById.get(client.id) ?? "/order/login"}`,
+      href: `${origin}${pathById.get(client.id) ?? pathByName.get(client.name.trim().toLocaleLowerCase("ru")) ?? "/order/login"}`,
+      guide: portalOrderHint((bakeryById.get(client.id) ?? "Kockartz") as PortalBakery, hintDay, client.id),
     }))
     .sort((left, right) => left.name.localeCompare(right.name, "ru"))
 
