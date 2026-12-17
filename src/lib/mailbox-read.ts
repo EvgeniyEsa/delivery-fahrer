@@ -7,6 +7,7 @@ import {
   imapQuote,
   imapTaggedResult,
   literalStep,
+  literalWire,
   MAILBOX_USERS,
   mailboxAddress,
   mailboxDir,
@@ -476,16 +477,23 @@ function imapLiteral(socket: tls.TLSSocket, tag: string, command: string, payloa
   return new Promise((resolve, reject) => {
     let buf = ""
     let sentPayload = false
+    let closed = false
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error("сервер почты не ответил"))
     }, 20_000)
     const onData = (chunk: Buffer) => {
-      buf += chunk.toString("utf8")
+      buf += chunk.toString("latin1")
       const step = literalStep(buf, tag)
       if (!sentPayload && step === "send") {
         sentPayload = true
-        socket.write(payload)
+        socket.pause()
+        setTimeout(() => {
+          if (closed) return
+          socket.write(literalWire(payload), () => {
+            if (!closed) socket.resume()
+          })
+        }, 20)
       }
       if (step === "done") {
         cleanup()
@@ -497,6 +505,7 @@ function imapLiteral(socket: tls.TLSSocket, tag: string, command: string, payloa
       reject(error)
     }
     const cleanup = () => {
+      closed = true
       clearTimeout(timer)
       socket.off("data", onData)
       socket.off("error", onError)

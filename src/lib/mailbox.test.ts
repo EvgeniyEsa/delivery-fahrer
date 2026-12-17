@@ -14,6 +14,7 @@ import {
   imapQuote,
   imapTaggedResult,
   literalStep,
+  literalWire,
   letterText,
   letterWhen,
   parseListedLetters,
@@ -296,6 +297,10 @@ describe("invoice mailbox", () => {
     assert.equal(literalStep("+ OK\r\n", "c0"), "send")
     assert.equal(literalStep("c0 NO [TRYCREATE] Mailbox doesn't exist: Sent\r\n", "c0"), "done")
     assert.equal(literalStep("+ OK\r\nc0 OK Append completed\r\n", "c0"), "done")
+    const payload = Buffer.from("Hi\r\n")
+    const wire = literalWire(payload)
+    assert.equal(wire.length, payload.length + 2)
+    assert.equal(wire.subarray(payload.length).toString("latin1"), "\r\n")
     const now = Date.parse("2026-12-17T14:30:00+01:00")
     const header = "From: Evgeniy Esaulko <esaulkoevgeniy@gmail.com>\r\nSubject: test\r\nDate: Thu, 17 Dec 2026 14:24:43 +0100\r\n\r\n"
     const seen = "From: TikTok <no-reply@notifications.tiktok.com>\r\nSubject: =?utf-8?Q?Live_report?=\r\nDate: Thu, 17 Dec 2026 14:19:07 +0100\r\n\r\n"

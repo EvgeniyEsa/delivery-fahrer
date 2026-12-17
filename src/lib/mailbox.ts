@@ -230,6 +230,11 @@ export function literalStep(transcript: string, tag: string): "wait" | "send" | 
   return "wait"
 }
 
+// Dovecot reads the counted bytes, then waits for a CRLF that is not part of that count.
+export function literalWire(payload: Buffer): Buffer {
+  return Buffer.concat([payload, Buffer.from("\r\n")])
+}
+
 export function parseImapUnseen(transcript: string): number | null {
   const match = /\bUNSEEN\s+(\d+)/i.exec(transcript)
   if (!match) return null
