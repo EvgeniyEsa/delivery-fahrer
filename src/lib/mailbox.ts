@@ -224,6 +224,12 @@ export function imapTaggedResult(transcript: string, tag: string): "OK" | "NO" |
   return match[1].toUpperCase() as "OK" | "NO" | "BAD"
 }
 
+export function literalStep(transcript: string, tag: string): "wait" | "send" | "done" {
+  if (imapTaggedResult(transcript, tag)) return "done"
+  if (/(^|\n)\+/.test(transcript.replace(/\r/g, ""))) return "send"
+  return "wait"
+}
+
 export function parseImapUnseen(transcript: string): number | null {
   const match = /\bUNSEEN\s+(\d+)/i.exec(transcript)
   if (!match) return null

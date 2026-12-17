@@ -6,6 +6,7 @@ import {
   hideSecret,
   imapQuote,
   imapTaggedResult,
+  literalStep,
   MAILBOX_USERS,
   mailboxAddress,
   mailboxDir,
@@ -481,11 +482,12 @@ function imapLiteral(socket: tls.TLSSocket, tag: string, command: string, payloa
     }, 20_000)
     const onData = (chunk: Buffer) => {
       buf += chunk.toString("utf8")
-      if (!sentPayload && /(^|\r?\n)\+/.test(buf)) {
+      const step = literalStep(buf, tag)
+      if (!sentPayload && step === "send") {
         sentPayload = true
         socket.write(payload)
       }
-      if (sentPayload && imapTaggedResult(buf, tag)) {
+      if (step === "done") {
         cleanup()
         resolve(buf)
       }
