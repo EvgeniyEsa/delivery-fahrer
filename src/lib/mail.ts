@@ -10,11 +10,17 @@ export function outboundMailReady() {
   return Boolean(host && user && pass && Number.isInteger(port))
 }
 
-export async function sendTextMail(to: string, subject: string, text: string, html?: string) {
+export async function sendTextMail(
+  to: string,
+  subject: string,
+  text: string,
+  html?: string,
+  fromAddress?: string,
+) {
   const host = process.env.SMTP_HOST?.trim()
   const user = process.env.SMTP_USER?.trim()
   const pass = process.env.SMTP_PASSWORD
-  const from = process.env.SMTP_FROM?.trim() || "Brötli <info@broetli.com>"
+  const from = fromAddress?.trim() || process.env.SMTP_FROM?.trim() || "Brötli <info@broetli.com>"
   const port = Number(process.env.SMTP_PORT || "465")
   if (!host || !user || !pass || !Number.isInteger(port)) {
     return { ok: false as const, error: MAILBOX_MISSING }

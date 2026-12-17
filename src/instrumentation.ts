@@ -4,6 +4,8 @@ export async function register() {
   if (process.env.NEXT_PHASE === "phase-production-build") return
   const { startBakeryOrderMail } = await import("@/lib/bakery-order-mail")
   startBakeryOrderMail()
+  const { startAmazonForward } = await import("@/lib/amazon-forward")
+  startAmazonForward()
   try {
     const { reclassifyRemainderRows } = await import("@/lib/printen-ledger")
     const moved = await reclassifyRemainderRows()
