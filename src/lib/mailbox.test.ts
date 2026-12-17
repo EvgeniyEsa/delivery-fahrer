@@ -410,6 +410,20 @@ describe("invoice mailbox", () => {
     assert.equal(listed[0]?.uid, "9")
     assert.equal(listed[0]?.body, "Second")
     assert.equal(listed[0]?.to, "c@d.e")
+    const line = "X".repeat(40)
+    const fat = `From: A <a@b.c>\r\nSubject: Fat\r\nDate: Thu, 17 Dec 2026 12:00:00 +0100\r\n\r\n${Array.from({ length: 30 }, () => line).join("\r\n")}\r\n`
+    const thin = "From: B <b@c.d>\r\nSubject: Thin\r\nDate: Thu, 17 Dec 2026 12:05:00 +0100\r\n\r\nHi\r\n"
+    const last = "From: C <c@d.e>\r\nSubject: Last\r\nDate: Thu, 17 Dec 2026 12:10:00 +0100\r\n\r\nEnd\r\n"
+    const frame = (seq: number, uid: number, body: string) =>
+      `* ${seq} FETCH (UID ${uid} BODY[] {${body.length}}\r\n${body}\r\n)\r\n`
+    const kept = parseListedLetters(
+      `${frame(1, 1, fat)}${frame(2, 2, thin)}${frame(3, 3, last)}d2 OK Fetch completed\r\n`,
+    )
+    assert.deepEqual(
+      kept.map((item) => item.subject),
+      ["Last", "Thin", "Fat"],
+    )
+    assert.equal(kept[1]?.body, "Hi")
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")

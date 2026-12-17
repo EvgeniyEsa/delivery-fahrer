@@ -289,21 +289,21 @@ export type ListedLetter = {
 }
 
 export function parseListedLetters(transcript: string): ListedLetter[] {
-  const text = transcript.replace(/\r\n/g, "\n")
   const letters: ListedLetter[] = []
   let cursor = 0
-  while (cursor < text.length) {
-    const mark = text.indexOf(" FETCH (", cursor)
+  while (cursor < transcript.length) {
+    const mark = transcript.indexOf(" FETCH (", cursor)
     if (mark < 0) break
-    const literal = /\{(\d+)\}\n/.exec(text.slice(mark))
+    const literal = /\{(\d+)\}\r?\n/.exec(transcript.slice(mark))
     if (!literal || literal.index == null) {
       cursor = mark + 8
       continue
     }
     const size = Number(literal[1])
     const start = mark + literal.index + literal[0].length
-    const raw = text.slice(start, start + size)
-    const meta = `${text.slice(mark, mark + literal.index)} ${text.slice(start + size, start + size + 180)}`
+    if (!Number.isFinite(size) || start + size > transcript.length) break
+    const raw = transcript.slice(start, start + size)
+    const meta = transcript.slice(mark, mark + literal.index)
     const uid = /\bUID (\d+)/.exec(meta)?.[1] ?? ""
     const at = Date.parse(headerField(raw, "Date"))
     if (uid) {
