@@ -4,7 +4,11 @@ import { describe, it } from "node:test"
 import {
   buildMailView,
   classifyFile,
+  composeHref,
   folderLine,
+  parseCompose,
+  prepareSubmission,
+  SUBMISSION_PORT,
   hideSecret,
   emptyInboxText,
   imapQuote,
@@ -190,6 +194,53 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxAddress("evgeniy.isaulko"), "evgeniy.isaulko@broetli.com")
     assert.equal(mailboxTabHref("rechnungen"), "/mail")
     assert.equal(mailboxTabHref("evgeniy.isaulko"), "/mail?box=evgeniy.isaulko")
+    assert.equal(composeHref("rechnungen"), "/mail?compose=1")
+    assert.equal(composeHref("info"), "/mail?box=info&compose=1")
+  })
+
+  it("accepts a letter from one of the four mailboxes and rejects a bad one", () => {
+    const ok = parseCompose({
+      from: "evgeniy.isaulko",
+      to: " baker@example.com ",
+      subject: " Счёт ",
+      body: " Добрый день ",
+    })
+    assert.equal(ok.ok, true)
+    if (!ok.ok) return
+    assert.equal(ok.draft.from, "evgeniy.isaulko")
+    assert.equal(ok.draft.to, "baker@example.com")
+    assert.equal(ok.draft.subject, "Счёт")
+    assert.equal(ok.draft.body, "Добрый день")
+    assert.equal(parseCompose({ from: "saulko", to: "a@b.c", subject: "s", body: "b" }).ok, false)
+    assert.equal(parseCompose({ from: "info", to: "", subject: "s", body: "b" }).ok, false)
+    assert.equal(parseCompose({ from: "info", to: "not-an-email", subject: "s", body: "b" }).ok, false)
+    assert.equal(parseCompose({ from: "info", to: "a@b.c\nBcc: x", subject: "s", body: "b" }).ok, false)
+    assert.equal(parseCompose({ from: "info", to: "a@b.c", subject: "hello\nBcc", body: "b" }).ok, false)
+    assert.equal(parseCompose({ from: "info", to: "a@b.c", subject: "s", body: "  " }).ok, false)
+  })
+
+  it("sends through submission port 587 with that mailbox password", () => {
+    const parsed = parseCompose({
+      from: "info",
+      to: "a@b.c",
+      subject: "Тема",
+      body: "Текст",
+    })
+    assert.equal(parsed.ok, true)
+    if (!parsed.ok) return
+    const missing = prepareSubmission(parsed.draft, {})
+    assert.equal(missing.ok, false)
+    const ready = prepareSubmission(parsed.draft, { MAIL_PASSWORD_INFO: "box-secret" })
+    assert.equal(ready.ok, true)
+    if (!ready.ok) return
+    assert.equal(ready.settings.port, SUBMISSION_PORT)
+    assert.equal(ready.settings.port, 587)
+    assert.equal(ready.settings.secure, false)
+    assert.equal(ready.settings.requireTLS, true)
+    assert.equal(ready.settings.authUser, "info")
+    assert.equal(ready.settings.authPass, "box-secret")
+    assert.equal(ready.settings.from, "info@broetli.com")
+    assert.equal(ready.settings.host, "vmd216914.contaboserver.net")
   })
 
   it("reads the unseen count from an IMAP status and hides a missing login", () => {

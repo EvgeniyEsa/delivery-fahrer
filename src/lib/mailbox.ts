@@ -27,6 +27,76 @@ export function mailboxTabHref(user: MailboxUser): string {
   return user === "rechnungen" ? "/mail" : `/mail?box=${user}`
 }
 
+export function composeHref(user: MailboxUser): string {
+  const tab = mailboxTabHref(user)
+  return tab.includes("?") ? `${tab}&compose=1` : `${tab}?compose=1`
+}
+
+export const SUBMISSION_HOST = "vmd216914.contaboserver.net"
+export const SUBMISSION_PORT = 587
+
+export type ComposeDraft = {
+  from: MailboxUser
+  to: string
+  subject: string
+  body: string
+}
+
+export type ComposeFailure = { ok: false; error: string }
+
+const RECIPIENT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export function parseCompose(input: {
+  from?: string
+  to?: string
+  subject?: string
+  body?: string
+}): { ok: true; draft: ComposeDraft } | ComposeFailure {
+  const from = (input.from ?? "").trim()
+  if (!isMailboxUser(from)) return { ok: false, error: "Выберите ящик отправителя." }
+  const to = (input.to ?? "").trim()
+  if (!to) return { ok: false, error: "Укажите адрес получателя." }
+  if (/[\r\n]/.test(to) || !RECIPIENT.test(to)) {
+    return { ok: false, error: "Адрес получателя не похож на почту." }
+  }
+  const subjectRaw = input.subject ?? ""
+  const subject = subjectRaw.trim()
+  if (!subject || /[\r\n]/.test(subjectRaw)) return { ok: false, error: "Укажите тему." }
+  const body = (input.body ?? "").trim()
+  if (!body) return { ok: false, error: "Напишите текст письма." }
+  return { ok: true, draft: { from, to, subject, body } }
+}
+
+export type SubmissionSettings = {
+  host: string
+  port: number
+  secure: false
+  requireTLS: true
+  authUser: string
+  authPass: string
+  from: string
+}
+
+export function prepareSubmission(
+  draft: ComposeDraft,
+  env: NodeJS.ProcessEnv,
+): { ok: true; settings: SubmissionSettings } | ComposeFailure {
+  const authPass = mailboxPassword(draft.from, env)
+  if (!authPass) return { ok: false, error: "пароль ящика не передан странице" }
+  return {
+    ok: true,
+    settings: {
+      host: SUBMISSION_HOST,
+      port: SUBMISSION_PORT,
+      secure: false,
+      requireTLS: true,
+      authUser: draft.from,
+      authPass,
+      from: mailboxAddress(draft.from),
+    },
+  }
+}
+
 export function mailboxPassword(user: MailboxUser, env: NodeJS.ProcessEnv): string {
   if (user === "rechnungen") return (env.MAIL_READ_PASSWORD ?? "").trim()
   const key = `MAIL_PASSWORD_${user.toUpperCase().replaceAll(".", "_")}`

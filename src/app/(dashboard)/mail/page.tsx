@@ -2,36 +2,29 @@ import type { Metadata } from "next"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
-import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  composeHref,
   emptyInboxText,
   MAILBOX_USERS,
   mailboxTabHref,
   selectedMailbox,
   unreadBadge,
   type MailboxUser,
-  type MailState,
   type MailView,
 } from "@/lib/mailbox"
 import { loadMailbox, unreadCounts } from "@/lib/mailbox-read"
+
+import { ComposeForm } from "./compose-form"
 
 export const metadata: Metadata = {
   title: "Почта",
 }
 
-const PLACE: Record<MailState, string> = {
-  pending: "новое, ещё не открывали",
-  seen: "уже забрано",
-  stuck: "застряло при записи",
-  writing: "ещё записывается",
-  broken: "файл повреждён",
-}
-
 export default function MailPage({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
 }) {
   return (
     <div className="flex flex-col gap-6">
@@ -39,7 +32,7 @@ export default function MailPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Почта</h1>
           <p className="text-sm text-muted-foreground">
-            Входящие ящиков broetli.com. Страница только читает почту и ничего на сервере не меняет.
+            Входящие ящиков broetli.com.
           </p>
         </div>
         <Suspense fallback={null}>
@@ -56,9 +49,10 @@ export default function MailPage({
 async function RefreshLink({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
 }) {
-  const user = selectedMailbox(firstBox(await searchParams))
+  const params = await searchParams
+  const user = selectedMailbox(firstValue(params.box))
   return (
     <a href={mailboxTabHref(user)} className="text-sm underline">
       Обновить
@@ -70,19 +64,21 @@ function MailFallback() {
   return <Skeleton className="h-40 w-full" />
 }
 
-function firstBox(params: { box?: string | string[] }): string | undefined {
-  return Array.isArray(params.box) ? params.box[0] : params.box
+function firstValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value
 }
 
 async function MailBoard({
   searchParams,
 }: {
-  searchParams: Promise<{ box?: string | string[] }>
+  searchParams: Promise<{ box?: string | string[]; compose?: string | string[] }>
 }) {
   await connection()
-  const user = selectedMailbox(firstBox(await searchParams))
+  const params = await searchParams
+  const user = selectedMailbox(firstValue(params.box))
+  const composing = firstValue(params.compose) === "1"
   const [view, counts] = await Promise.all([loadMailbox(user), unreadCounts()])
-  return <MailList view={view} user={user} counts={counts} />
+  return <MailList view={view} user={user} counts={counts} composing={composing} />
 }
 
 function MailTabs({
@@ -129,15 +125,29 @@ function MailList({
   view,
   user,
   counts,
+  composing,
 }: {
   view: MailView
   user: MailboxUser
   counts: Record<MailboxUser, number | null>
+  composing: boolean
 }) {
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   return (
     <div className="flex flex-col gap-4">
-      <MailTabs user={user} counts={counts} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <MailTabs user={user} counts={counts} />
+        {composing ? (
+          <a href={mailboxTabHref(user)} className="text-sm underline">
+            Закрыть
+          </a>
+        ) : (
+          <a href={composeHref(user)} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
+            Написать письмо
+          </a>
+        )}
+      </div>
+      {composing ? <ComposeForm user={user} /> : null}
       <p
         className={
           view.banner.tone === "ok"
@@ -147,26 +157,6 @@ function MailList({
       >
         {view.banner.text}
       </p>
-      <div className="grid gap-3 md:grid-cols-3">
-        <Card>
-          <CardContent className="pt-6 text-sm">
-            <p className="text-muted-foreground">Ящик</p>
-            <p>{view.mailbox}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6 text-sm">
-            <p className="text-muted-foreground">Папка писем</p>
-            <p>{view.maildir}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6 text-sm">
-            <p className="text-muted-foreground">Новые / забранные / запись</p>
-            <p>{view.folderLine}</p>
-          </CardContent>
-        </Card>
-      </div>
       <div className="overflow-x-auto rounded-lg border">
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left">
@@ -174,32 +164,23 @@ function MailList({
               <th className="px-3 py-2 font-medium">Отправитель</th>
               <th className="px-3 py-2 font-medium">Тема</th>
               <th className="px-3 py-2 font-medium">Дата</th>
-              <th className="px-3 py-2 font-medium">Где лежит</th>
             </tr>
           </thead>
           <tbody>
             {view.rows.length === 0 ? (
               <tr>
-                <td className="px-3 py-4 text-muted-foreground" colSpan={4}>
+                <td className="px-3 py-4 text-muted-foreground" colSpan={3}>
                   {emptyInboxText(view.sshOk, view.mxHere)}
                 </td>
               </tr>
             ) : (
-              view.rows.map((row, index) => {
-                const warn = row.state === "stuck" || row.state === "broken" || row.state === "writing"
-                return (
-                  <tr key={`${row.folder}-${index}`} className="border-t align-top">
-                    <td className="px-3 py-2">{row.from || "—"}</td>
-                    <td className="px-3 py-2">{row.subject || "—"}</td>
-                    <td className="px-3 py-2">{row.date || "—"}</td>
-                    <td className="px-3 py-2">
-                      <span className={warn ? "rounded-full bg-destructive/15 px-2 py-0.5" : "rounded-full bg-muted px-2 py-0.5"}>
-                        {PLACE[row.state]}
-                      </span>
-                    </td>
-                  </tr>
-                )
-              })
+              view.rows.map((row, index) => (
+                <tr key={`${row.folder}-${index}`} className="border-t align-top">
+                  <td className="px-3 py-2">{row.from || "—"}</td>
+                  <td className="px-3 py-2">{row.subject || "—"}</td>
+                  <td className="px-3 py-2">{row.date || "—"}</td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>
