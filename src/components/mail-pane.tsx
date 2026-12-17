@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
@@ -33,11 +33,16 @@ export function MailPane({
 }) {
   const [uid, setUid] = useState(initialUid)
   const letter = letters.find((item) => item.uid === uid) ?? null
+  const panelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!uid || window.matchMedia("(min-width: 768px)").matches) return
+    panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })
+  }, [uid])
   const label = party === "to" ? "Получатель" : "Отправитель"
   return (
     <div className="grid items-start gap-4 md:grid-cols-2">
       <div className="min-w-0 overflow-hidden rounded-lg border">
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium">
+        <div className="hidden grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 bg-muted/50 px-3 py-2 text-sm font-medium md:grid">
           <span>{label}</span>
           <span>Тема</span>
           <span>Дата</span>
@@ -53,22 +58,26 @@ export function MailPane({
                 type="button"
                 onClick={() => setUid(row.uid)}
                 aria-current={selected ? "true" : undefined}
-                className={`grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] gap-3 border-t px-3 py-3 text-left text-sm ${selected ? "bg-muted" : "hover:bg-muted/60"}`}
+                className={`flex w-full flex-col items-start gap-1 border-t px-3 py-3 text-left text-sm md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] md:items-center md:gap-3 ${selected ? "bg-muted" : "hover:bg-muted/60"}`}
               >
-                <span className="truncate">{(party === "to" ? row.to : row.from) || "—"}</span>
-                <span className="truncate">{row.subject || "—"}</span>
-                <span className="whitespace-nowrap text-muted-foreground">{letterWhen(row.date)}</span>
+                <span className="order-2 w-full truncate text-muted-foreground md:order-1 md:text-foreground">
+                  {(party === "to" ? row.to : row.from) || "—"}
+                </span>
+                <span className="order-1 w-full font-medium break-words md:order-2 md:truncate md:font-normal">
+                  {row.subject || "—"}
+                </span>
+                <span className="order-3 text-muted-foreground md:whitespace-nowrap">{letterWhen(row.date)}</span>
               </button>
             )
           })
         )}
       </div>
-      <div className="flex min-w-0 flex-col gap-4">
+      <div ref={panelRef} className="flex min-w-0 flex-col gap-4">
         {letter ? (
           <article className="flex flex-col gap-3 rounded-lg border p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">
-                <h2 className="text-base font-medium">{letter.subject || "без темы"}</h2>
+                <h2 className="break-words text-base font-medium">{letter.subject || "без темы"}</h2>
                 <p className="text-sm text-muted-foreground">
                   {party === "to" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
                 </p>
@@ -94,11 +103,11 @@ export function MailPane({
                 </button>
               )}
             </div>
-            <pre className="whitespace-pre-wrap font-sans text-sm">{letter.body || "В письме нет текста."}</pre>
+            <pre className="font-sans text-sm break-words whitespace-pre-wrap">{letter.body || "В письме нет текста."}</pre>
           </article>
         ) : children ? null : (
           <p className="rounded-lg border border-dashed px-4 py-8 text-sm text-muted-foreground">
-            Нажмите на строку письма. Оно откроется справа.
+            Нажмите на строку письма.
           </p>
         )}
         {children}

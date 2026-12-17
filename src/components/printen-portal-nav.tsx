@@ -10,10 +10,10 @@ const FILTERS = [
 
 export function PrintenPortalNav({ active }: { active: string }) {
   const tabClass = (selected: boolean) =>
-    `flex h-9 items-center rounded-lg px-3 text-sm w-full ${selected ? "bg-foreground text-background" : "bg-muted"}`
+    `flex h-9 shrink-0 items-center rounded-lg px-3 text-sm whitespace-nowrap md:w-full ${selected ? "bg-foreground text-background" : "bg-muted"}`
 
   return (
-    <nav className="sticky top-4 flex w-44 shrink-0 flex-col gap-2" aria-label="Printen">
+    <nav className="flex flex-wrap gap-2 md:sticky md:top-4 md:w-44 md:shrink-0 md:flex-col" aria-label="Printen">
       <Link href="/printen" className={tabClass(active === "bestellungen")}>
         Bestellungen
       </Link>

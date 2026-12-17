@@ -46,7 +46,7 @@ async function PrintenRechnungBody() {
           </button>
         </form>
       </div>
-      <div className="flex items-start gap-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
         <PrintenPortalNav active="rechnung" />
         <div className="flex min-w-0 flex-1 flex-col gap-6">
           <div className="flex flex-col gap-1">

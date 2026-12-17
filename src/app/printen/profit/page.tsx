@@ -39,7 +39,7 @@ async function PortalProfit() {
           </button>
         </form>
       </div>
-      <div className="flex items-start gap-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
         <PrintenPortalNav active="profit" />
         <div className="min-w-0 flex-1">
           <PrintenProfitView profit={profit} />

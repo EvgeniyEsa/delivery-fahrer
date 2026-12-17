@@ -239,7 +239,7 @@ export function PrintenLedgerBoard({
   )
 
   return (
-    <div className={side ? "flex items-start gap-6" : "flex flex-col gap-6"}>
+    <div className={side ? "flex flex-col gap-4 md:flex-row md:items-start md:gap-6" : "flex flex-col gap-6"}>
       {filters}
       <div className={side ? "flex min-w-0 flex-1 flex-col gap-6" : "contents"}>
       {active === "bestellungen" ? (
