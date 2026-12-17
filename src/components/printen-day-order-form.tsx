@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
 
 import { savePrintenDayOrder, savePrintenItemOrder, type PrintenDayOrderState } from "@/app/printen/actions"
+import { printenDragStarts } from "@/lib/printen-drag"
 import { LieferscheinNote } from "@/components/lieferschein-note"
 import { PhotoPreview } from "@/components/printen-item-photo"
 import { Button } from "@/components/ui/button"
@@ -117,7 +118,8 @@ export function PrintenDayOrderForm({
       <input type="hidden" name="day" value={day} />
       {armed ? <input type="hidden" name="clear" value="1" /> : null}
       <p className="text-sm text-muted-foreground">
-        Menge eintragen, die der Fahrer an diesem Tag bringt. Zum Sortieren den Griff oder den Namen ziehen. Dann Bestellung speichern.
+        Menge eintragen, die der Fahrer an diesem Tag bringt.
+        <span className="hidden md:inline"> Zum Sortieren den Griff oder den Namen ziehen.</span> Dann Bestellung speichern.
       </p>
       <div ref={orderList} className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
         <div className="overflow-x-auto overscroll-x-contain">
@@ -148,7 +150,7 @@ export function PrintenDayOrderForm({
                     role="button"
                     tabIndex={0}
                     aria-label={`${item.item} nach oben oder unten ziehen`}
-                    className="mr-1 flex h-11 w-11 shrink-0 cursor-grab touch-none items-center justify-center text-foreground select-none active:cursor-grabbing"
+                    className="mr-1 hidden h-11 w-11 shrink-0 cursor-grab items-center justify-center text-foreground select-none active:cursor-grabbing md:flex"
                     onPointerDown={(event) => startDrag(event, key)}
                     onKeyDown={(event) => shiftWithKey(event, key)}
                   >
@@ -166,7 +168,7 @@ export function PrintenDayOrderForm({
                       </button>
                     ) : null}
                     <span
-                      className="min-w-0 cursor-grab touch-none break-words font-medium leading-snug select-none"
+                      className="min-w-0 break-words font-medium leading-snug select-none md:cursor-grab"
                       onPointerDown={(event) => startDrag(event, key)}
                     >
                       {item.item}
@@ -237,7 +239,7 @@ export function PrintenDayOrderForm({
   )
 
   function startDrag(event: PointerEvent<HTMLElement>, key: string) {
-    if (event.pointerType === "mouse" && event.button !== 0) return
+    if (!printenDragStarts(event.pointerType, event.button)) return
     const root = orderList.current
     if (!root) return
     event.preventDefault()
