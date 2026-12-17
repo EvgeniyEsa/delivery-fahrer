@@ -22,7 +22,11 @@ import {
   mailboxPassword,
   PRINTEN_MAILBOX,
   printenMailHref,
+  letterHref,
+  mailList,
   mailboxTabHref,
+  sentRfc822,
+  SENT_FOLDER,
   mxPointsHere,
   parseImapFetch,
   parseImapUnseen,
@@ -93,16 +97,17 @@ describe("invoice mailbox", () => {
     assert.equal(row.date, "")
   })
 
-  it("puts stuck and pending letters ahead of ones already taken", () => {
+  it("puts the newest received and sent letters on top", () => {
     const rows = sortRows([
-      classifyFile(file({ folder: "cur", subject: "seen" })),
-      classifyFile(file({ folder: "new", subject: "new" })),
-      classifyFile(file({ folder: "tmp", ageMinutes: 20 })),
+      classifyFile(file({ subject: "old", at: 1, to: "old@example.com" })),
+      classifyFile(file({ subject: "new", at: 30, to: "new@example.com" })),
+      classifyFile(file({ subject: "mid", at: 10, to: "mid@example.com" })),
     ])
     assert.deepEqual(
-      rows.map((row) => row.state),
-      ["stuck", "pending", "seen"],
+      rows.map((row) => row.subject),
+      ["new", "mid", "old"],
     )
+    assert.equal(rows[0]?.to, "new@example.com")
   })
 
   it("says which Maildir folders are missing", () => {
@@ -209,6 +214,19 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxAddress("evgenii.esaulko"), "evgenii.esaulko@broetli.com")
     assert.equal(mailboxTabHref("rechnungen"), "/mail")
     assert.equal(mailboxTabHref("evgenii.esaulko"), "/mail?box=evgenii.esaulko")
+    assert.equal(mailList("sent"), "sent")
+    assert.equal(mailList("inbox"), "inbox")
+    assert.equal(mailList(undefined), "inbox")
+    assert.equal(SENT_FOLDER, "Sent")
+    assert.equal(mailboxTabHref("rechnungen", "sent"), "/mail?folder=sent")
+    assert.equal(mailboxTabHref("info", "sent"), "/mail?box=info&folder=sent")
+    assert.equal(mailboxTabHref("tarasbulba", "inbox"), "/mail?box=tarasbulba")
+    assert.equal(letterHref("info", "15", "sent"), "/mail?box=info&folder=sent&letter=15")
+    assert.equal(composeHref("rechnungen", "sent"), "/mail?folder=sent&compose=1")
+    const copy = sentRfc822("info@broetli.com", "a@b.c", "Счёт", "Добрый день", new Date("2026-12-17T16:00:00Z"))
+    assert.match(copy, /^From: info@broetli\.com\r\nTo: a@b\.c\r\n/)
+    assert.match(copy, /Subject: =\?UTF-8\?B\?/)
+    assert.match(copy, /\r\n\r\nДобрый день\r\n$/)
     assert.equal(composeHref("rechnungen"), "/mail?compose=1")
     assert.equal(composeHref("info"), "/mail?box=info&compose=1")
   })

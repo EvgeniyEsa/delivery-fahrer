@@ -8,6 +8,12 @@ export const STUCK_AFTER_MINUTES = 15
 export const MAIL_REFRESH_MS = 30_000
 export const SPAM_FOLDER = "Junk"
 export const TRASH_FOLDER = "Trash"
+export const SENT_FOLDER = "Sent"
+export type MailList = "inbox" | "sent"
+
+export function mailList(value: string | undefined): MailList {
+  return value === "sent" ? "sent" : "inbox"
+}
 
 export function isMailboxUser(value: string): value is MailboxUser {
   return (MAILBOX_USERS as readonly string[]).includes(value)
@@ -27,8 +33,12 @@ export function mailboxDir(user: MailboxUser): string {
   return `/home/${user}/Maildir`
 }
 
-export function mailboxTabHref(user: MailboxUser): string {
-  return user === "rechnungen" ? "/mail" : `/mail?box=${user}`
+export function mailboxTabHref(user: MailboxUser, list: MailList = "inbox"): string {
+  const params = new URLSearchParams()
+  if (user !== "rechnungen") params.set("box", user)
+  if (list === "sent") params.set("folder", "sent")
+  const query = params.toString()
+  return query ? `/mail?${query}` : "/mail"
 }
 
 export function mailUid(value: string | undefined): string | null {
@@ -42,17 +52,17 @@ export function printenMailHref(uid?: string | null): string {
   return uid && mailUid(uid) ? `/printen/mail?letter=${uid}` : "/printen/mail"
 }
 
-export function letterHref(user: MailboxUser, uid: string): string {
-  const tab = mailboxTabHref(user)
+export function letterHref(user: MailboxUser, uid: string, list: MailList = "inbox"): string {
+  const tab = mailboxTabHref(user, list)
   return `${tab}${tab.includes("?") ? "&" : "?"}letter=${uid}`
 }
 
-export function replyHref(user: MailboxUser, uid: string): string {
-  return `${letterHref(user, uid)}&compose=1`
+export function replyHref(user: MailboxUser, uid: string, list: MailList = "inbox"): string {
+  return `${letterHref(user, uid, list)}&compose=1`
 }
 
-export function forwardHref(user: MailboxUser, uid: string): string {
-  return `${letterHref(user, uid)}&compose=1&forward=1`
+export function forwardHref(user: MailboxUser, uid: string, list: MailList = "inbox"): string {
+  return `${letterHref(user, uid, list)}&compose=1&forward=1`
 }
 
 export function replyAddress(from: string): string {
@@ -95,9 +105,9 @@ export function forwardBody(from: string, date: string, subject: string, text: s
   return quoted ? `\n\n${lines.join("\n")}\n\n${quoted}` : `\n\n${lines.join("\n")}`
 }
 
-export function composeHref(user: MailboxUser): string {
-  const tab = mailboxTabHref(user)
-  return tab.includes("?") ? `${tab}&compose=1` : `${tab}?compose=1`
+export function composeHref(user: MailboxUser, list: MailList = "inbox"): string {
+  const tab = mailboxTabHref(user, list)
+  return `${tab}${tab.includes("?") ? "&" : "?"}compose=1`
 }
 
 export const SUBMISSION_HOST = "vmd216914.contaboserver.net"
@@ -248,13 +258,17 @@ export function parseImapFetch(transcript: string, now = Date.now()): MailFile[]
     const bytesMatch = /RFC822\.SIZE (\d+)/i.exec(meta)
     const dateMatch = /INTERNALDATE "([^"]+)"/i.exec(meta)
     const uidMatch = /\bUID (\d+)/i.exec(meta)
-    const received = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN
+    const headerDate = Date.parse(headerField(header, "Date"))
+    const internalDate = dateMatch ? Date.parse(dateMatch[1]) : Number.NaN
+    const received = Number.isFinite(headerDate) ? headerDate : internalDate
     files.push({
       uid: uidMatch?.[1] ?? "",
       folder: /\\Seen\b/i.test(meta) ? "cur" : "new",
       ageMinutes: Number.isFinite(received) ? Math.max(0, Math.floor((now - received) / 60000)) : 0,
+      at: Number.isFinite(received) ? received : 0,
       bytes: bytesMatch ? Number(bytesMatch[1]) : size,
       from: headerField(header, "From"),
+      to: headerField(header, "To"),
       subject: headerField(header, "Subject"),
       date: headerField(header, "Date"),
       readable: header.length > 0,
@@ -274,8 +288,10 @@ export type MailFile = {
   uid?: string
   folder: MailFolder
   ageMinutes: number
+  at?: number
   bytes: number
   from: string
+  to?: string
   subject: string
   date: string
   readable: boolean
@@ -286,8 +302,10 @@ export type MailState = "pending" | "seen" | "stuck" | "writing" | "broken"
 export type MailRow = {
   uid: string
   from: string
+  to: string
   subject: string
   date: string
+  at: number
   state: MailState
   folder: MailFolder
 }
@@ -304,12 +322,16 @@ const STATE_ORDER: Record<MailState, number> = {
 
 export function classifyFile(file: MailFile): MailRow {
   const uid = file.uid ?? ""
+  const at = file.at ?? 0
+  const to = file.to ?? ""
   if (file.folder === "tmp") {
     return {
       uid,
       from: "",
+      to,
       subject: "запись письма не закончилась",
       date: "",
+      at,
       state: file.ageMinutes >= STUCK_AFTER_MINUTES ? "stuck" : "writing",
       folder: file.folder,
     }
@@ -318,8 +340,10 @@ export function classifyFile(file: MailFile): MailRow {
     return {
       uid,
       from: "",
+      to,
       subject: "заголовок не прочитался",
       date: "",
+      at,
       state: "broken",
       folder: file.folder,
     }
@@ -327,8 +351,10 @@ export function classifyFile(file: MailFile): MailRow {
   return {
     uid,
     from: file.from,
+    to,
     subject: file.subject.trim() || "без темы",
     date: file.date,
+    at,
     state: file.folder === "new" ? "pending" : "seen",
     folder: file.folder,
   }
@@ -422,7 +448,25 @@ export function letterText(raw: string): string {
 }
 
 export function sortRows(rows: MailRow[]): MailRow[] {
-  return [...rows].sort((left, right) => STATE_ORDER[left.state] - STATE_ORDER[right.state])
+  return [...rows].sort((left, right) => right.at - left.at || STATE_ORDER[left.state] - STATE_ORDER[right.state])
+}
+
+export function sentRfc822(from: string, to: string, subject: string, body: string, date = new Date()): string {
+  const encodedSubject = /^[\x20-\x7e]*$/.test(subject)
+    ? subject
+    : `=?UTF-8?B?${Buffer.from(subject, "utf8").toString("base64")}?=`
+  return [
+    `From: ${from}`,
+    `To: ${to}`,
+    `Subject: ${encodedSubject}`,
+    `Date: ${date.toUTCString().replace("GMT", "+0000")}`,
+    "MIME-Version: 1.0",
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    body.replace(/\r?\n/g, "\r\n"),
+    "",
+  ].join("\r\n")
 }
 
 export function folderLine(folders: MailFolders): string {
@@ -510,6 +554,8 @@ export function parseSnapshot(raw: string): MailSnapshot | null {
       ageMinutes: file.ageMinutes,
       bytes: typeof file.bytes === "number" ? file.bytes : 0,
       from: typeof file.from === "string" ? file.from : "",
+      to: typeof file.to === "string" ? file.to : "",
+      at: typeof file.at === "number" && Number.isFinite(file.at) ? file.at : 0,
       subject: typeof file.subject === "string" ? file.subject : "",
       date: typeof file.date === "string" ? file.date : "",
       readable: file.readable === true,

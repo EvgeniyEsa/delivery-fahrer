@@ -24,13 +24,32 @@ describe("mailbox send", () => {
   })
 
   it("returns the send error and does not claim the letter left", async () => {
+    let kept = 0
     const result = await sendFromMailbox(
       { from: "tarasbulba", to: "a@b.c", subject: "Тема", body: "Текст" },
       {},
       async () => ({ ok: false, error: "Письмо не ушло." }),
+      async () => {
+        kept += 1
+      },
     )
     assert.equal(result.ok, false)
     if (result.ok) return
     assert.equal(result.error, "Письмо не ушло.")
+    assert.equal(kept, 0)
+  })
+
+  it("keeps a copy for the sent folder of the mailbox that sent it", async () => {
+    const kept: string[] = []
+    const result = await sendFromMailbox(
+      { from: "info", to: "baker@example.com", subject: "Заказ", body: "Текст" },
+      {},
+      async () => ({ ok: true }),
+      async (draft) => {
+        kept.push(`${draft.from}|${draft.to}|${draft.subject}`)
+      },
+    )
+    assert.equal(result.ok, true)
+    assert.deepEqual(kept, ["info|baker@example.com|Заказ"])
   })
 })

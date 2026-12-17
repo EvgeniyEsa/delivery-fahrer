@@ -12,8 +12,12 @@ import {
   decodeMimeHeader,
   letterText,
   mailboxPassword,
+  SENT_FOLDER,
+  sentRfc822,
   SPAM_FOLDER,
   TRASH_FOLDER,
+  type ComposeDraft,
+  type MailList,
   mailUid,
   parseImapFetch,
   parseImapUnseen,
@@ -113,7 +117,11 @@ export async function unseenCount(user: MailboxUser, password: string): Promise<
 
 const READY_FOLDERS = { new: true, cur: true, tmp: true }
 
-async function imapSnapshot(user: MailboxUser, password: string): Promise<MailSnapshot | "auth" | "down"> {
+async function imapSnapshot(
+  user: MailboxUser,
+  password: string,
+  list: MailList = "inbox",
+): Promise<MailSnapshot | "auth" | "down"> {
   const socket = tls.connect({
     host: IMAP_HOST,
     port: IMAP_PORT,
@@ -134,15 +142,19 @@ async function imapSnapshot(user: MailboxUser, password: string): Promise<MailSn
     })
     const login = await imapExchange(socket, "a1", `LOGIN ${imapQuote(user)} ${imapQuote(password)}`)
     if (imapTaggedResult(login, "a1") !== "OK") return "auth"
-    const selected = await imapExchange(socket, "a2", "SELECT INBOX")
-    if (imapTaggedResult(selected, "a2") !== "OK") return "down"
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(socket, "a2", `SELECT ${box}`)
+    if (imapTaggedResult(selected, "a2") !== "OK") {
+      if (list === "sent") return { folders: READY_FOLDERS, files: [] }
+      return "down"
+    }
     const exists = /\* (\d+) EXISTS/i.exec(selected)
     const count = exists ? Number(exists[1]) : 0
     if (count === 0) return { folders: READY_FOLDERS, files: [] }
     const fetched = await imapExchange(
       socket,
       "a3",
-      "FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])",
+      "FETCH 1:* (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE)])",
     )
     if (imapTaggedResult(fetched, "a3") !== "OK") return "down"
     return { folders: READY_FOLDERS, files: parseImapFetch(fetched) }
@@ -161,7 +173,11 @@ export async function unreadCounts(env: NodeJS.ProcessEnv = process.env): Promis
   return Object.fromEntries(pairs) as Record<MailboxUser, number | null>
 }
 
-export async function loadMailbox(user: MailboxUser = "rechnungen", env: NodeJS.ProcessEnv = process.env): Promise<MailView> {
+export async function loadMailbox(
+  user: MailboxUser = "rechnungen",
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<MailView> {
   const password = mailboxPassword(user, env)
   const checkedAt = new Date().toISOString()
   const dns = await lookupMx()
@@ -179,7 +195,7 @@ export async function loadMailbox(user: MailboxUser = "rechnungen", env: NodeJS.
       maildir,
     })
   }
-  const snapshot = await imapSnapshot(user, password)
+  const snapshot = await imapSnapshot(user, password, list)
   if (snapshot === "auth") {
     return buildMailView({
       checkedAt,
@@ -219,6 +235,7 @@ export async function loadMailbox(user: MailboxUser = "rechnungen", env: NodeJS.
 export type LetterView = {
   uid: string
   from: string
+  to: string
   subject: string
   date: string
   body: string
@@ -304,6 +321,7 @@ export async function readLetter(
   user: MailboxUser,
   uid: string,
   env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
 ): Promise<{ ok: true; letter: LetterView } | { ok: false; error: string }> {
   if (!mailUid(uid)) return { ok: false, error: "Письмо не найдено." }
   const password = mailboxPassword(user, env)
@@ -311,7 +329,8 @@ export async function readLetter(
   const opened = await openImap(user, password)
   if (opened === "auth" || opened === "down") return { ok: false, error: imapFailure(opened) }
   try {
-    const selected = await imapExchange(opened, "b1", "SELECT INBOX")
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "b1", `SELECT ${box}`)
     if (imapTaggedResult(selected, "b1") !== "OK") return { ok: false, error: "сервер почты не ответил" }
     const fetched = await imapExchangeBuffer(opened, "b2", `UID FETCH ${uid} (BODY.PEEK[])`)
     if (imapTaggedResult(fetched.toString("latin1"), "b2") !== "OK") return { ok: false, error: "Письмо не найдено." }
@@ -328,6 +347,7 @@ export async function readLetter(
       letter: {
         uid,
         from: field("From"),
+        to: field("To"),
         subject: field("Subject"),
         date: field("Date"),
         body: letterText(raw).slice(0, 100_000),
@@ -348,6 +368,7 @@ async function moveToFolder(
   missingFolder: string,
   failedMove: string,
   env: NodeJS.ProcessEnv,
+  list: MailList = "inbox",
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!mailUid(uid)) return { ok: false, error: "Письмо не найдено." }
   const password = mailboxPassword(user, env)
@@ -355,7 +376,8 @@ async function moveToFolder(
   const opened = await openImap(user, password)
   if (opened === "auth" || opened === "down") return { ok: false, error: imapFailure(opened) }
   try {
-    const selected = await imapExchange(opened, "c1", "SELECT INBOX")
+    const source = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "c1", `SELECT ${source}`)
     if (imapTaggedResult(selected, "c1") !== "OK") return { ok: false, error: "сервер почты не ответил" }
     let moved = await imapExchange(opened, "c2", `UID MOVE ${uid} ${folder}`)
     if (imapTaggedResult(moved, "c2") !== "OK" && /TRYCREATE/i.test(moved)) {
@@ -377,10 +399,79 @@ async function moveToFolder(
   }
 }
 
-export function moveToSpam(user: MailboxUser, uid: string, env: NodeJS.ProcessEnv = process.env) {
-  return moveToFolder(user, uid, SPAM_FOLDER, "Папка спама не создалась.", "Письмо не перенеслось в спам.", env)
+export function moveToSpam(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+) {
+  return moveToFolder(user, uid, SPAM_FOLDER, "Папка спама не создалась.", "Письмо не перенеслось в спам.", env, list)
 }
 
-export function moveToTrash(user: MailboxUser, uid: string, env: NodeJS.ProcessEnv = process.env) {
-  return moveToFolder(user, uid, TRASH_FOLDER, "Корзина не создалась.", "Письмо не удалилось.", env)
+export function moveToTrash(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+) {
+  return moveToFolder(user, uid, TRASH_FOLDER, "Корзина не создалась.", "Письмо не удалилось.", env, list)
+}
+
+function imapLiteral(socket: tls.TLSSocket, tag: string, command: string, payload: Buffer): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buf = ""
+    let sentPayload = false
+    const timer = setTimeout(() => {
+      cleanup()
+      reject(new Error("сервер почты не ответил"))
+    }, 20_000)
+    const onData = (chunk: Buffer) => {
+      buf += chunk.toString("utf8")
+      if (!sentPayload && /(^|\r?\n)\+/.test(buf)) {
+        sentPayload = true
+        socket.write(payload)
+      }
+      if (sentPayload && imapTaggedResult(buf, tag)) {
+        cleanup()
+        resolve(buf)
+      }
+    }
+    const onError = (error: Error) => {
+      cleanup()
+      reject(error)
+    }
+    const cleanup = () => {
+      clearTimeout(timer)
+      socket.off("data", onData)
+      socket.off("error", onError)
+    }
+    socket.on("data", onData)
+    socket.on("error", onError)
+    socket.write(`${tag} ${command}\r\n`)
+  })
+}
+
+export async function saveSentCopy(draft: ComposeDraft, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const password = mailboxPassword(draft.from, env)
+  if (!password) return
+  const opened = await openImap(draft.from, password)
+  if (opened === "auth" || opened === "down") return
+  const raw = Buffer.from(
+    sentRfc822(mailboxAddress(draft.from), draft.to, draft.subject, draft.body),
+    "utf8",
+  )
+  try {
+    let stored = await imapLiteral(opened, "s1", `APPEND ${SENT_FOLDER} (\\Seen) {${raw.length}}`, raw)
+    if (imapTaggedResult(stored, "s1") === "OK") return
+    if (!/TRYCREATE/i.test(stored)) return
+    const created = await imapExchange(opened, "s2", `CREATE ${SENT_FOLDER}`)
+    if (imapTaggedResult(created, "s2") !== "OK" && !/ALREADYEXISTS/i.test(created)) return
+    stored = await imapLiteral(opened, "s3", `APPEND ${SENT_FOLDER} (\\Seen) {${raw.length}}`, raw)
+    void stored
+  } catch {
+    return
+  } finally {
+    opened.end("s4 LOGOUT\r\n")
+    opened.destroy()
+  }
 }

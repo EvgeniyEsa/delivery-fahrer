@@ -12,6 +12,7 @@ import {
   letterHref,
   MAILBOX_USERS,
   mailboxTabHref,
+  mailList,
   mailUid,
   replyAddress,
   replyBody,
@@ -20,6 +21,7 @@ import {
   selectedMailbox,
   unreadBadge,
   type MailboxUser,
+  type MailList,
   type MailView,
 } from "@/lib/mailbox"
 import { loadMailbox, readLetter, unreadCounts } from "@/lib/mailbox-read"
@@ -40,6 +42,7 @@ export default function MailPage({
     compose?: string | string[]
     forward?: string | string[]
     letter?: string | string[]
+    folder?: string | string[]
   }>
 }) {
   return (
@@ -48,7 +51,7 @@ export default function MailPage({
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-semibold tracking-tight">Почта</h1>
           <p className="text-sm text-muted-foreground">
-            Входящие ящиков broetli.com.
+            Полученные и отправленные письма ящиков broetli.com.
           </p>
         </div>
         <MailRefresh />
@@ -76,23 +79,26 @@ async function MailBoard({
     compose?: string | string[]
     forward?: string | string[]
     letter?: string | string[]
+    folder?: string | string[]
   }>
 }) {
   await connection()
   const params = await searchParams
   const user = selectedMailbox(firstValue(params.box))
+  const list = mailList(firstValue(params.folder))
   const composing = firstValue(params.compose) === "1"
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
   const [view, counts, opened] = await Promise.all([
-    loadMailbox(user),
+    loadMailbox(user, process.env, list),
     unreadCounts(),
-    letterId ? readLetter(user, letterId) : Promise.resolve(null),
+    letterId ? readLetter(user, letterId, process.env, list) : Promise.resolve(null),
   ])
   return (
     <MailList
       view={view}
       user={user}
+      list={list}
       counts={counts}
       composing={composing}
       forwarding={forwarding}
@@ -141,9 +147,38 @@ function MailTabs({
   )
 }
 
+function FolderButtons({ user, list }: { user: MailboxUser; list: MailList }) {
+  const items = [
+    ["inbox", "Полученные"],
+    ["sent", "Отправленные"],
+  ] as const
+  return (
+    <nav className="flex flex-wrap gap-2" aria-label="Папки">
+      {items.map(([name, label]) => {
+        const selected = name === list
+        return (
+          <a
+            key={name}
+            href={mailboxTabHref(user, name)}
+            aria-current={selected ? "page" : undefined}
+            className={
+              selected
+                ? "inline-flex items-center rounded-full bg-foreground px-3 py-1 text-sm text-background"
+                : "inline-flex items-center rounded-full border px-3 py-1 text-sm"
+            }
+          >
+            {label}
+          </a>
+        )
+      })}
+    </nav>
+  )
+}
+
 function MailList({
   view,
   user,
+  list,
   counts,
   composing,
   forwarding,
@@ -151,6 +186,7 @@ function MailList({
 }: {
   view: MailView
   user: MailboxUser
+  list: MailList
   counts: Record<MailboxUser, number | null>
   composing: boolean
   forwarding: boolean
@@ -163,35 +199,38 @@ function MailList({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MailTabs user={user} counts={counts} />
         {composing ? (
-          <a href={mailboxTabHref(user)} className="text-sm underline">
+          <a href={mailboxTabHref(user, list)} className="text-sm underline">
             Закрыть
           </a>
         ) : (
-          <a href={composeHref(user)} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
+          <a href={composeHref(user, list)} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
             Написать письмо
           </a>
         )}
       </div>
+      <FolderButtons user={user} list={list} />
       {letter ? (
         <article className="flex flex-col gap-3 rounded-lg border p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex flex-col gap-1">
               <h2 className="text-base font-medium">{letter.subject || "без темы"}</h2>
-              <p className="text-sm text-muted-foreground">{letter.from || "—"}</p>
+              <p className="text-sm text-muted-foreground">
+                {list === "sent" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
+              </p>
               <p className="text-sm text-muted-foreground">{letter.date || "—"}</p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <a href={replyHref(user, letter.uid)} className="text-sm underline">
+              <a href={replyHref(user, letter.uid, list)} className="text-sm underline">
                 Ответить
               </a>
-              <a href={forwardHref(user, letter.uid)} className="text-sm underline">
+              <a href={forwardHref(user, letter.uid, list)} className="text-sm underline">
                 Переслать
               </a>
-              <a href={mailboxTabHref(user)} className="text-sm underline">
+              <a href={mailboxTabHref(user, list)} className="text-sm underline">
                 К списку
               </a>
-              <SpamButton user={user} uid={letter.uid} />
-              <DeleteButton user={user} uid={letter.uid} />
+              <SpamButton user={user} uid={letter.uid} list={list} />
+              <DeleteButton user={user} uid={letter.uid} list={list} />
             </div>
           </div>
           {opened && !opened.ok ? null : (
@@ -203,7 +242,7 @@ function MailList({
       {composing ? (
         <ComposeForm
           user={user}
-          to={letter && !forwarding ? replyAddress(letter.from) : ""}
+          to={letter && !forwarding ? replyAddress(list === "sent" ? letter.to : letter.from) : ""}
           subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
           body={
             letter
@@ -227,7 +266,7 @@ function MailList({
         <table className="w-full text-sm">
           <thead className="bg-muted/50 text-left">
             <tr>
-              <th className="px-3 py-2 font-medium">Отправитель</th>
+              <th className="px-3 py-2 font-medium">{list === "sent" ? "Получатель" : "Отправитель"}</th>
               <th className="px-3 py-2 font-medium">Тема</th>
               <th className="px-3 py-2 font-medium">Дата</th>
             </tr>
@@ -236,16 +275,16 @@ function MailList({
             {view.rows.length === 0 ? (
               <tr>
                 <td className="px-3 py-4 text-muted-foreground" colSpan={3}>
-                  {emptyInboxText(view.sshOk, view.mxHere)}
+                  {list === "sent" && view.sshOk ? "Отправленных писем пока нет." : emptyInboxText(view.sshOk, view.mxHere)}
                 </td>
               </tr>
             ) : (
               view.rows.map((row, index) => (
                 <tr key={row.uid || `${row.folder}-${index}`} className="border-t align-top">
-                  <td className="px-3 py-2">{row.from || "—"}</td>
+                  <td className="px-3 py-2">{(list === "sent" ? row.to : row.from) || "—"}</td>
                   <td className="px-3 py-2">
                     {row.uid ? (
-                      <a href={letterHref(user, row.uid)} className="underline">
+                      <a href={letterHref(user, row.uid, list)} className="underline">
                         {row.subject || "—"}
                       </a>
                     ) : (

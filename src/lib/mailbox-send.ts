@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer"
 
 import { sendTextMail } from "./mail.ts"
+import { saveSentCopy } from "./mailbox-read.ts"
 import {
   hideSecret,
   mailboxAddress,
@@ -47,10 +48,12 @@ export async function deliverViaSubmission(
 
 export async function sendFromMailbox(
   draft: ComposeDraft,
-  _env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv = process.env,
   send: SiteSender = sendTextMail,
+  keep: (draft: ComposeDraft, env: NodeJS.ProcessEnv) => Promise<void> = saveSentCopy,
 ): Promise<{ ok: true } | ComposeFailure> {
   const sent = await send(draft.to, draft.subject, draft.body, undefined, mailboxAddress(draft.from))
   if (!sent.ok) return { ok: false, error: sent.error }
+  await keep(draft, env).catch(() => undefined)
   return { ok: true }
 }

@@ -3,15 +3,16 @@
 import { useActionState } from "react"
 
 import { Button } from "@/components/ui/button"
-import type { MailboxUser } from "@/lib/mailbox"
+import type { MailboxUser, MailList } from "@/lib/mailbox"
 
 import { markDeleted, markSpam } from "./actions"
 
-export function SpamButton({ user, uid }: { user: MailboxUser; uid: string }) {
+export function SpamButton({ user, uid, list }: { user: MailboxUser; uid: string; list: MailList }) {
   const [state, action, pending] = useActionState(markSpam, null)
   return (
     <form action={action} className="flex items-center gap-3">
       <input type="hidden" name="box" value={user} />
+      <input type="hidden" name="folder" value={list} />
       <input type="hidden" name="uid" value={uid} />
       <Button type="submit" variant="outline" disabled={pending}>
         {pending ? "Убираем…" : "Спам"}
@@ -21,11 +22,12 @@ export function SpamButton({ user, uid }: { user: MailboxUser; uid: string }) {
   )
 }
 
-export function DeleteButton({ user, uid }: { user: MailboxUser; uid: string }) {
+export function DeleteButton({ user, uid, list }: { user: MailboxUser; uid: string; list: MailList }) {
   const [state, action, pending] = useActionState(markDeleted, null)
   return (
     <form action={action} className="flex items-center gap-3">
       <input type="hidden" name="box" value={user} />
+      <input type="hidden" name="folder" value={list} />
       <input type="hidden" name="uid" value={uid} />
       <Button type="submit" variant="outline" disabled={pending}>
         {pending ? "Удаляем…" : "Удалить"}

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation"
 
 import { requireOfficeSession } from "@/lib/office-session"
-import { mailboxTabHref, mailUid, parseCompose, selectedMailbox, type ComposeFailure } from "@/lib/mailbox"
+import { mailboxTabHref, mailList, mailUid, parseCompose, selectedMailbox, type ComposeFailure } from "@/lib/mailbox"
 import { moveToSpam, moveToTrash } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
@@ -30,11 +30,12 @@ export async function markSpam(
 ): Promise<ComposeFailure | null> {
   await requireOfficeSession()
   const user = selectedMailbox(String(formData.get("box") ?? ""))
+  const list = mailList(String(formData.get("folder") ?? ""))
   const uid = mailUid(String(formData.get("uid") ?? ""))
   if (!uid) return { ok: false, error: "Письмо не найдено." }
-  const moved = await moveToSpam(user, uid)
+  const moved = await moveToSpam(user, uid, process.env, list)
   if (!moved.ok) return moved
-  redirect(mailboxTabHref(user))
+  redirect(mailboxTabHref(user, list))
 }
 
 export async function markDeleted(
@@ -43,9 +44,10 @@ export async function markDeleted(
 ): Promise<ComposeFailure | null> {
   await requireOfficeSession()
   const user = selectedMailbox(String(formData.get("box") ?? ""))
+  const list = mailList(String(formData.get("folder") ?? ""))
   const uid = mailUid(String(formData.get("uid") ?? ""))
   if (!uid) return { ok: false, error: "Письмо не найдено." }
-  const moved = await moveToTrash(user, uid)
+  const moved = await moveToTrash(user, uid, process.env, list)
   if (!moved.ok) return moved
-  redirect(mailboxTabHref(user))
+  redirect(mailboxTabHref(user, list))
 }
