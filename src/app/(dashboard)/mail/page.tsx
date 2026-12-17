@@ -22,7 +22,7 @@ import {
   type MailList,
   type MailView,
 } from "@/lib/mailbox"
-import { loadLetters, loadMailbox, unreadCounts } from "@/lib/mailbox-read"
+import { loadLetters, loadMailbox, rememberLocalSent, unreadCounts } from "@/lib/mailbox-read"
 
 import { MailPane } from "@/components/mail-pane"
 import { ComposeForm } from "./compose-form"
@@ -87,6 +87,7 @@ async function MailBoard({
   const composing = firstValue(params.compose) === "1"
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
+  if (list === "sent") await rememberLocalSent(user, process.env)
   const [view, counts, letters] = await Promise.all([
     loadMailbox(user, process.env, list),
     unreadCounts(),

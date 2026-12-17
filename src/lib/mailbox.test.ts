@@ -24,6 +24,8 @@ import {
   mailboxPassword,
   PRINTEN_MAILBOX,
   printenMailHref,
+  sentCopiesToKeep,
+  sentByMailbox,
   printenComposeHref,
   printenReplyHref,
   printenForwardHref,
@@ -346,6 +348,14 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxActionAllowed("info", { office: false, printen: true }), false)
     assert.equal(mailboxActionAllowed("info", { office: true, printen: false }), true)
     assert.equal(mailboxActionAllowed("tarasbulba", { office: false, printen: false }), false)
+    const fromTaras = "From: Taras <tarasbulba@broetli.com>\r\nTo: info@broetli.com\r\nSubject: Hello\r\nDate: Thu, 17 Dec 2026 18:00:00 +0100\r\n\r\nText\r\n"
+    const fromAmazon = "From: Amazon <seller-notification@amazon.de>\r\nTo: tarasbulba@broetli.com\r\nSubject: Sold\r\nDate: Thu, 17 Dec 2026 13:42:15 +0000\r\n\r\nOrder\r\n"
+    assert.equal(sentByMailbox(fromTaras, "tarasbulba"), true)
+    assert.equal(sentByMailbox(fromAmazon, "tarasbulba"), false)
+    assert.equal(sentByMailbox(fromTaras, "info"), false)
+    assert.deepEqual(sentCopiesToKeep([], [fromTaras, fromAmazon], "tarasbulba"), [fromTaras])
+    assert.deepEqual(sentCopiesToKeep([fromTaras], [fromTaras, fromAmazon], "tarasbulba"), [])
+    assert.deepEqual(sentCopiesToKeep([], [fromTaras, fromTaras], "tarasbulba"), [fromTaras])
     assert.equal(
       letterText("Content-Type: text/plain; charset=utf-8\n\nHallo Herr Esaulko"),
       "Hallo Herr Esaulko",

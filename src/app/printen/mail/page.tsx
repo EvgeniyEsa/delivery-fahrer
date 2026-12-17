@@ -24,7 +24,7 @@ import {
   replySubject,
   type MailList,
 } from "@/lib/mailbox"
-import { loadLetters, loadMailbox } from "@/lib/mailbox-read"
+import { loadLetters, loadMailbox, rememberLocalSent } from "@/lib/mailbox-read"
 import { hasOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -70,6 +70,7 @@ async function PrintenMail({
   const composing = firstValue(params.compose) === "1"
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
+  if (list === "sent") await rememberLocalSent(PRINTEN_MAILBOX, process.env)
   const [view, letters] = await Promise.all([
     loadMailbox(PRINTEN_MAILBOX, process.env, list),
     loadLetters(PRINTEN_MAILBOX, process.env, list),

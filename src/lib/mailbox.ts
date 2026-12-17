@@ -337,6 +337,52 @@ export type ListedLetter = {
   body: string
 }
 
+export function imapRawMessages(transcript: string): string[] {
+  const messages: string[] = []
+  let cursor = 0
+  while (cursor < transcript.length) {
+    const mark = transcript.indexOf(" FETCH (", cursor)
+    if (mark < 0) break
+    const literal = /\{(\d+)\}\r?\n/.exec(transcript.slice(mark))
+    if (!literal || literal.index == null) {
+      cursor = mark + 8
+      continue
+    }
+    const size = Number(literal[1])
+    const start = mark + literal.index + literal[0].length
+    if (!Number.isFinite(size) || start + size > transcript.length) break
+    messages.push(transcript.slice(start, start + size))
+    cursor = start + size
+  }
+  return messages
+}
+
+export function sentStamp(raw: string): string {
+  return [
+    headerField(raw, "From").toLowerCase(),
+    headerField(raw, "To").toLowerCase(),
+    headerField(raw, "Subject").toLowerCase(),
+    headerField(raw, "Date").toLowerCase(),
+  ].join("\n")
+}
+
+export function sentByMailbox(raw: string, user: MailboxUser): boolean {
+  return headerField(raw, "From").toLowerCase().includes(mailboxAddress(user).toLowerCase())
+}
+
+export function sentCopiesToKeep(existing: string[], found: string[], user: MailboxUser): string[] {
+  const seen = new Set(existing.map(sentStamp))
+  const keep: string[] = []
+  for (const raw of found) {
+    if (!sentByMailbox(raw, user)) continue
+    const stamp = sentStamp(raw)
+    if (seen.has(stamp)) continue
+    seen.add(stamp)
+    keep.push(raw)
+  }
+  return keep
+}
+
 export function parseListedLetters(transcript: string): ListedLetter[] {
   const letters: ListedLetter[] = []
   let cursor = 0

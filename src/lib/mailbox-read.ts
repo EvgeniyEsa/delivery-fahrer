@@ -21,6 +21,8 @@ import {
   mailUid,
   parseImapFetch,
   parseListedLetters,
+  imapRawMessages,
+  sentCopiesToKeep,
   parseImapUnseen,
   type ListedLetter,
   type MailboxUser,
@@ -479,6 +481,72 @@ function imapLiteral(socket: tls.TLSSocket, tag: string, command: string, payloa
   })
 }
 
+async function fetchRawMessages(user: MailboxUser, password: string, list: MailList): Promise<string[]> {
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return []
+  try {
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "r1", `SELECT ${imapQuote(box)}`)
+    if (imapTaggedResult(selected, "r1") !== "OK") return []
+    const exists = /\* (\d+) EXISTS/i.exec(selected)
+    if (!exists || Number(exists[1]) === 0) return []
+    const fetched = await imapExchangeBuffer(opened, "r2", "FETCH 1:* (BODY.PEEK[])", 20_000)
+    if (imapTaggedResult(fetched.toString("latin1"), "r2") !== "OK") return []
+    return imapRawMessages(fetched.toString("latin1"))
+  } catch {
+    return []
+  } finally {
+    opened.end("r3 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
+async function appendSentCopies(user: MailboxUser, password: string, copies: string[]): Promise<void> {
+  if (copies.length === 0) return
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return
+  try {
+    let ready = false
+    for (const [index, raw] of copies.entries()) {
+      const payload = Buffer.from(raw, "latin1")
+      const tag = `c${index}`
+      const command = `APPEND ${imapQuote(SENT_FOLDER)} (\\Seen) {${payload.length}}`
+      let stored = await imapLiteral(opened, tag, command, payload)
+      if (imapTaggedResult(stored, tag) === "OK") continue
+      if (ready) continue
+      const created = await imapExchange(opened, "ccreate", `CREATE ${imapQuote(SENT_FOLDER)}`)
+      ready = imapTaggedResult(created, "ccreate") === "OK" || /ALREADYEXISTS/i.test(created)
+      if (!ready) return
+      stored = await imapLiteral(opened, `${tag}b`, command, payload)
+      void stored
+    }
+  } catch {
+    return
+  } finally {
+    opened.end("c4 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
+export async function rememberLocalSent(
+  user: MailboxUser,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const password = mailboxPassword(user, env)
+  if (!password) return
+  const existing = await fetchRawMessages(user, password, "sent")
+  const found = (
+    await Promise.all(
+      MAILBOX_USERS.map(async (other) => {
+        const otherPassword = mailboxPassword(other, env)
+        if (!otherPassword) return []
+        return fetchRawMessages(other, otherPassword, "inbox")
+      }),
+    )
+  ).flat()
+  await appendSentCopies(user, password, sentCopiesToKeep(existing, found, user))
+}
+
 export async function saveSentCopy(draft: ComposeDraft, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const password = mailboxPassword(draft.from, env)
   if (!password) return
@@ -489,12 +557,11 @@ export async function saveSentCopy(draft: ComposeDraft, env: NodeJS.ProcessEnv =
     "utf8",
   )
   try {
-    let stored = await imapLiteral(opened, "s1", `APPEND ${SENT_FOLDER} (\\Seen) {${raw.length}}`, raw)
+    let stored = await imapLiteral(opened, "s1", `APPEND ${imapQuote(SENT_FOLDER)} (\\Seen) {${raw.length}}`, raw)
     if (imapTaggedResult(stored, "s1") === "OK") return
-    if (!/TRYCREATE/i.test(stored)) return
-    const created = await imapExchange(opened, "s2", `CREATE ${SENT_FOLDER}`)
+    const created = await imapExchange(opened, "s2", `CREATE ${imapQuote(SENT_FOLDER)}`)
     if (imapTaggedResult(created, "s2") !== "OK" && !/ALREADYEXISTS/i.test(created)) return
-    stored = await imapLiteral(opened, "s3", `APPEND ${SENT_FOLDER} (\\Seen) {${raw.length}}`, raw)
+    stored = await imapLiteral(opened, "s3", `APPEND ${imapQuote(SENT_FOLDER)} (\\Seen) {${raw.length}}`, raw)
     void stored
   } catch {
     return
