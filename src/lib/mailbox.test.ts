@@ -15,6 +15,7 @@ import {
   imapTaggedResult,
   letterText,
   mailUid,
+  MAIL_REFRESH_MS,
   MAILBOX_USERS,
   mailBanner,
   mailboxAddress,
@@ -297,6 +298,7 @@ describe("invoice mailbox", () => {
     assert.equal(imapQuote('a"b'), '"a\\"b"')
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")
+    assert.equal(MAIL_REFRESH_MS, 30_000)
     assert.equal(mailboxPassword("rechnungen", { MAIL_READ_PASSWORD: " secret " }), "secret")
     assert.equal(mailboxPassword("info", { MAIL_PASSWORD_INFO: "box" }), "box")
     assert.equal(mailboxPassword("info", {}), "")

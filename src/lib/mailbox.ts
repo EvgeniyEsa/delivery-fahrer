@@ -5,6 +5,7 @@ export const MAILBOX = "rechnungen@broetli.com"
 export const MAILDIR = "/home/rechnungen/Maildir"
 export const SERVER_IP = "95.111.236.145"
 export const STUCK_AFTER_MINUTES = 15
+export const MAIL_REFRESH_MS = 30_000
 
 export function isMailboxUser(value: string): value is MailboxUser {
   return (MAILBOX_USERS as readonly string[]).includes(value)

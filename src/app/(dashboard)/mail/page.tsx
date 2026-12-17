@@ -22,6 +22,7 @@ import {
 import { loadMailbox, readLetter, unreadCounts } from "@/lib/mailbox-read"
 
 import { ComposeForm } from "./compose-form"
+import { MailRefresh } from "./mail-refresh"
 import { SpamButton } from "./spam-button"
 
 export const metadata: Metadata = {
@@ -42,28 +43,12 @@ export default function MailPage({
             Входящие ящиков broetli.com.
           </p>
         </div>
-        <Suspense fallback={null}>
-          <RefreshLink searchParams={searchParams} />
-        </Suspense>
+        <MailRefresh />
       </div>
       <Suspense fallback={<MailFallback />}>
         <MailBoard searchParams={searchParams} />
       </Suspense>
     </div>
-  )
-}
-
-async function RefreshLink({
-  searchParams,
-}: {
-  searchParams: Promise<{ box?: string | string[]; compose?: string | string[]; letter?: string | string[] }>
-}) {
-  const params = await searchParams
-  const user = selectedMailbox(firstValue(params.box))
-  return (
-    <a href={mailboxTabHref(user)} className="text-sm underline">
-      Обновить
-    </a>
   )
 }
 
