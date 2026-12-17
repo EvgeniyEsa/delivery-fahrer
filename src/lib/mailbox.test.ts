@@ -11,6 +11,7 @@ import {
   SUBMISSION_PORT,
   hideSecret,
   emptyInboxText,
+  imapFetchDone,
   imapQuote,
   imapTaggedResult,
   literalStep,
@@ -466,6 +467,20 @@ describe("invoice mailbox", () => {
       ["Last", "Thin", "Fat"],
     )
     assert.equal(kept[1]?.body, "Hi")
+    const attached = "From: A <a@b.c>\r\nSubject: Photo\r\nDate: Thu, 17 Dec 2026 18:00:00 +0100\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nSee the file\r\n--b\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=scan.pdf\r\n\r\n{999}\r\n FETCH (\r\nd2 OK\r\nJVBERi0\r\n--b--\r\n"
+    const after = "From: B <b@c.d>\r\nSubject: After\r\nDate: Thu, 17 Dec 2026 18:05:00 +0100\r\n\r\nNext\r\n"
+    const withFile = parseListedLetters(
+      `* 1 FETCH (UID 8 FLAGS (\\Seen) BODY[] {${attached.length}}\r\n${attached})\r\n* 2 FETCH (UID 9 FLAGS (\\Recent) BODY[] {${after.length}}\r\n${after})\r\nd2 OK Fetch completed\r\n`,
+    )
+    assert.deepEqual(
+      withFile.map((item) => item.subject),
+      ["After", "Photo"],
+    )
+    assert.equal(withFile.find((item) => item.uid === "8")?.body.includes("See the file"), true)
+    const partial = `* 1 FETCH (UID 8 BODY[] {${attached.length}}\r\n${attached}`
+    assert.equal(imapFetchDone(partial, "d2"), false)
+    assert.equal(imapFetchDone(`${partial})\r\nd2 OK Fetch completed\r\n`, "d2"), true)
+    assert.equal(letterText("Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi=ZZ\r\n"), "Hi")
     assert.equal(letterWhen("Thu, 17 Dec 2026 17:00:00 +0100"), "17.12.26, 17:00")
     assert.equal(letterWhen("Thu, 17 Dec 2026 13:42:15 +0000"), "17.12.26, 14:42")
     assert.equal(letterWhen(""), "—")

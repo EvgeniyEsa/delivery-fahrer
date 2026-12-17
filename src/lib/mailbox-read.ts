@@ -4,6 +4,7 @@ import tls from "node:tls"
 import {
   buildMailView,
   hideSecret,
+  imapFetchDone,
   imapQuote,
   imapTaggedResult,
   literalStep,
@@ -294,7 +295,7 @@ function imapExchangeBuffer(socket: tls.TLSSocket, tag: string, command: string,
     const onData = (chunk: Buffer) => {
       chunks.push(chunk)
       const joined = Buffer.concat(chunks)
-      if (imapTaggedResult(joined.toString("latin1"), tag)) {
+      if (imapFetchDone(joined.toString("latin1"), tag)) {
         cleanup()
         resolve(joined)
       }
@@ -339,7 +340,12 @@ export async function loadLetters(
     if (imapTaggedResult(selected, "d1") !== "OK") return list === "sent" ? [] : null
     const exists = /\* (\d+) EXISTS/i.exec(selected)
     if (!exists || Number(exists[1]) === 0) return []
-    const fetched = await imapExchangeBuffer(opened, "d2", "FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[])", 20_000)
+    const fetched = await imapExchangeBuffer(
+      opened,
+      "d2",
+      "FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[]<0.65536>)",
+      20_000,
+    )
     if (imapTaggedResult(fetched.toString("latin1"), "d2") !== "OK") return null
     return parseListedLetters(fetched.toString("latin1"))
   } catch {

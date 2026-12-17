@@ -404,6 +404,24 @@ export function starStoreCommand(uid: string, starred: boolean): string {
   return `UID STORE ${uid} ${starred ? "+" : "-"}FLAGS (\\Flagged)`
 }
 
+export function imapFetchDone(transcript: string, tag: string): boolean {
+  let cursor = 0
+  while (cursor < transcript.length) {
+    let lineEnd = transcript.indexOf("\n", cursor)
+    if (lineEnd < 0) lineEnd = transcript.length
+    const line = transcript.slice(cursor, lineEnd).replace(/\r$/, "")
+    const literal = /\{(\d+)\}$/.exec(line)
+    if (literal && lineEnd < transcript.length) {
+      cursor = lineEnd + 1 + Number(literal[1])
+      continue
+    }
+    if (line.startsWith(tag) && /^ (OK|NO|BAD)\b/i.test(line.slice(tag.length))) return true
+    if (lineEnd >= transcript.length) return false
+    cursor = lineEnd + 1
+  }
+  return false
+}
+
 export function parseListedLetters(transcript: string): ListedLetter[] {
   const letters: ListedLetter[] = []
   let cursor = 0
@@ -430,7 +448,7 @@ export function parseListedLetters(transcript: string): ListedLetter[] {
         subject: headerField(raw, "Subject").trim() || "без темы",
         date: headerField(raw, "Date"),
         at: Number.isFinite(at) ? at : 0,
-        body: letterText(raw).slice(0, 100_000),
+        body: letterBody(raw),
         unread: !/\\Seen\b/i.test(meta),
         starred: letterFlagged(meta),
       })
@@ -522,6 +540,14 @@ export function classifyFile(file: MailFile): MailRow {
   }
 }
 
+function letterBody(raw: string): string {
+  try {
+    return letterText(raw).slice(0, 100_000)
+  } catch {
+    return ""
+  }
+}
+
 function latin1Bytes(value: string): Uint8Array {
   const bytes = new Uint8Array(value.length)
   for (let index = 0; index < value.length; index += 1) bytes[index] = value.charCodeAt(index) & 0xff
@@ -538,7 +564,8 @@ function decodeTransfer(value: string, encoding: string): Uint8Array {
     if (char === "=" && compact[index + 1] === "\n") {
       index += 1
     } else if (char === "=" && index + 2 < compact.length) {
-      bytes.push(Number.parseInt(compact.slice(index + 1, index + 3), 16))
+      const byte = Number.parseInt(compact.slice(index + 1, index + 3), 16)
+      if (Number.isFinite(byte)) bytes.push(byte)
       index += 2
     } else {
       bytes.push(char.charCodeAt(0) & 0xff)
