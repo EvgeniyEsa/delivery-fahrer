@@ -29,6 +29,8 @@ import {
   replyBody,
   replySubject,
   selectedMailbox,
+  SPAM_FOLDER,
+  TRASH_FOLDER,
   sortRows,
   unreadBadge,
   type MailFile,
@@ -299,6 +301,9 @@ describe("invoice mailbox", () => {
     assert.equal(unreadBadge(3), "3")
     assert.equal(unreadBadge(null), "—")
     assert.equal(MAIL_REFRESH_MS, 30_000)
+    assert.equal(SPAM_FOLDER, "Junk")
+    assert.equal(TRASH_FOLDER, "Trash")
+    assert.notEqual(SPAM_FOLDER, TRASH_FOLDER)
     assert.equal(mailboxPassword("rechnungen", { MAIL_READ_PASSWORD: " secret " }), "secret")
     assert.equal(mailboxPassword("info", { MAIL_PASSWORD_INFO: "box" }), "box")
     assert.equal(mailboxPassword("info", {}), "")

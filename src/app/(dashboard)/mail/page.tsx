@@ -23,7 +23,7 @@ import { loadMailbox, readLetter, unreadCounts } from "@/lib/mailbox-read"
 
 import { ComposeForm } from "./compose-form"
 import { MailRefresh } from "./mail-refresh"
-import { SpamButton } from "./spam-button"
+import { DeleteButton, SpamButton } from "./spam-button"
 
 export const metadata: Metadata = {
   title: "Почта",
@@ -163,6 +163,7 @@ function MailList({
                 К списку
               </a>
               <SpamButton user={user} uid={letter.uid} />
+              <DeleteButton user={user} uid={letter.uid} />
             </div>
           </div>
           {opened && !opened.ok ? null : (

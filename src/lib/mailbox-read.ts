@@ -12,6 +12,8 @@ import {
   decodeMimeHeader,
   letterText,
   mailboxPassword,
+  SPAM_FOLDER,
+  TRASH_FOLDER,
   mailUid,
   parseImapFetch,
   parseImapUnseen,
@@ -339,10 +341,13 @@ export async function readLetter(
   }
 }
 
-export async function moveToSpam(
+async function moveToFolder(
   user: MailboxUser,
   uid: string,
-  env: NodeJS.ProcessEnv = process.env,
+  folder: typeof SPAM_FOLDER | typeof TRASH_FOLDER,
+  missingFolder: string,
+  failedMove: string,
+  env: NodeJS.ProcessEnv,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!mailUid(uid)) return { ok: false, error: "Письмо не найдено." }
   const password = mailboxPassword(user, env)
@@ -352,16 +357,16 @@ export async function moveToSpam(
   try {
     const selected = await imapExchange(opened, "c1", "SELECT INBOX")
     if (imapTaggedResult(selected, "c1") !== "OK") return { ok: false, error: "сервер почты не ответил" }
-    let moved = await imapExchange(opened, "c2", `UID MOVE ${uid} Junk`)
+    let moved = await imapExchange(opened, "c2", `UID MOVE ${uid} ${folder}`)
     if (imapTaggedResult(moved, "c2") !== "OK" && /TRYCREATE/i.test(moved)) {
-      const created = await imapExchange(opened, "c3", "CREATE Junk")
+      const created = await imapExchange(opened, "c3", `CREATE ${folder}`)
       if (imapTaggedResult(created, "c3") !== "OK" && !/ALREADYEXISTS/i.test(created)) {
-        return { ok: false, error: "Папка спама не создалась." }
+        return { ok: false, error: missingFolder }
       }
-      moved = await imapExchange(opened, "c4", `UID MOVE ${uid} Junk`)
+      moved = await imapExchange(opened, "c4", `UID MOVE ${uid} ${folder}`)
     }
     if (imapTaggedResult(moved, "c2") !== "OK" && imapTaggedResult(moved, "c4") !== "OK") {
-      return { ok: false, error: "Письмо не перенеслось в спам." }
+      return { ok: false, error: failedMove }
     }
     return { ok: true }
   } catch {
@@ -370,4 +375,12 @@ export async function moveToSpam(
     opened.end("c5 LOGOUT\r\n")
     opened.destroy()
   }
+}
+
+export function moveToSpam(user: MailboxUser, uid: string, env: NodeJS.ProcessEnv = process.env) {
+  return moveToFolder(user, uid, SPAM_FOLDER, "Папка спама не создалась.", "Письмо не перенеслось в спам.", env)
+}
+
+export function moveToTrash(user: MailboxUser, uid: string, env: NodeJS.ProcessEnv = process.env) {
+  return moveToFolder(user, uid, TRASH_FOLDER, "Корзина не создалась.", "Письмо не удалилось.", env)
 }

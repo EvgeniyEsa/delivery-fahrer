@@ -4,7 +4,7 @@ import { redirect } from "next/navigation"
 
 import { requireOfficeSession } from "@/lib/office-session"
 import { mailboxTabHref, mailUid, parseCompose, selectedMailbox, type ComposeFailure } from "@/lib/mailbox"
-import { moveToSpam } from "@/lib/mailbox-read"
+import { moveToSpam, moveToTrash } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
@@ -33,6 +33,19 @@ export async function markSpam(
   const uid = mailUid(String(formData.get("uid") ?? ""))
   if (!uid) return { ok: false, error: "Письмо не найдено." }
   const moved = await moveToSpam(user, uid)
+  if (!moved.ok) return moved
+  redirect(mailboxTabHref(user))
+}
+
+export async function markDeleted(
+  _previous: ComposeFailure | null,
+  formData: FormData,
+): Promise<ComposeFailure | null> {
+  await requireOfficeSession()
+  const user = selectedMailbox(String(formData.get("box") ?? ""))
+  const uid = mailUid(String(formData.get("uid") ?? ""))
+  if (!uid) return { ok: false, error: "Письмо не найдено." }
+  const moved = await moveToTrash(user, uid)
   if (!moved.ok) return moved
   redirect(mailboxTabHref(user))
 }
