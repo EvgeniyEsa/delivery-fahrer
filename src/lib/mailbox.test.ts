@@ -317,6 +317,53 @@ describe("invoice mailbox", () => {
       ),
       "Hallo",
     )
+    assert.equal(
+      letterText(
+        [
+          'Content-Type: multipart/related; boundary="outer"',
+          "",
+          "--outer",
+          'Content-Type: multipart/alternative; boundary="inner"',
+          "",
+          "--inner",
+          "Content-Type: text/plain; charset=utf-8",
+          "",
+          "danke",
+          "--inner",
+          "Content-Type: text/html; charset=utf-8",
+          "",
+          "<p>danke</p>",
+          "--inner--",
+          "--outer",
+          "Content-Type: image/png",
+          "Content-Transfer-Encoding: base64",
+          "",
+          "aaaa",
+          "--outer--",
+          "",
+        ].join("\n"),
+      ),
+      "danke",
+    )
+    assert.equal(
+      letterText(
+        [
+          'Content-Type: multipart/related; boundary="outer"',
+          "",
+          "--outer",
+          'Content-Type: multipart/alternative; boundary="inner"',
+          "",
+          "--inner",
+          "Content-Type: text/html; charset=utf-8",
+          "",
+          "<p>danke</p>",
+          "--inner--",
+          "--outer--",
+          "",
+        ].join("\n"),
+      ),
+      "danke",
+    )
     assert.equal(files[0]?.subject, "test")
     assert.equal(files[0]?.from, "Evgeniy Esaulko <esaulkoevgeniy@gmail.com>")
     assert.equal(files[0]?.bytes, 4654)

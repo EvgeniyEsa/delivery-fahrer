@@ -403,9 +403,16 @@ export function letterText(raw: string): string {
       const partHeader = partSplit < 0 ? trimmed : trimmed.slice(0, partSplit)
       const partBody = partSplit < 0 ? "" : trimmed.slice(partSplit + 2).replace(/\n$/, "")
       const partType = headerField(partHeader, "Content-Type")
+      if (/multipart\//i.test(partType)) {
+        const nested = letterText(`${partHeader}\n\n${partBody}`)
+        if (nested) return nested
+        continue
+      }
       const decoded = decodeTransfer(partBody, headerField(partHeader, "Content-Transfer-Encoding"))
       if (/text\/plain/i.test(partType) || (!partType && !html)) {
-        return textFromBytes(decoded, charsetName(partHeader), false)
+        const plain = textFromBytes(decoded, charsetName(partHeader), false)
+        if (plain) return plain
+        continue
       }
       if (/text\/html/i.test(partType)) html = textFromBytes(decoded, charsetName(partHeader), true)
     }
