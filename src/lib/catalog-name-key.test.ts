@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { catalogNameKey } from "./catalog-name-key.ts"
+import { catalogNameKey, namedCatalogBakery } from "./catalog-name-key.ts"
 
 describe("catalog name key", () => {
   it("matches sliced Oberländer to the Heidbüchel catalog loaf", () => {
@@ -15,6 +15,10 @@ describe("catalog name key", () => {
     assert.equal(catalogNameKey("Dinkelbrötchen"), "dinkelbroetchen")
     assert.equal(catalogNameKey("Hörnchen"), "hoernchen")
     assert.equal(catalogNameKey("Landbrot"), "landbrot")
+  })
+
+  it("keeps Süße Weck mit Rosinen at Heidbüchel", () => {
+    assert.equal(namedCatalogBakery("Süße Weck mit Rosinen"), "Heidbüchel")
   })
 
   it("keeps a bakery pickup name unchanged", () => {

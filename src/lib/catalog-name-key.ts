@@ -24,6 +24,17 @@ export function normalizeCatalogName(value: string) {
     .trim()
 }
 
+const NAMED_BAKERY: Record<string, "Heidbüchel" | "Moss" | "Kockartz"> = {
+  "suesse weck mit rosinen": "Heidbüchel",
+  "weck mit rosinen": "Heidbüchel",
+  "weck mit rosinen 500g": "Heidbüchel",
+}
+
+export function namedCatalogBakery(name: string) {
+  const key = catalogNameKey(name)
+  return NAMED_BAKERY[key] ?? NAMED_BAKERY[normalizeCatalogName(name)] ?? ""
+}
+
 export function catalogNameKey(name: string) {
   const normalized = normalizeCatalogName(name)
   const aliased = NAME_ALIASES[normalized] ?? normalized

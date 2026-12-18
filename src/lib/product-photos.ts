@@ -1,4 +1,4 @@
-import { catalogNameKey, normalizeCatalogName } from "@/lib/catalog-name-key"
+import { catalogNameKey, namedCatalogBakery, normalizeCatalogName } from "@/lib/catalog-name-key"
 import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
 import type { CatalogProduct } from "@/lib/product-types"
 
@@ -89,12 +89,18 @@ export function driverBakeryLookup(catalog: CatalogProduct[]) {
     input: { name: string; article?: string },
     hint: string,
   ): DriverBakery | "" {
-    const fromArticle = describeProduct({
-      name: input.name,
-      quantity: 1,
-      article: input.article,
-    }).bakery
+    const article = input.article?.trim() ?? ""
+    const fromArticle = article && article !== "—" && article !== "-"
+      ? describeProduct({
+          name: input.name,
+          quantity: 1,
+          article,
+        }).bakery
+      : ""
     if (isDriverBakery(fromArticle)) return fromArticle
+
+    const named = namedCatalogBakery(input.name)
+    if (isDriverBakery(named)) return named
 
     const key = catalogNameKey(input.name)
     const vendors = [...(byName.get(key) ?? [])]
