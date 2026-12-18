@@ -400,8 +400,6 @@ export function DeliveryPlanner({
         setCardFailed(false)
       } catch {
         if (cancel) return
-        setCardLines({})
-        setCardTimes({})
         setCardDay(day)
         setCardFailed(true)
       }
@@ -1386,7 +1384,7 @@ function StopContents({
   return (
     <div className="mt-2 flex flex-col gap-2 border-t pt-2">
       {stamp ? <p className="text-sm font-medium text-emerald-800">{stamp}</p> : null}
-      {editable && lines !== null && onSaved && onMoved ? (
+      {editable && lines !== null && !(failed && lines.length === 0) && onSaved && onMoved ? (
         <RouteStopEditor
           key={lines.map((line) => `${line.article}:${line.name}:${line.quantity}`).join("|")}
           stopId={stopId}
