@@ -80,10 +80,10 @@ describe("compose send through Contabo", () => {
 })
 
 describe("office compose", () => {
-  it("sends through the site mail path instead of the blocked submission port", () => {
+  it("sends through the mail server on port 587", () => {
     const source = readFileSync(new URL("../app/(dashboard)/mail/actions.ts", import.meta.url), "utf8")
-    assert.match(source, /return sendFromMailbox\(parsed\.draft\)/)
-    assert.equal(source.includes("sendComposeViaContabo"), false)
+    assert.match(source, /return sendComposeViaContabo\(parsed\.draft\)/)
+    assert.equal(source.includes("sendFromMailbox"), false)
   })
 })
 
