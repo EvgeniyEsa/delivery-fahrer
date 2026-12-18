@@ -53,6 +53,27 @@ describe("mailbox send", () => {
     assert.deepEqual(kept, ["info|baker@example.com|Заказ"])
   })
 
+  it("passes cc and bcc through to the sender", async () => {
+    const seen: Array<{ cc?: string[]; bcc?: string[] }> = []
+    const result = await sendFromMailbox(
+      {
+        from: "info",
+        to: "person@example.com",
+        cc: ["one@example.com", "two@example.com"],
+        bcc: ["hidden@example.com"],
+        subject: "Тема",
+        body: "Текст",
+      },
+      {},
+      async (_to, _subject, _text, _html, _from, copies) => {
+        seen.push(copies ?? {})
+        return { ok: true }
+      },
+    )
+    assert.equal(result.ok, true)
+    assert.deepEqual(seen, [{ cc: ["one@example.com", "two@example.com"], bcc: ["hidden@example.com"] }])
+  })
+
   it("says the letter left even when the sent copy does not finish", async () => {
     const started = Date.now()
     const result = await sendFromMailbox(

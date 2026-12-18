@@ -1,5 +1,7 @@
 import nodemailer from "nodemailer"
 
+import { mailCopyFields } from "./mailbox.ts"
+
 export const MAILBOX_MISSING = "Почтовый ящик для рассылки ещё не подключён."
 
 export function outboundMailReady() {
@@ -16,6 +18,7 @@ export async function sendTextMail(
   text: string,
   html?: string,
   fromAddress?: string,
+  copies?: { cc?: string[]; bcc?: string[] },
 ) {
   const host = process.env.SMTP_HOST?.trim()
   const user = process.env.SMTP_USER?.trim()
@@ -27,7 +30,7 @@ export async function sendTextMail(
   }
 
   if (user === "api_token" || host === "smtp.mx.cloudflare.net") {
-    return sendViaCloudflare(pass, from, to, subject, text, html)
+    return sendViaCloudflare(pass, from, to, subject, text, html, copies)
   }
 
   const transport = nodemailer.createTransport({
@@ -38,7 +41,7 @@ export async function sendTextMail(
     connectionTimeout: 15_000,
   })
   try {
-    await transport.sendMail({ from, to, subject, text, ...(html ? { html } : {}) })
+    await transport.sendMail({ from, to, subject, text, ...(html ? { html } : {}), ...mailCopyFields(copies) })
     return { ok: true as const }
   } catch (error) {
     const message = error instanceof Error ? error.message : "Письмо не ушло."
@@ -64,6 +67,7 @@ async function sendViaCloudflare(
   subject: string,
   text: string,
   html?: string,
+  copies?: { cc?: string[]; bcc?: string[] },
 ) {
   const headers = { Authorization: `Bearer ${token}` }
   const sender = cloudflareFrom(from)
@@ -87,7 +91,7 @@ async function sendViaCloudflare(
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
-      body: JSON.stringify({ to, from: sender, subject, text, ...(html ? { html } : {}) }),
+      body: JSON.stringify({ to, from: sender, subject, text, ...(html ? { html } : {}), ...mailCopyFields(copies) }),
       signal: AbortSignal.timeout(CLOUDFLARE_WAIT_MS),
     })
     const body = (await response.json()) as { success?: boolean; errors?: Array<{ message?: string }> }

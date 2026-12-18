@@ -4,6 +4,7 @@ import { sendTextMail } from "./mail.ts"
 import { saveSentCopy } from "./mailbox-read.ts"
 import {
   hideSecret,
+  mailCopyFields,
   mailboxAddress,
   type ComposeDraft,
   type ComposeFailure,
@@ -16,6 +17,7 @@ type SiteSender = (
   text: string,
   html?: string,
   fromAddress?: string,
+  copies?: { cc?: string[]; bcc?: string[] },
 ) => Promise<{ ok: true } | { ok: false; error: string }>
 
 export async function deliverViaSubmission(
@@ -37,6 +39,7 @@ export async function deliverViaSubmission(
       to: draft.to,
       subject: draft.subject,
       text: draft.body,
+      ...mailCopyFields(draft),
     })
     return { ok: true }
   } catch (error) {
@@ -53,7 +56,10 @@ export async function sendFromMailbox(
   keep: (draft: ComposeDraft, env: NodeJS.ProcessEnv) => Promise<void> = saveSentCopy,
   copyWaitMs = 2_000,
 ): Promise<{ ok: true } | ComposeFailure> {
-  const sent = await send(draft.to, draft.subject, draft.body, undefined, mailboxAddress(draft.from))
+  const sent = await send(draft.to, draft.subject, draft.body, undefined, mailboxAddress(draft.from), {
+    cc: draft.cc,
+    bcc: draft.bcc,
+  })
   if (!sent.ok) return { ok: false, error: sent.error }
   const copy = keep(draft, env).catch(() => undefined)
   await Promise.race([copy, new Promise((resolve) => setTimeout(resolve, copyWaitMs))])

@@ -63,6 +63,8 @@ export async function sendMailboxLetter(
   const parsed = parseCompose({
     from: String(formData.get("from") ?? ""),
     to: String(formData.get("to") ?? ""),
+    cc: String(formData.get("cc") ?? ""),
+    bcc: String(formData.get("bcc") ?? ""),
     subject: String(formData.get("subject") ?? ""),
     body: String(formData.get("body") ?? ""),
   })

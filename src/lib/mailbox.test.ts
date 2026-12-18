@@ -6,7 +6,9 @@ import {
   classifyFile,
   composeHref,
   folderLine,
+  mailCopyFields,
   parseCompose,
+  parseCopyList,
   prepareSubmission,
   SUBMISSION_PORT,
   hideSecret,
@@ -259,12 +261,67 @@ describe("invoice mailbox", () => {
     assert.equal(ok.draft.to, "baker@example.com")
     assert.equal(ok.draft.subject, "Счёт")
     assert.equal(ok.draft.body, "Добрый день")
+    assert.deepEqual(ok.draft.cc, [])
+    assert.deepEqual(ok.draft.bcc, [])
     assert.equal(parseCompose({ from: "saulko", to: "a@b.c", subject: "s", body: "b" }).ok, false)
     assert.equal(parseCompose({ from: "info", to: "", subject: "s", body: "b" }).ok, false)
     assert.equal(parseCompose({ from: "info", to: "not-an-email", subject: "s", body: "b" }).ok, false)
     assert.equal(parseCompose({ from: "info", to: "a@b.c\nBcc: x", subject: "s", body: "b" }).ok, false)
     assert.equal(parseCompose({ from: "info", to: "a@b.c", subject: "hello\nBcc", body: "b" }).ok, false)
     assert.equal(parseCompose({ from: "info", to: "a@b.c", subject: "s", body: "  " }).ok, false)
+  })
+
+  it("splits comma-separated copy addresses and keeps an empty field empty", () => {
+    const parsed = parseCompose({
+      from: "info",
+      to: "person@example.com",
+      cc: " one@example.com, two@example.com, ",
+      bcc: "hidden@example.com",
+      subject: "Тема",
+      body: "Текст",
+    })
+    assert.equal(parsed.ok, true)
+    if (!parsed.ok) return
+    assert.deepEqual(parsed.draft.cc, ["one@example.com", "two@example.com"])
+    assert.deepEqual(parsed.draft.bcc, ["hidden@example.com"])
+    assert.deepEqual(mailCopyFields(parsed.draft), {
+      cc: ["one@example.com", "two@example.com"],
+      bcc: ["hidden@example.com"],
+    })
+    assert.deepEqual(parseCopyList("  ", "cc"), { ok: true, addresses: [] })
+    assert.deepEqual(mailCopyFields({}), {})
+    const copy = sentRfc822(
+      "info@broetli.com",
+      "person@example.com",
+      "Тема",
+      "Текст",
+      new Date("2026-12-18T03:00:00Z"),
+      parsed.draft,
+    )
+    assert.match(copy, /To: person@example.com\r\nCc: one@example.com, two@example.com\r\nBcc: hidden@example.com\r\n/)
+  })
+
+  it("rejects a broken address in the copy fields and a header break", () => {
+    const cc = parseCompose({
+      from: "info",
+      to: "a@b.c",
+      cc: "ok@example.com, not-an-email",
+      subject: "s",
+      body: "b",
+    })
+    assert.equal(cc.ok, false)
+    if (cc.ok) return
+    assert.equal(cc.error, "Адрес копии не похож на почту.")
+    const bcc = parseCompose({
+      from: "info",
+      to: "a@b.c",
+      bcc: "hidden@example.com\nBcc: x",
+      subject: "s",
+      body: "b",
+    })
+    assert.equal(bcc.ok, false)
+    if (bcc.ok) return
+    assert.equal(bcc.error, "Адрес скрытой копии не похож на почту.")
   })
 
   it("sends through submission port 587 with that mailbox password", () => {

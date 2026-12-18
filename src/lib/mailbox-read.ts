@@ -621,7 +621,10 @@ export async function saveSentCopy(draft: ComposeDraft, env: NodeJS.ProcessEnv =
   const opened = await openImap(draft.from, password)
   if (opened === "auth" || opened === "down") return
   const raw = Buffer.from(
-    sentRfc822(mailboxAddress(draft.from), draft.to, draft.subject, draft.body),
+    sentRfc822(mailboxAddress(draft.from), draft.to, draft.subject, draft.body, new Date(), {
+      cc: draft.cc,
+      bcc: draft.bcc,
+    }),
     "utf8",
   )
   try {

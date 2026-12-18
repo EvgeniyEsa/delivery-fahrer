@@ -151,15 +151,46 @@ export type ComposeDraft = {
   to: string
   subject: string
   body: string
+  cc?: string[]
+  bcc?: string[]
 }
 
 export type ComposeFailure = { ok: false; error: string }
 
 const RECIPIENT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+export function parseCopyList(
+  value: string | undefined,
+  kind: "cc" | "bcc",
+): { ok: true; addresses: string[] } | ComposeFailure {
+  const raw = value ?? ""
+  const label = kind === "cc" ? "копии" : "скрытой копии"
+  if (/[\r\n]/.test(raw)) return { ok: false, error: `Адрес ${label} не похож на почту.` }
+  const addresses = raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  if (addresses.length > 20) return { ok: false, error: `Слишком много адресов в поле ${label}.` }
+  for (const address of addresses) {
+    if (!RECIPIENT.test(address)) return { ok: false, error: `Адрес ${label} не похож на почту.` }
+  }
+  return { ok: true, addresses }
+}
+
+export function mailCopyFields(copies?: { cc?: string[]; bcc?: string[] }) {
+  const cc = (copies?.cc ?? []).map((item) => item.trim()).filter(Boolean)
+  const bcc = (copies?.bcc ?? []).map((item) => item.trim()).filter(Boolean)
+  return {
+    ...(cc.length > 0 ? { cc } : {}),
+    ...(bcc.length > 0 ? { bcc } : {}),
+  }
+}
+
 export function parseCompose(input: {
   from?: string
   to?: string
+  cc?: string
+  bcc?: string
   subject?: string
   body?: string
 }): { ok: true; draft: ComposeDraft } | ComposeFailure {
@@ -170,12 +201,16 @@ export function parseCompose(input: {
   if (/[\r\n]/.test(to) || !RECIPIENT.test(to)) {
     return { ok: false, error: "Адрес получателя не похож на почту." }
   }
+  const cc = parseCopyList(input.cc, "cc")
+  if (!cc.ok) return cc
+  const bcc = parseCopyList(input.bcc, "bcc")
+  if (!bcc.ok) return bcc
   const subjectRaw = input.subject ?? ""
   const subject = subjectRaw.trim()
   if (!subject || /[\r\n]/.test(subjectRaw)) return { ok: false, error: "Укажите тему." }
   const body = (input.body ?? "").trim()
   if (!body) return { ok: false, error: "Напишите текст письма." }
-  return { ok: true, draft: { from, to, subject, body } }
+  return { ok: true, draft: { from, to, cc: cc.addresses, bcc: bcc.addresses, subject, body } }
 }
 
 export type SubmissionSettings = {
@@ -640,13 +675,22 @@ export function sortRows(rows: MailRow[]): MailRow[] {
   return [...rows].sort((left, right) => right.at - left.at || STATE_ORDER[left.state] - STATE_ORDER[right.state])
 }
 
-export function sentRfc822(from: string, to: string, subject: string, body: string, date = new Date()): string {
+export function sentRfc822(
+  from: string,
+  to: string,
+  subject: string,
+  body: string,
+  date = new Date(),
+  copies?: { cc?: string[]; bcc?: string[] },
+): string {
   const encodedSubject = /^[\x20-\x7e]*$/.test(subject)
     ? subject
     : `=?UTF-8?B?${Buffer.from(subject, "utf8").toString("base64")}?=`
-  return [
-    `From: ${from}`,
-    `To: ${to}`,
+  const fields = mailCopyFields(copies)
+  const headers = [`From: ${from}`, `To: ${to}`]
+  if (fields.cc) headers.push(`Cc: ${fields.cc.join(", ")}`)
+  if (fields.bcc) headers.push(`Bcc: ${fields.bcc.join(", ")}`)
+  headers.push(
     `Subject: ${encodedSubject}`,
     `Date: ${date.toUTCString().replace("GMT", "+0000")}`,
     "MIME-Version: 1.0",
@@ -655,7 +699,8 @@ export function sentRfc822(from: string, to: string, subject: string, body: stri
     "",
     body.replace(/\r?\n/g, "\r\n"),
     "",
-  ].join("\r\n")
+  )
+  return headers.join("\r\n")
 }
 
 export function folderLine(folders: MailFolders): string {
