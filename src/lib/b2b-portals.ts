@@ -8,6 +8,7 @@ import { clientOrderStillOpen, diffOrderLines, type ClientBakery } from "@/lib/o
 import { breadCanSlice, lineBakery, lineMatchesRoll, ORDER_BAKERIES } from "@/lib/delivery-bakeries"
 import { nameLoginAllowed } from "@/lib/b2b-name-login"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
+import { portalGroupOrder } from "@/lib/portal-groups"
 import { listProducts } from "@/lib/products"
 import { readDataText } from "@/lib/stored-json"
 import { listSubscribers } from "@/lib/subscribers"
@@ -42,18 +43,6 @@ export type PortalNoteLine = {
 }
 
 const KOCKARTZ_GROUPS = ["Brötchen", "Croissant", "Brot", "Fladen"]
-const MOSS_GROUPS = [
-  "Brötchen",
-  "Süß Brötchen",
-  "Croissant",
-  "Brot",
-  "Baguette",
-  "Fladen",
-  "Snack",
-  "Süß",
-  "Kuchen",
-  "Sets",
-]
 
 export async function listB2bPortals(): Promise<B2bPortal[]> {
   try {
@@ -502,7 +491,7 @@ function withClientBreads(rolls: PortalProduct[], bakery: ClientBakery, subscrib
   return sitAfter(
     [...rolls, ...prepared].sort(
       (left, right) =>
-        groupOrder(left.group, bakery) - groupOrder(right.group, bakery) ||
+        portalGroupOrder(left.group, bakery) - portalGroupOrder(right.group, bakery) ||
         articleNumber(left.sku) - articleNumber(right.sku) ||
         left.name.localeCompare(right.name, "de"),
     ),
@@ -544,7 +533,7 @@ function rollsFromCatalog(
     })
     .sort(
       (left, right) =>
-        groupOrder(left.group, bakery) - groupOrder(right.group, bakery) ||
+        portalGroupOrder(left.group, bakery) - portalGroupOrder(right.group, bakery) ||
         articleNumber(left.sku) - articleNumber(right.sku) ||
         left.name.localeCompare(right.name, "de"),
     )
@@ -659,12 +648,6 @@ function isSet(product: { sku: string; name: string; type: string }) {
 
 function tooSlowToCollect(name: string) {
   return TOO_SLOW.has(name.trim().toLocaleLowerCase("de-DE"))
-}
-
-function groupOrder(group: string, bakery: ClientBakery) {
-  const groups = bakery === "Kockartz" ? KOCKARTZ_GROUPS : MOSS_GROUPS
-  const index = groups.indexOf(group)
-  return index === -1 ? groups.length : index
 }
 
 function articleNumber(sku: string) {
