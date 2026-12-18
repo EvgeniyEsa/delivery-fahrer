@@ -17,6 +17,7 @@ import {
   type MailboxUser,
 } from "@/lib/mailbox"
 import { iconBadgeCount } from "@/lib/mail-icon-badge"
+import { translateToRussian } from "@/lib/mail-translate"
 import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash, unreadCounts } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
@@ -51,6 +52,23 @@ export async function markStarred(formData: FormData): Promise<boolean> {
   const printen = await hasPrintenSession()
   if (!mailboxActionAllowed(user, { office, printen })) return false
   return markLetterStarred(user, uid, String(formData.get("starred") ?? "") === "1", process.env, list)
+}
+
+export async function translateLetter(input: { subject: string; body: string }) {
+  const office = await hasOfficeSession()
+  const printen = await hasPrintenSession()
+  if (!office && !printen) return { ok: false as const, error: "Сначала войдите." }
+  const subject = String(input?.subject ?? "").slice(0, 500)
+  const body = String(input?.body ?? "").slice(0, 20_000)
+  if (!subject.trim() && !body.trim()) return { ok: false as const, error: "В письме нет текста." }
+  const [subjectRu, bodyRu] = await Promise.all([
+    subject.trim() ? translateToRussian(subject) : Promise.resolve(""),
+    body.trim() ? translateToRussian(body) : Promise.resolve(""),
+  ])
+  if ((subject.trim() && !subjectRu) || (body.trim() && !bodyRu)) {
+    return { ok: false as const, error: "Не удалось перевести." }
+  }
+  return { ok: true as const, subject: subjectRu || subject, body: bodyRu || body }
 }
 
 export async function markSeen(formData: FormData): Promise<void> {

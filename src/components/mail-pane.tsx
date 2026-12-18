@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Star } from "lucide-react"
 
-import { markSeen, markStarred } from "@/app/(dashboard)/mail/actions"
+import { markSeen, markStarred, translateLetter } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
   forwardHref,
@@ -42,6 +42,10 @@ export function MailPane({
   const [uid, setUid] = useState(initialUid)
   const [readIds, setReadIds] = useState<string[]>([])
   const [stars, setStars] = useState<Record<string, boolean>>({})
+  const [translation, setTranslation] = useState<{ uid: string; subject: string; body: string } | null>(null)
+  const [showTranslation, setShowTranslation] = useState(false)
+  const [translating, setTranslating] = useState(false)
+  const [translateError, setTranslateError] = useState("")
   const letter = letters.find((item) => item.uid === uid) ?? null
   function openLetter(rowUid: string, unread: boolean) {
     setUid(rowUid)
@@ -55,9 +59,47 @@ export function MailPane({
   }
   const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    setShowTranslation(false)
+    setTranslateError("")
+    setTranslating(false)
+  }, [uid])
+  useEffect(() => {
     if (!uid || window.matchMedia("(min-width: 768px)").matches) return
     panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })
   }, [uid])
+  const russian = translation?.uid === letter?.uid ? translation : null
+  async function translateOpen() {
+    if (!letter) return
+    if (showTranslation && russian) {
+      setShowTranslation(false)
+      return
+    }
+    if (russian) {
+      setShowTranslation(true)
+      setTranslateError("")
+      return
+    }
+    setTranslating(true)
+    setTranslateError("")
+    const result = await translateLetter({ subject: letter.subject, body: letter.body })
+    setTranslating(false)
+    if (!result.ok) {
+      setTranslateError(result.error)
+      return
+    }
+    setTranslation({ uid: letter.uid, subject: result.subject, body: result.body })
+    setShowTranslation(true)
+  }
+  const translateButton = letter ? (
+    <button
+      type="button"
+      disabled={translating}
+      onClick={() => void translateOpen()}
+      className="text-sm underline disabled:opacity-60"
+    >
+      {showTranslation && russian ? "Оригинал" : translating ? "Переводим…" : "Перевести"}
+    </button>
+  ) : null
   const label = party === "to" ? "Получатель" : "Отправитель"
   const replyLink =
     user && home === "printen" ? printenReplyHref(letter?.uid ?? "", list) : user ? replyHref(user, letter?.uid ?? "", list) : ""
@@ -142,7 +184,9 @@ export function MailPane({
           <article className="flex flex-col gap-3 rounded-lg border p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">
-                <h2 className="break-words text-base font-medium">{letter.subject || "без темы"}</h2>
+                <h2 className="break-words text-base font-medium">
+                  {(showTranslation && russian ? russian.subject : letter.subject) || "без темы"}
+                </h2>
                 <p className="text-sm text-muted-foreground">
                   {party === "to" ? `Кому: ${letter.to || "—"}` : letter.from || "—"}
                 </p>
@@ -150,6 +194,7 @@ export function MailPane({
               </div>
               {office && user ? (
                 <div className="flex flex-wrap items-center gap-3">
+                  {translateButton}
                   <a href={replyLink} className="text-sm underline">
                     Ответить
                   </a>
@@ -163,12 +208,19 @@ export function MailPane({
                   <DeleteButton user={user} uid={letter.uid} list={list} back={back} />
                 </div>
               ) : (
-                <button type="button" onClick={() => setUid(null)} className="text-sm underline">
-                  Закрыть
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  {translateButton}
+                  <button type="button" onClick={() => setUid(null)} className="text-sm underline">
+                    Закрыть
+                  </button>
+                </div>
               )}
             </div>
-            <pre className="font-sans text-sm break-words whitespace-pre-wrap">{letter.body || "В письме нет текста."}</pre>
+            {translateError ? <p className="text-sm text-destructive">{translateError}</p> : null}
+            {showTranslation && russian ? <p className="text-xs text-muted-foreground">Перевод на русский</p> : null}
+            <pre className="font-sans text-sm break-words whitespace-pre-wrap">
+              {(showTranslation && russian ? russian.body : letter.body) || "В письме нет текста."}
+            </pre>
           </article>
         ) : children ? null : (
           <p className="rounded-lg border border-dashed px-4 py-8 text-sm text-muted-foreground">
