@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { buttonAfterCollection } from "./driver-action.ts"
+import { ARRIVED_METERS, buttonAfterCollection, stopButton } from "./driver-action.ts"
 
 describe("button after the goods are collected", () => {
   it("keeps Ware abholen before the goods are marked", () => {
@@ -48,5 +48,27 @@ describe("button after the goods are collected", () => {
 
   it("does not use a stop index, so the admin order stays untouched", () => {
     assert.equal(buttonAfterCollection.length, 1)
+  })
+
+  it("keeps the arrival circle at 30 meters", () => {
+    assert.equal(ARRIVED_METERS, 30)
+  })
+
+  it("shows Bestätigen within 30 meters on the first stop instead of Go", () => {
+    const first = { driving: true, collected: true, photographed: true }
+    assert.equal(stopButton({ ...first, meters: 29 }), "confirm")
+    assert.equal(stopButton({ ...first, meters: 30 }), "confirm")
+    assert.equal(stopButton({ ...first, meters: 31 }), "go")
+  })
+
+  it("shows Ware abgeholt on the first stop until the delivery note photo, even at the door", () => {
+    assert.equal(
+      stopButton({ driving: true, collected: false, photographed: false, meters: 5 }),
+      "collect",
+    )
+    assert.equal(
+      stopButton({ driving: true, collected: false, photographed: false, meters: null }),
+      "collect",
+    )
   })
 })

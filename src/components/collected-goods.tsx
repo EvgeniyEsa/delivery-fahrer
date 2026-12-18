@@ -10,7 +10,7 @@ import { goButtonClass } from "@/components/map-go"
 import { revealStop } from "@/components/stable-details"
 import { buttonVariants } from "@/components/ui/button"
 import { hasArrived } from "@/lib/arrived"
-import { buttonAfterCollection } from "@/lib/driver-action"
+import { stopButton } from "@/lib/driver-action"
 import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { readAcknowledged, readDeliveries, readPicks, readScreen, rememberScreen, screenHeld, writePicks } from "@/lib/tour-device"
 import {
@@ -45,6 +45,7 @@ const CollectedGoodsContext = createContext<{
   onRoad: boolean
   handedOffBefore: (stopId: string) => boolean
   near: (latitude: number | null, longitude: number | null) => boolean
+  metersTo: (latitude: number | null, longitude: number | null) => number | null
   onPhotographed: (bakery: DriverBakery) => void
   isPhotographed: (bakery: DriverBakery) => boolean
   legId: string | null
@@ -305,11 +306,15 @@ export function CollectedGoods({
         },
         isPhotographed: (bakery) => photos.has(bakery),
         legId,
+        metersTo(latitude, longitude) {
+          if (locationBlocked) return 0
+          if (latitude == null || longitude == null || !here) return null
+          return distanceMeters(here.latitude, here.longitude, latitude, longitude)
+        },
         near(latitude, longitude) {
+          const meters = this.metersTo(latitude, longitude)
           if (latitude == null || longitude == null) return true
-          if (locationBlocked) return true
-          if (!here) return false
-          return hasArrived(distanceMeters(here.latitude, here.longitude, latitude, longitude))
+          return meters != null && hasArrived(meters)
         },
         onPhotographed(bakery) {
           const pictured = new Set(photosRef.current)
