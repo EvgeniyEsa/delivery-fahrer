@@ -2,6 +2,7 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { logoutPrinten } from "@/app/printen/actions"
+import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
 import { PrintenLoginForm } from "@/components/printen-login-form"
 import { PrintenOrders } from "@/components/printen-orders"
@@ -76,6 +77,7 @@ async function PrintenBody({
           </button>
         </form>
       </div>
+      <AmazonOrderLedger />
       <PrintenLedgerBoard
         entries={entries}
         stock={stock}

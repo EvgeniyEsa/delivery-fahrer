@@ -52,4 +52,17 @@ describe("amazon order list labels", () => {
     assert.equal(page.includes("order.date.slice(0, 10)"), false)
     assert.match(page, /summary-zebra/)
   })
+
+  it("shows the same Amazon orders on the Printen ledger", () => {
+    const ledger = readFileSync(new URL("../components/amazon-order-ledger.tsx", import.meta.url), "utf8")
+    const office = readFileSync(new URL("../app/(dashboard)/ledger/page.tsx", import.meta.url), "utf8")
+    const printen = readFileSync(new URL("../app/printen/page.tsx", import.meta.url), "utf8")
+    assert.match(ledger, /loadAmazonSpOrders/)
+    assert.match(ledger, /readCachedOrderItems/)
+    assert.match(ledger, /formatAmazonOrderItems/)
+    assert.match(ledger, /sortAmazonOrdersNewestFirst/)
+    assert.match(ledger, /summary-zebra/)
+    assert.match(office, /AmazonOrderLedger/)
+    assert.match(printen, /AmazonOrderLedger/)
+  })
 })

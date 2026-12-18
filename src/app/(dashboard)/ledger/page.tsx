@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Suspense } from "react"
 
+import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
 import { PrintenInvoiceImport } from "@/components/printen-invoice-import"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
 import { Button } from "@/components/ui/button"
@@ -47,6 +48,7 @@ export default function LedgerPage() {
           </Button>
         </div>
       </div>
+      <AmazonOrderLedger />
       <PrintenInvoiceImport />
       <Suspense fallback={<LedgerFallback />}>
         <LedgerWorkspace />
