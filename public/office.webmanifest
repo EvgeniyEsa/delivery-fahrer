@@ -5,7 +5,7 @@
   "id": "/office/login",
   "start_url": "/office/login",
   "scope": "/",
-  "display": "browser",
+  "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#ffffff",
   "lang": "ru",

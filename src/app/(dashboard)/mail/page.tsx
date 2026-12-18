@@ -24,6 +24,7 @@ import {
 } from "@/lib/mailbox"
 import { loadLetters, loadMailbox, rememberLocalSent, unreadCounts } from "@/lib/mailbox-read"
 
+import { MailIconBadge } from "@/components/mail-icon-badge"
 import { MailPane } from "@/components/mail-pane"
 import { ComposeForm } from "./compose-form"
 import { MailRefresh } from "./mail-refresh"
@@ -198,6 +199,7 @@ function MailList({
   const letter = letters.find((item) => item.uid === letterId) ?? null
   return (
     <div className="flex flex-col gap-4">
+      <MailIconBadge counts={MAILBOX_USERS.map((name) => counts[name])} scope="/mail/" />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MailTabs user={user} counts={counts} />
         {composing ? (

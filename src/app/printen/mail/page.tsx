@@ -7,6 +7,7 @@ import { logoutPrinten } from "@/app/printen/actions"
 import { ComposeForm } from "@/app/(dashboard)/mail/compose-form"
 import { MailRefresh } from "@/app/(dashboard)/mail/mail-refresh"
 import { PrintenPortalNav } from "@/components/printen-portal-nav"
+import { MailIconBadge } from "@/components/mail-icon-badge"
 import { MailPane } from "@/components/mail-pane"
 import { AMAZON_FORWARD_TO } from "@/lib/amazon-forward"
 import {
@@ -14,6 +15,7 @@ import {
   forwardBody,
   forwardSubject,
   mailboxAddress,
+  mailboxPassword,
   mailList,
   mailUid,
   printenComposeHref,
@@ -24,7 +26,7 @@ import {
   replySubject,
   type MailList,
 } from "@/lib/mailbox"
-import { loadLetters, loadMailbox, rememberLocalSent } from "@/lib/mailbox-read"
+import { loadLetters, loadMailbox, rememberLocalSent, unseenCount } from "@/lib/mailbox-read"
 import { hasOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -71,15 +73,17 @@ async function PrintenMail({
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
   if (list === "sent") await rememberLocalSent(PRINTEN_MAILBOX, process.env)
-  const [view, letters] = await Promise.all([
+  const [view, letters, unread] = await Promise.all([
     loadMailbox(PRINTEN_MAILBOX, process.env, list),
     loadLetters(PRINTEN_MAILBOX, process.env, list),
+    unseenCount(PRINTEN_MAILBOX, mailboxPassword(PRINTEN_MAILBOX, process.env)),
   ])
   const opened = (letters ?? []).find((item) => item.uid === letterId) ?? null
   const back = printenMailQuery(list)
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8">
+      <MailIconBadge counts={[unread]} scope="/printen/" />
       <MailRefresh />
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
