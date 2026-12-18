@@ -8,6 +8,7 @@ import { AboRepeatProvider } from "@/components/abo-repeat"
 import { B2bOrderForm } from "@/components/b2b-order-form"
 import { OrderCalendar } from "@/components/order-calendar"
 import { OrderDocumentsMenu } from "@/components/order-documents-menu"
+import { OrderWhatsApp } from "@/components/order-whatsapp"
 import { PauseRangeCalendar } from "@/components/pause-range-calendar"
 import { TourProgress } from "@/components/tour-progress"
 import { aboSubscriberId } from "@/lib/abo-cabinet"
@@ -23,6 +24,7 @@ import {
   openOrderBakeries,
   portalDayOrder,
   portalOrderBounds,
+  portalSlipNumber,
   portalSavedQuantities,
   portalSavedSlices,
   portalSubscriber,
@@ -33,6 +35,7 @@ import type { EveningLine } from "@/lib/evening-orders"
 import { formatEuro, roundMoney } from "@/lib/invoice-math"
 import { todayInBerlin } from "@/lib/delivery-date"
 import { daysInPauses, dayIsPaused } from "@/lib/subscription-pause"
+import { orderWhatsAppHref } from "@/lib/order-whatsapp"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
 import { tourProgress, tourProgressText } from "@/lib/tour-progress"
 
@@ -140,6 +143,13 @@ async function AboBody({
             </p>
           ) : null}
       </div>
+      <OrderWhatsApp
+        href={orderWhatsAppHref({
+          number: portalSlipNumber(subscriber.id, day),
+          dayLabel: formatPortalDay(day),
+          name: subscriber.name,
+        })}
+      />
       {dayOrder.lines.length > 0 ? (
         <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
           <h2 className="font-medium">An diesem Tag</h2>

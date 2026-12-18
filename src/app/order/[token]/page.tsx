@@ -8,8 +8,10 @@ import { B2bOrderForm } from "@/components/b2b-order-form"
 import { PauseRangeCalendar } from "@/components/pause-range-calendar"
 import { LieferscheinNote } from "@/components/lieferschein-note"
 import { OrderDocumentsMenu } from "@/components/order-documents-menu"
+import { OrderWhatsApp } from "@/components/order-whatsapp"
 import { OrderCalendar } from "@/components/order-calendar"
 import { TourProgress } from "@/components/tour-progress"
+import { orderWhatsAppHref } from "@/lib/order-whatsapp"
 import { tourProgress, tourProgressText } from "@/lib/tour-progress"
 import { lineBakery, ORDER_BAKERIES } from "@/lib/delivery-bakeries"
 import { blockedOrderDays, readClosureStore } from "@/lib/bakery-closures"
@@ -162,6 +164,13 @@ async function OrderBody({
               : `${portalOrderHint(portal.bakery, day, portal.subscriberId)} Heidbüchel, Moss und Kockartz können bestellt werden. Jede Bäckerei zählt als eine Lieferung.`}
           </p>
       </div>
+      <OrderWhatsApp
+        href={orderWhatsAppHref({
+          number: slipNumber,
+          dayLabel: formatPortalDay(day),
+          name: subscriber.name,
+        })}
+      />
       {progressText ? <TourProgress token={token} day={day} initial={progressText} /> : null}
       <OrderCalendar
         token={token}
