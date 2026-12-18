@@ -22,6 +22,7 @@ import {
 import { driverBonusesOpen } from "@/lib/driver-calendar"
 import { readDriverDays } from "@/lib/driver-days"
 import { punctualPoints } from "@/lib/driver-morning"
+import { nextDriverSpan, type DriverSpan } from "@/lib/driver-time"
 import { readDataText, writeDataText } from "@/lib/stored-json"
 
 const FILE = path.join(process.cwd(), "data", "driver-pay.json")
@@ -113,21 +114,29 @@ function parsePay(value: unknown): DriverPay {
 }
 
 export async function awardDriverStart(day: string, at: Date) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: false as const, error: "Der Start wurde nicht gespeichert." }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(at.getTime())) {
+    return { ok: false as const, error: "Der Start wurde nicht gespeichert." }
+  }
   const pay = await readDriverPay()
   const existing = pay.starts[day]
-  if (existing) return { ok: true as const, points: existing.points, total: pay.points }
+  if (pay.days[day]) return { ok: true as const, points: existing?.points ?? 0, total: pay.points }
   const schedule = await readDriverDays()
   const worked = [...Object.keys(pay.days), ...Object.keys(pay.starts)]
   const points = driverBonusesOpen(schedule, worked, day) ? punctualPoints(at) : 0
-  pay.starts[day] = { at: at.toISOString(), points }
-  pay.points = Math.min(999999, pay.points + points)
+  const next = nextDriverSpan(existing ? toSpan(existing) : null, at.toISOString(), points)
+  if (!next) return { ok: true as const, points: existing?.points ?? 0, total: pay.points }
+  pay.starts[day] = next.start
+  pay.points = Math.min(999999, pay.points + next.addedPoints)
   const keys = Object.keys(pay.starts).sort()
   if (keys.length > 400) {
     for (const key of keys.slice(0, keys.length - 400)) delete pay.starts[key]
   }
   if (!(await writeDriverPay(pay))) return { ok: false as const, error: "Der Start wurde nicht gespeichert." }
-  return { ok: true as const, points, total: pay.points }
+  return { ok: true as const, points: next.start.points, total: pay.points }
+}
+
+function toSpan(start: DriverStart): DriverSpan {
+  return { at: start.at, points: start.points, until: start.until && start.until > start.at ? start.until : start.at }
 }
 
 function parseStarts(value: unknown): Record<string, DriverStart> {
@@ -140,7 +149,8 @@ function parseStarts(value: unknown): Record<string, DriverStart> {
     const points = item.points
     if (!at || Number.isNaN(Date.parse(at))) continue
     if (typeof points !== "number" || !Number.isInteger(points) || points < 0 || points > 10) continue
-    starts[day] = { at, points }
+    const until = typeof item.until === "string" && !Number.isNaN(Date.parse(item.until)) ? item.until : ""
+    starts[day] = until && until > at ? { at, points, until } : { at, points }
   }
   const keys = Object.keys(starts).sort()
   if (keys.length <= 400) return starts

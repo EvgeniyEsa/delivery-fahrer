@@ -46,6 +46,7 @@ import {
   type DriverDayPay,
   type ShiftClose,
 } from "@/lib/driver-pay-math"
+import { spanStamps } from "@/lib/driver-time"
 import type { DriverHome } from "@/lib/driver-home"
 import { homeCardAction, homePromptOpen, showHomeLeg } from "@/lib/home-leg"
 import { readAcknowledged, readDeliveries } from "@/lib/tour-device"
@@ -96,6 +97,8 @@ export function DriverFinishProvider({
   pay,
   basketCharge,
   home,
+  startedAt = null,
+  untilAt = null,
   children,
 }: {
   day: string
@@ -105,6 +108,8 @@ export function DriverFinishProvider({
   pay: DriverDayPay
   basketCharge: number
   home: DriverHome
+  startedAt?: string | null
+  untilAt?: string | null
   children: ReactNode
 }) {
   const { t } = useDriverPhrase()
@@ -207,10 +212,13 @@ export function DriverFinishProvider({
     !fireworks &&
     showHomeLeg({ address: home.address, settled, liveDay: !review })
   const quiet = !review && mounted && finished && settled && !photoMissing && !fireworks && !kept
-  const times = stops.flatMap((stop) => {
-    const at = localAt[stop.id] || stop.deliveredAt
-    return at ? [at] : []
-  })
+  const times = spanStamps(
+    stops.flatMap((stop) => {
+      const at = localAt[stop.id] || stop.deliveredAt
+      return at ? [at] : []
+    }),
+    { at: startedAt, until: untilAt },
+  )
   const minutes = driveMinutes(times)
   const wage = wageFor(minutes, pay.hourlyRate)
   const dayBonuses = bonusesOn(pay, day)

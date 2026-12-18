@@ -116,7 +116,7 @@ export function BakeryNoteCamera({
       }
       window.dispatchEvent(new Event("tour-queue"))
       if (navigator.onLine) {
-        void saveStopDelivered(pickup.stopId, pickup.shopify)
+        void saveStopDelivered(pickup.stopId, pickup.shopify, day, at)
           .then((result) => {
             if (result.ok) forgetDelivery(day, pickup.stopId)
           })

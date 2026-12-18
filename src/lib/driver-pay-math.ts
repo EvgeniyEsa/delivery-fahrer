@@ -37,6 +37,7 @@ export type ShiftClose = {
 export type DriverStart = {
   at: string
   points: number
+  until?: string
 }
 
 export type DriverPay = {

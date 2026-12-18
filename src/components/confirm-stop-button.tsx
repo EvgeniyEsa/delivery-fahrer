@@ -64,7 +64,7 @@ export function ConfirmStopButton({
           openAfterDelivery(details)
         }
         window.dispatchEvent(new Event("tour-queue"))
-        void saveStopDelivered(stopId, shopify, day)
+        void saveStopDelivered(stopId, shopify, day, at)
           .then((result) => {
             if (result.ok) forgetDelivery(day, stopId)
           })

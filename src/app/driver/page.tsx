@@ -26,6 +26,7 @@ import { listDriverStops, type DriverItem, type DriverStop } from "@/lib/driver-
 import { readDriverCorrections } from "@/lib/driver-corrections"
 import { readDriverPay } from "@/lib/driver-pay"
 import { driverDayPay, driverHistory, driveMinutes, moneyBonusTotal, wageFor, type DriverDayStat } from "@/lib/driver-pay-math"
+import { spanStamps } from "@/lib/driver-time"
 import { driverPhrase } from "@/lib/driver-phrases"
 import { readDriverPrefs } from "@/lib/driver-prefs-server"
 import { omitHiddenPrinten, readHiddenPrinten } from "@/lib/printen-hidden"
@@ -116,6 +117,8 @@ async function DriverToday({
           stops={visible.stops
             .filter((stop) => !stop.postal)
             .map((stop) => ({ id: stop.id, deliveredAt: stop.deliveredAt }))}
+          startedAt={pay.starts[day]?.at ?? null}
+          untilAt={pay.starts[day]?.until ?? null}
           bonuses={dayPay.bonuses}
           points={dayPay.points}
           history={await dayHistory(today, day, visible.stops, pay, basketCharge, bonusesOpen)}
@@ -188,6 +191,7 @@ async function DriverToday({
           basketCharge={basketCharge}
           past={day < today}
           startedAt={pay.starts[day]?.at ?? null}
+          untilAt={pay.starts[day]?.until ?? null}
           error={
             reportedError === "save"
               ? driverPhrase(lang, "timeFailed")
@@ -276,17 +280,17 @@ function liveDayStat(
   const driving = stops.filter((stop) => !stop.postal)
   const customers = driving.filter((stop) => !stop.id.startsWith("pick:"))
   if (!customers.some(stopDone)) return null
-  const stamps = driving.flatMap((stop) => (stop.deliveredAt ? [stop.deliveredAt] : []))
+  const stamps = spanStamps(
+    driving.flatMap((stop) => (stop.deliveredAt ? [stop.deliveredAt] : [])),
+    pay.starts[day],
+  )
   const tips = tipTotal(driving)
   const settled = pay.days[day]
   const minutes = settled && settled.minutes > 0 ? settled.minutes : driveMinutes(stamps)
   const bonuses = bonusesOpen ? moneyBonusTotal(pay.bonuses.filter((bonus) => bonus.day === day)) : 0
   const earned =
     settled?.earned ??
-    Math.max(
-      0,
-      Math.round(((wageFor(driveMinutes(stamps), pay.hourlyRate) ?? 0) + tips + bonuses - basketCharge) * 100) / 100,
-    )
+    Math.max(0, Math.round(((wageFor(minutes, pay.hourlyRate) ?? 0) + tips + bonuses - basketCharge) * 100) / 100)
   return { day, minutes, earned, tips: settled?.tips ?? tips }
 }
 

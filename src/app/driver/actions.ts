@@ -21,6 +21,7 @@ import { closeDriverSession, requireDriverSession } from "@/lib/driver-auth"
 import { markOrderDelivered as saveDelivered } from "@/lib/orders"
 import { bakeryFromName } from "@/lib/product-photos"
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
+import { berlinDayOf } from "@/lib/driver-time"
 import { driverCalendarBounds, mergeDriverDays } from "@/lib/driver-calendar"
 import { readDriverDays, writeDriverDays } from "@/lib/driver-days"
 import { driverShelf, saveBasketDay } from "@/lib/driver-basket"
@@ -38,14 +39,17 @@ export async function deliveredStopIds(day: string, ids: string[]) {
   })
 }
 
-export async function saveStopDelivered(stopId: string, shopify: boolean, day = "") {
+export async function saveStopDelivered(stopId: string, shopify: boolean, day = "", at = "") {
   await requireDriverSession()
   const id = stopId.trim()
   if (!id) return { ok: false as const, error: "Не указана остановка" }
 
-  const saved = await recordDeliveryTime(id)
+  const saved = await recordDeliveryTime(id, at)
   if (!saved.ok) return { ok: false as const, error: saved.error }
-  if (!driverPreview()) await rememberStandingPurchase(id, saved.deliveredAt)
+  if (!driverPreview()) {
+    await rememberStandingPurchase(id, saved.deliveredAt)
+    await rememberDriverWork(day, saved.deliveredAt)
+  }
 
   if (shopify && !driverPreview()) {
     const result = await saveDelivered(id)
@@ -68,7 +72,10 @@ export async function confirmStopDelivered(formData: FormData) {
 
   const saved = await recordDeliveryTime(stopId)
   if (!saved.ok) redirect(`${back}${day ? "&" : "?"}error=save`)
-  if (!driverPreview()) await rememberStandingPurchase(stopId, saved.deliveredAt)
+  if (!driverPreview()) {
+    await rememberStandingPurchase(stopId, saved.deliveredAt)
+    await rememberDriverWork(day, saved.deliveredAt)
+  }
 
   if (shopifyOrder && !driverPreview()) {
     const result = await saveDelivered(stopId)
@@ -277,6 +284,14 @@ export async function beginDriverDay() {
 export async function logoutDriver() {
   await closeDriverSession()
   redirect("/driver/login")
+}
+
+async function rememberDriverWork(day: string, deliveredAt: string) {
+  const when = new Date(deliveredAt)
+  if (Number.isNaN(when.getTime())) return
+  const workDay = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : berlinDayOf(when)
+  if (!workDay) return
+  await awardDriverStart(workDay, when)
 }
 
 const STANDING_STOP = /^sub:([^:]+):(\d{4}-\d{2}-\d{2})$/

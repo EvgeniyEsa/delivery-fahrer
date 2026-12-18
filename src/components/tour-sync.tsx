@@ -55,7 +55,7 @@ export function TourSync({ day }: { day: string }) {
       const queued = readDeliveries(day)
       for (const [stopId, row] of Object.entries(queued)) {
         try {
-          const result = await saveStopDelivered(stopId, row.shopify, day)
+          const result = await saveStopDelivered(stopId, row.shopify, day, row.at)
           if (result.ok) forgetDelivery(day, stopId)
         } catch {
           failed = true

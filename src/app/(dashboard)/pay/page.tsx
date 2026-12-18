@@ -316,14 +316,16 @@ function StartList({ starts }: { starts: Record<string, DriverStart> }) {
     <ul className="flex flex-col gap-1 text-sm">
       {rows.map(([day, start]) => {
         const [year, month, date] = day.split("-")
-        const time = new Intl.DateTimeFormat("ru-RU", {
+        const clock = new Intl.DateTimeFormat("ru-RU", {
           timeZone: "Europe/Berlin",
           hour: "2-digit",
           minute: "2-digit",
-        }).format(new Date(start.at))
+        })
+        const time = clock.format(new Date(start.at))
+        const until = start.until && start.until > start.at ? clock.format(new Date(start.until)) : ""
         return (
           <li key={day}>
-            {`${date}.${month}.${year}`} · {time} · {start.points > 0 ? "+1 за вовремя" : "позже, без балла"}
+            {`${date}.${month}.${year}`} · {until ? `${time}–${until}` : time} · {start.points > 0 ? "+1 за вовремя" : "позже, без балла"}
           </li>
         )
       })}

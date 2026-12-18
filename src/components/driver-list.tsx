@@ -22,6 +22,7 @@ import { readDriverPrefs } from "@/lib/driver-prefs-server"
 import type { DriverHome } from "@/lib/driver-home"
 import { driverItemKey, type DayCorrections } from "@/lib/driver-corrections"
 import { driveMinutes, moneyBonusTotal, wageFor, type DriverDayPay } from "@/lib/driver-pay-math"
+import { spanStamps } from "@/lib/driver-time"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
 import { BAKERY_COLOR, replacementNames, type DriverBakery } from "@/lib/product-photos"
 import { listProducts } from "@/lib/products"
@@ -53,6 +54,7 @@ export async function DriverList({
   basketCharge,
   past,
   startedAt,
+  untilAt,
 }: {
   day: string
   dayLabel: string
@@ -70,6 +72,7 @@ export async function DriverList({
   basketCharge: number
   past: boolean
   startedAt: string | null
+  untilAt: string | null
 }) {
   const { lang, locale } = await readDriverPrefs()
   const names = await bakeryNames()
@@ -79,7 +82,7 @@ export async function DriverList({
   const listed = routeStops.filter((stop) => !isSelf(stop))
   const driveStops = listed.filter((stop) => !isDone(stop))
   const remaining = driveStops.length
-  const review = past ? pastDayReview(listed, startedAt, pay, basketCharge) : null
+  const review = past ? pastDayReview(listed, startedAt, untilAt, pay, basketCharge) : null
   const points = routePoints(driveStops.length > 0 ? driveStops : listed, home, text)
   const path = await roadPath(points)
 
@@ -92,6 +95,8 @@ export async function DriverList({
       pay={pay}
       basketCharge={basketCharge}
       home={home}
+      startedAt={startedAt}
+      untilAt={untilAt}
       stops={listed.map((stop) => ({
         id: stop.id,
         done: isDone(stop),
@@ -306,10 +311,19 @@ export async function DriverList({
   )
 }
 
-function pastDayReview(stops: DriverStop[], startedAt: string | null, pay: DriverDayPay, basketCharge: number) {
+function pastDayReview(
+  stops: DriverStop[],
+  startedAt: string | null,
+  untilAt: string | null,
+  pay: DriverDayPay,
+  basketCharge: number,
+) {
   const customers = stops.filter((stop) => !isPickup(stop))
   const delivered = customers.filter(isDone).length
-  const stamps = stops.flatMap((stop) => (stop.deliveredAt ? [stop.deliveredAt] : []))
+  const stamps = spanStamps(
+    stops.flatMap((stop) => (stop.deliveredAt ? [stop.deliveredAt] : [])),
+    { at: startedAt, until: untilAt },
+  )
   const started = startedAt || (stamps.length > 0 ? stamps.reduce((left, right) => (left < right ? left : right)) : null)
   const complete = customers.length > 0 && delivered === customers.length
   const finished = complete && stamps.length > 0 ? stamps.reduce((left, right) => (left > right ? left : right)) : null

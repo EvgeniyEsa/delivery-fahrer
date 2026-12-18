@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { driverPreview, previewName } from "@/lib/data-scope"
+import { keptDeliveryTime } from "@/lib/driver-time"
 
 const FILE = path.join(process.cwd(), "data", "delivery-log.json")
 const BUCKET = "delivery-log"
@@ -24,7 +25,7 @@ export async function listDeliveryTimes() {
   return new Map(Object.entries(merged))
 }
 
-export async function recordDeliveryTime(id: string) {
+export async function recordDeliveryTime(id: string, at = "") {
   const stopId = id.trim()
   if (!stopId) return { ok: false as const, error: "Не указана остановка" }
 
@@ -32,27 +33,21 @@ export async function recordDeliveryTime(id: string) {
   const remoteLog =
     remembered && Date.now() - remembered.at < REMEMBER_MS ? remembered.log : await readRemote()
   const records = merge(remoteLog, localLog)
-  const existing = records[stopId]
-  if (existing) return { ok: true as const, deliveredAt: existing }
+  const deliveredAt = keptDeliveryTime(records[stopId], at)
+  if (records[stopId] === deliveredAt) return { ok: true as const, deliveredAt }
 
-  const deliveredAt = new Date().toISOString()
   records[stopId] = deliveredAt
   const localOk = await writeLocal(records)
-  if (localOk) {
+  const remote = await writeRemote(records)
+  if (remote === true || (remote === "нет ключа" && localOk)) {
     remembered = { log: records, at: Date.now() }
-    void writeRemote(records)
     return { ok: true as const, deliveredAt }
   }
-
-  const remote = await writeRemote(records)
-  if (remote !== true) {
-    return {
-      ok: false as const,
-      error: `Не удалось сохранить время доставки${remote ? ` (${remote})` : ""}`,
-    }
+  if (localOk) remembered = { log: records, at: Date.now() }
+  return {
+    ok: false as const,
+    error: `Не удалось сохранить время доставки${remote ? ` (${remote})` : ""}`,
   }
-  remembered = { log: records, at: Date.now() }
-  return { ok: true as const, deliveredAt }
 }
 
 function merge(remote: Log, local: Log): Log {
