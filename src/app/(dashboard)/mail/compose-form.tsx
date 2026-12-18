@@ -242,7 +242,7 @@ export function ComposeForm({
           rows={8}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          className="w-full rounded-lg border bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="w-full select-text rounded-lg border bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
         {hint ? <p className="text-sm text-destructive">{hint}</p> : null}
       </div>

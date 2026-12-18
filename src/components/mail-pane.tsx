@@ -23,6 +23,19 @@ import {
   type MailList,
 } from "@/lib/mailbox"
 
+const THREAD_ACCENTS = [
+  "border-l-sky-600 bg-sky-50",
+  "border-l-amber-600 bg-amber-50",
+  "border-l-emerald-600 bg-emerald-50",
+  "border-l-violet-600 bg-violet-50",
+  "border-l-rose-600 bg-rose-50",
+  "border-l-teal-600 bg-teal-50",
+] as const
+
+function threadAccent(index: number) {
+  return THREAD_ACCENTS[index % THREAD_ACCENTS.length]
+}
+
 export function MailPane({
   letters,
   party,
@@ -105,9 +118,12 @@ export function MailPane({
         {letters.length === 0 ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">{empty}</p>
         ) : (
-          <div className="flex flex-col gap-8">
-            {threads.map((thread) => (
-              <section key={thread.key} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4">
+            {threads.map((thread, index) => (
+              <section
+                key={thread.key}
+                className={`flex flex-col gap-4 rounded-md border-l-4 px-3 py-3 ${threadAccent(index)}`}
+              >
                 <h2 className="text-sm font-medium">{thread.label}</h2>
                 {groupLettersByDay(thread.letters).map((group) => (
                   <div key={group.key} className="flex flex-col gap-3">
@@ -143,19 +159,28 @@ export function MailPane({
                           }`}
                         />
                         <div className="flex items-start justify-between gap-3">
-                          <button
-                            type="button"
-                            onClick={() => openLetter(row.uid, row.unread)}
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              if (window.getSelection()?.toString()) return
+                              openLetter(row.uid, row.unread)
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== "Enter" && event.key !== " ") return
+                              event.preventDefault()
+                              openLetter(row.uid, row.unread)
+                            }}
                             aria-expanded={long ? open : undefined}
-                            className="min-w-0 flex-1 text-left text-sm"
+                            className="min-w-0 flex-1 cursor-pointer text-left text-sm select-text"
                           >
-                            <span className={`block break-words ${unread ? "font-semibold" : "font-medium"}`}>
+                            <span className={`block break-words select-text ${unread ? "font-semibold" : "font-medium"}`}>
                               {who}
                             </span>
-                            <span className={`mt-0.5 block break-words ${unread ? "font-semibold" : ""}`}>
+                            <span className={`mt-0.5 block break-words select-text ${unread ? "font-semibold" : ""}`}>
                               {row.subject || "без темы"}
                             </span>
-                          </button>
+                          </div>
                           <div className="flex shrink-0 items-center gap-1">
                             <button
                               type="button"
@@ -186,7 +211,7 @@ export function MailPane({
                             </span>
                           </div>
                         </div>
-                        <pre className="mt-2 font-sans text-sm break-words whitespace-pre-wrap text-muted-foreground">
+                        <pre className="mt-2 font-sans text-sm break-words whitespace-pre-wrap select-text text-muted-foreground">
                           {body}
                         </pre>
                         {long ? (
