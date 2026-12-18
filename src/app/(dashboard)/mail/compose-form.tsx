@@ -164,11 +164,11 @@ export function ComposeForm({
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="mail-cc">Копия</Label>
-          <Input id="mail-cc" name="cc" type="text" autoComplete="off" placeholder="адрес, адрес" />
+          <Input id="mail-cc" name="cc" type="text" autoComplete="off" />
         </div>
         <div className="flex flex-col gap-1">
           <Label htmlFor="mail-bcc">Скрытая копия</Label>
-          <Input id="mail-bcc" name="bcc" type="text" autoComplete="off" placeholder="адрес, адрес" />
+          <Input id="mail-bcc" name="bcc" type="text" autoComplete="off" />
         </div>
       </div>
       <div className="flex flex-col gap-1">
