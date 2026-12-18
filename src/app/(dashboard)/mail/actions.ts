@@ -17,6 +17,7 @@ import {
   type MailboxUser,
 } from "@/lib/mailbox"
 import { iconBadgeCount } from "@/lib/mail-icon-badge"
+import { grokLanguage, recordedClip, transcribeWithGrok } from "@/lib/mail-grok"
 import { translateToRussian } from "@/lib/mail-translate"
 import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash, unreadCounts } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
@@ -69,6 +70,24 @@ export async function translateLetter(input: { subject: string; body: string }) 
     return { ok: false as const, error: "Не удалось перевести." }
   }
   return { ok: true as const, subject: subjectRu || subject, body: bodyRu || body }
+}
+
+export async function transcribeDictation(formData: FormData) {
+  const office = await hasOfficeSession()
+  const printen = await hasPrintenSession()
+  if (!office && !printen) return { ok: false as const, error: "Сначала войдите." }
+  const audio = formData.get("audio")
+  if (!(audio instanceof File)) return { ok: false as const, error: "Запись пустая. Скажите фразу ещё раз." }
+  const clip = recordedClip(audio.size, audio.type)
+  if (!clip.ok) return clip
+  const bytes = new Uint8Array(await audio.arrayBuffer())
+  return transcribeWithGrok({
+    audio: bytes,
+    filename: clip.name,
+    mime: clip.mime || audio.type || "audio/webm",
+    language: grokLanguage(String(formData.get("language") ?? "")),
+    apiKey: process.env.XAI_API_KEY ?? "",
+  })
 }
 
 export async function markSeen(formData: FormData): Promise<void> {

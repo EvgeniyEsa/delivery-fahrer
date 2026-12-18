@@ -6,40 +6,11 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { dictateHint, dictateInto } from "@/lib/mail-dictate"
+import { dictateInto } from "@/lib/mail-dictate"
+import { dictationLabel, grokLanguage, preferredAudioMime, recordedClip } from "@/lib/mail-grok"
 import { MAILBOX_USERS, mailboxAddress, type MailboxUser } from "@/lib/mailbox"
 
-import { sendMailboxLetter, type MailSendState } from "./actions"
-
-type Heard = {
-  results: ArrayLike<{ isFinal: boolean; 0?: { transcript: string } } | undefined>
-}
-
-type Dictation = {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  start: () => void
-  stop: () => void
-  abort: () => void
-  onresult: ((event: Heard) => void) | null
-  onerror: ((event: { error: string }) => void) | null
-  onend: (() => void) | null
-}
-
-function openDictation(): Dictation | null {
-  if (typeof window === "undefined") return null
-  const host = window as Window & {
-    SpeechRecognition?: new () => Dictation
-    webkitSpeechRecognition?: new () => Dictation
-  }
-  const Ctor = host.SpeechRecognition ?? host.webkitSpeechRecognition
-  if (!Ctor) return null
-  const recognition = new Ctor()
-  recognition.continuous = true
-  recognition.interimResults = true
-  return recognition
-}
+import { sendMailboxLetter, transcribeDictation, type MailSendState } from "./actions"
 
 export function ComposeForm({
   user,
@@ -60,11 +31,15 @@ export function ComposeForm({
   const [text, setText] = useState(body)
   const [lang, setLang] = useState("de-DE")
   const [listening, setListening] = useState(false)
+  const [sending, setSending] = useState(false)
   const [hint, setHint] = useState("")
   const router = useRouter()
   const refreshed = useRef<MailSendState>(null)
   const area = useRef<HTMLTextAreaElement>(null)
-  const heard = useRef<Dictation | null>(null)
+  const recorder = useRef<MediaRecorder | null>(null)
+  const stream = useRef<MediaStream | null>(null)
+  const chunks = useRef<Blob[]>([])
+  const discard = useRef(false)
   const origin = useRef({ text: body, cursor: body.length })
   const place = useRef<number | null>(null)
   useEffect(() => {
@@ -81,48 +56,78 @@ export function ComposeForm({
     node.selectionEnd = cursor
     place.current = null
   }, [text])
-  useEffect(() => () => heard.current?.abort(), [])
-  function stopDictation() {
-    heard.current?.stop()
-    heard.current = null
-    setListening(false)
+  useEffect(
+    () => () => {
+      discard.current = true
+      if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop()
+      stream.current?.getTracks().forEach((track) => track.stop())
+    },
+    [],
+  )
+  function releaseMic() {
+    stream.current?.getTracks().forEach((track) => track.stop())
+    stream.current = null
+    recorder.current = null
   }
-  function startDictation() {
-    const recognition = openDictation()
-    if (!recognition) {
-      setHint("В этом браузере нет диктовки. Откройте письмо в Chrome.")
+  async function sendRecording(blob: Blob) {
+    releaseMic()
+    setListening(false)
+    if (discard.current) return
+    const clip = recordedClip(blob.size, blob.type)
+    if (!clip.ok) {
+      setHint(clip.error)
       return
     }
-    const node = area.current
-    origin.current = { text, cursor: node ? node.selectionStart : text.length }
-    recognition.lang = lang
-    recognition.onresult = (event) => {
-      let said = ""
-      for (let index = 0; index < event.results.length; index += 1) {
-        said += `${event.results[index]?.[0]?.transcript ?? ""} `
-      }
-      const next = dictateInto(origin.current.text, said, origin.current.cursor)
-      place.current = next.cursor
-      setText(next.text)
-    }
-    recognition.onerror = (event) => {
-      const message = dictateHint(event.error)
-      if (message) setHint(message)
-      setListening(false)
-    }
-    recognition.onend = () => {
-      heard.current = null
-      setListening(false)
-    }
+    setSending(true)
     setHint("")
-    setListening(true)
-    heard.current = recognition
+    const bodyData = new FormData()
+    bodyData.set("audio", new File([blob], clip.name, { type: clip.mime }))
+    bodyData.set("language", grokLanguage(lang))
+    const result = await transcribeDictation(bodyData)
+    if (discard.current) return
+    setSending(false)
+    if (!result.ok) {
+      setHint(result.error)
+      return
+    }
+    const next = dictateInto(origin.current.text, result.text, origin.current.cursor)
+    place.current = next.cursor
+    setText(next.text)
+  }
+  function stopDictation() {
+    const rec = recorder.current
+    if (rec && rec.state !== "inactive") rec.stop()
+    else setListening(false)
+  }
+  async function startDictation() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setHint("В этом браузере нет записи. Откройте письмо в Chrome.")
+      return
+    }
     try {
-      recognition.start()
+      const live = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.current = live
+      const mime = preferredAudioMime((type) => MediaRecorder.isTypeSupported(type))
+      const rec = new MediaRecorder(live, mime ? { mimeType: mime } : undefined)
+      chunks.current = []
+      rec.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.current.push(event.data)
+      }
+      rec.onstop = () => {
+        const blob = new Blob(chunks.current, { type: rec.mimeType || mime || "audio/webm" })
+        chunks.current = []
+        void sendRecording(blob)
+      }
+      recorder.current = rec
+      const node = area.current
+      origin.current = { text, cursor: node ? node.selectionStart : text.length }
+      rec.start()
+      setHint("")
+      setListening(true)
     } catch {
-      heard.current = null
+      releaseMic()
       setListening(false)
-      setHint("Диктовка остановилась.")
+      setHint("Разрешите микрофон.")
     }
   }
   return (
@@ -177,7 +182,7 @@ export function ComposeForm({
             <select
               aria-label="Язык диктовки"
               value={lang}
-              disabled={listening}
+              disabled={listening || sending}
               onChange={(event) => setLang(event.target.value)}
               className="h-7 rounded-md border bg-transparent px-2 text-xs"
             >
@@ -187,10 +192,11 @@ export function ComposeForm({
             <button
               type="button"
               aria-pressed={listening}
-              onClick={() => (listening ? stopDictation() : startDictation())}
-              className="text-sm underline"
+              disabled={sending}
+              onClick={() => (listening ? stopDictation() : void startDictation())}
+              className="text-sm underline disabled:opacity-60"
             >
-              {listening ? "Слушаю…" : "Голосом"}
+              {dictationLabel(listening, sending)}
             </button>
           </div>
         </div>
@@ -201,10 +207,7 @@ export function ComposeForm({
           required
           rows={8}
           value={text}
-          onChange={(event) => {
-            if (listening) stopDictation()
-            setText(event.target.value)
-          }}
+          onChange={(event) => setText(event.target.value)}
           className="w-full rounded-lg border bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
         {hint ? <p className="text-sm text-destructive">{hint}</p> : null}
