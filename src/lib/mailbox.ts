@@ -620,19 +620,60 @@ function textFromBytes(bytes: Uint8Array, charset: string, html: boolean): strin
   } catch {
     text = new TextDecoder().decode(bytes)
   }
-  if (!html) return text.trim()
-  return text
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
+  return readableLetter(text, html)
+}
+
+const NAMED_MARKS: Record<string, string> = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  auml: "ä",
+  ouml: "ö",
+  uuml: "ü",
+  Auml: "Ä",
+  Ouml: "Ö",
+  Uuml: "Ü",
+  szlig: "ß",
+  euro: "€",
+}
+
+export function readableLetter(text: string, html = false): string {
+  const marked = html || /<\/?[a-z][^>\n]*>/i.test(text)
+  if (!marked) return text.trim()
+  const plain = text
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|h[1-6]|li|blockquote|table)>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "\n")
+    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_match, href: string, label: string) => {
+      const words = label.replace(/<[^>]+>/g, "").trim()
+      if (!/^https?:\/\//i.test(href) || words.includes(href)) return words
+      return words ? `${words} ${href}` : href
+    })
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (entity, body: string) => markFromEntity(body) ?? entity)
+    .replace(/<[^>]+>/g, "")
+  return plain
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim()
+}
+
+function markFromEntity(body: string): string | null {
+  if (body.startsWith("#x") || body.startsWith("#X")) {
+    const code = Number.parseInt(body.slice(2), 16)
+    return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : ""
+  }
+  if (body.startsWith("#")) {
+    const code = Number(body.slice(1))
+    return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : ""
+  }
+  return NAMED_MARKS[body] ?? null
 }
 
 export function letterText(raw: string): string {

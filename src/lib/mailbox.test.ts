@@ -19,6 +19,7 @@ import {
   literalStep,
   literalWire,
   letterText,
+  readableLetter,
   letterFlagged,
   letterWhen,
   starStoreCommand,
@@ -538,6 +539,17 @@ describe("invoice mailbox", () => {
     assert.equal(imapFetchDone(partial, "d2"), false)
     assert.equal(imapFetchDone(`${partial})\r\nd2 OK Fetch completed\r\n`, "d2"), true)
     assert.equal(letterText("Content-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi=ZZ\r\n"), "Hi")
+    assert.equal(
+      letterText(
+        "Content-Type: text/plain; charset=utf-8\n\n<b><i>Julia Herberg</i></b> hat die folgende Bewertung\nmit 5 Sternen fuer das Produkt <b>Lieferung</b> abgegeben\n\n<b>Super netter Kontakt und leckere Ware</b>\n<i>Super netter Kontakt und sehr bemueht</i>\n",
+      ),
+      "Julia Herberg hat die folgende Bewertung\nmit 5 Sternen fuer das Produkt Lieferung abgegeben\n\nSuper netter Kontakt und leckere Ware\nSuper netter Kontakt und sehr bemueht",
+    )
+    assert.equal(
+      readableLetter("<p>Zeile eins<br>Zeile zwei</p><p>Brot &amp; K&auml;se</p>", true),
+      "Zeile eins\nZeile zwei\nBrot & Käse",
+    )
+    assert.equal(readableLetter("Hallo Herr Esaulko"), "Hallo Herr Esaulko")
     assert.equal(letterWhen("Thu, 17 Dec 2026 17:00:00 +0100"), "17.12.26, 17:00")
     assert.equal(letterWhen("Thu, 17 Dec 2026 13:42:15 +0000"), "17.12.26, 14:42")
     assert.equal(letterWhen(""), "—")
