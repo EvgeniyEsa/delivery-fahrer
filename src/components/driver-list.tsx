@@ -24,6 +24,7 @@ import { driverItemKey, type DayCorrections } from "@/lib/driver-corrections"
 import { driveMinutes, moneyBonusTotal, wageFor, type DriverDayPay } from "@/lib/driver-pay-math"
 import { spanStamps } from "@/lib/driver-time"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
+import { bakeryCardFill } from "@/lib/bakery-card-fill"
 import { BAKERY_COLOR, replacementNames, type DriverBakery } from "@/lib/product-photos"
 import { listProducts } from "@/lib/products"
 import { productSearchKey } from "@/lib/product-search"
@@ -176,6 +177,7 @@ export async function DriverList({
             const cardBakery = own ? "" : singleBakery(stop.items) || stop.bakery
             const mixed = cardBakery ? [] : bakeriesIn(stop.items)
             const late = lateShare(stop.items)
+            const cardFill = own || late === "half" ? "" : bakeryCardFill(mixed)
             const place = own
               ? ""
               : String(routeStops.slice(0, index).filter((item) => !isSelf(item)).length + 1)
@@ -188,14 +190,23 @@ export async function DriverList({
                   data-pickup={isPickup(stop) ? stop.bakery : undefined}
                   data-stop=""
                   data-goods={searchGoods(stop)}
-                  style={own ? undefined : lateCardStyle(late, cardBakery)}
+                  style={
+                    own
+                      ? undefined
+                      : {
+                          ...lateCardStyle(late, cardBakery),
+                          ...(cardFill ? { backgroundImage: cardFill } : {}),
+                        }
+                  }
                   className={cn(
                     "group rounded-lg px-3 py-1.5 ring-1 ring-foreground/10",
                     own
                       ? "bg-card ring-2 ring-foreground/30"
-                      : cardBakery
-                        ? cn(BAKERY_COLOR[cardBakery], "text-neutral-950")
-                        : "bg-card",
+                      : cardFill
+                        ? "text-neutral-950"
+                        : cardBakery
+                          ? cn(BAKERY_COLOR[cardBakery], "text-neutral-950")
+                          : "bg-card",
                     late === "all" && "late-all",
                     late === "half" && "late-half",
                     "scroll-mt-12",
@@ -216,7 +227,7 @@ export async function DriverList({
                         </span>
                       ) : null}
                     </span>
-                    {mixed.length > 0 ? (
+                    {mixed.length > 0 && !cardFill ? (
                       <span className="flex shrink-0 gap-1" aria-hidden>
                         {mixed.map((bakery) => (
                           <span
