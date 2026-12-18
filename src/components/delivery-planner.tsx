@@ -34,6 +34,7 @@ import { formatDeliveryDay, formatDriverClock, todayInBerlin } from "@/lib/deliv
 import { BAKERY_COLOR, bakeryFromName, type DriverBakery } from "@/lib/product-photos"
 import type { PlannableOrder } from "@/lib/orders"
 import { insertAfterNearest, type SavedRoute } from "@/lib/route-plan"
+import { groupDragIds, moveGroup } from "@/lib/route-group"
 import { pinnedAfterDrop, pinnedAfterSave } from "@/lib/route-moved"
 
 const RouteMap = dynamic(
@@ -654,29 +655,21 @@ export function DeliveryPlanner({
     setDraftStops(stops)
   }
 
-  function moveStop(fromId: string, toId: string) {
-    if (!plan || fromId === toId) return
-    const stops = [...arrangedStops()]
-    const from = stops.findIndex((stop) => stop.id === fromId)
-    const to = stops.findIndex((stop) => stop.id === toId)
-    if (from < 0 || to < 0) return
-    const [moved] = stops.splice(from, 1)
-    if (!moved) return
-    stops.splice(to, 0, moved)
-    stageStops(stops)
-    setPinned((current) => (current.includes(fromId) ? current : [...current, fromId]))
+  function placeStops(fromIds: string[], toId: string | null) {
+    if (!plan || fromIds.length === 0) return
+    const stops = arrangedStops()
+    const nextIds = moveGroup(stops.map((stop) => stop.id), fromIds, toId)
+    if (nextIds.join("|") === stops.map((stop) => stop.id).join("|")) return
+    const byId = new Map(stops.map((stop) => [stop.id, stop]))
+    stageStops(nextIds.flatMap((id) => {
+      const stop = byId.get(id)
+      return stop ? [stop] : []
+    }))
+    setPinned((current) => [...new Set([...current, ...fromIds])])
   }
 
-  function moveStopToEnd(fromId: string) {
-    if (!plan) return
-    const stops = [...arrangedStops()]
-    const from = stops.findIndex((stop) => stop.id === fromId)
-    if (from < 0 || from === stops.length - 1) return
-    const [moved] = stops.splice(from, 1)
-    if (!moved) return
-    stops.push(moved)
-    stageStops(stops)
-    setPinned((current) => (current.includes(fromId) ? current : [...current, fromId]))
+  function moveStop(fromId: string, toId: string) {
+    placeStops([fromId], toId)
   }
 
   function buildPlan() {
@@ -896,7 +889,7 @@ export function DeliveryPlanner({
                 : "«Построить маршрут» собирает все доставки этого дня в один путь и ничего не записывает. Поставьте нужных клиентов в начало и нажмите «Сохранить и достроить»: они останутся первыми, остальные встанут следом по дороге."}
           </p>
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
-          {plan ? <RouteOrder key={`route-${day}`} plan={{ ...plan, stops: (draftStops ?? plan.stops).filter((stop) => !postal.has(stop.id)) }} numbers={numbers} pending={pending} onSave={savePlan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveStop={moveStop} moveStopToEnd={moveStopToEnd} contents={cardDay === day ? cardLines : null} contentsFailed={cardDay === day && cardFailed} deliveredAt={cardDay === day ? cardTimes : {}} movedIds={pinned} onCardsReload={reloadCards} onStopMoved={dropMovedStop} /> : (
+          {plan ? <RouteOrder key={`route-${day}`} plan={{ ...plan, stops: (draftStops ?? plan.stops).filter((stop) => !postal.has(stop.id)) }} numbers={numbers} pending={pending} onSave={savePlan} draggingId={draggingId} overId={overId} setDraggingId={setDraggingId} setOverId={setOverId} moveGroupStops={placeStops} contents={cardDay === day ? cardLines : null} contentsFailed={cardDay === day && cardFailed} deliveredAt={cardDay === day ? cardTimes : {}} movedIds={pinned} onCardsReload={reloadCards} onStopMoved={dropMovedStop} /> : (
           <div className="flex flex-col gap-4">
             {[
               { title: "Абонементы", orders: visibleOrders.filter((order) => order.source === "subscription") },
@@ -1094,8 +1087,7 @@ function RouteOrder({
   overId,
   setDraggingId,
   setOverId,
-  moveStop,
-  moveStopToEnd,
+  moveGroupStops,
   contents,
   contentsFailed,
   deliveredAt,
@@ -1111,8 +1103,7 @@ function RouteOrder({
   overId: string | null
   setDraggingId: (id: string | null) => void
   setOverId: (id: string | null) => void
-  moveStop: (fromId: string, toId: string) => void
-  moveStopToEnd: (fromId: string) => void
+  moveGroupStops: (fromIds: string[], toId: string | null) => void
   contents: Record<string, RouteCardLine[]> | null
   contentsFailed: boolean
   deliveredAt: Record<string, string>
@@ -1122,9 +1113,16 @@ function RouteOrder({
 }) {
   const listRef = useRef<HTMLOListElement>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string[]>([])
 
-  function droppedId(event: DragEvent) {
-    return draggingId || event.dataTransfer.getData("text/plain")
+  function droppedIds(event: DragEvent) {
+    const fromTransfer = event.dataTransfer.getData("text/plain").split("\n").filter(Boolean)
+    if (fromTransfer.length > 0) return fromTransfer
+    return groupDragIds(picked, draggingId ?? "").filter(Boolean)
+  }
+
+  function togglePicked(id: string) {
+    setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))
   }
 
   function openRelative(step: 1 | -1) {
@@ -1147,7 +1145,8 @@ function RouteOrder({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
-          Нажмите карточку, чтобы увидеть заказ. У абонемента здесь меняются число, дата и позиции. Стрелка вниз открывает следующего клиента. Потяните номер, чтобы поменять порядок.
+          Нажмите карточку, чтобы увидеть заказ. У абонемента здесь меняются число, дата и позиции. Стрелка вниз открывает следующего клиента. Потяните номер, чтобы поменять порядок. Несколько карточек: Command на Mac или Ctrl на Windows, затем потяните номер любой из них.
+          {picked.length > 0 ? ` Выбрано: ${picked.length}.` : ""}
           {marked > 0 ? ` Зелёным — уже отмечено водителем: ${marked} из ${customers.length}.` : ""}
         </p>
         {numbersMoved ? (
@@ -1164,6 +1163,10 @@ function RouteOrder({
         onKeyDown={(event) => {
           const target = event.target
           if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return
+          if (event.key === "Escape") {
+            setPicked([])
+            return
+          }
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
           event.preventDefault()
           openRelative(event.key === "ArrowDown" ? 1 : -1)
@@ -1192,8 +1195,8 @@ function RouteOrder({
             }}
             onDrop={(event) => {
               event.preventDefault()
-              const fromId = droppedId(event)
-              if (fromId) moveStop(fromId, stop.id)
+              const ids = droppedIds(event)
+              if (ids.length > 0) moveGroupStops(ids, stop.id)
               setDraggingId(null)
               setOverId(null)
             }}
@@ -1207,25 +1210,45 @@ function RouteOrder({
                     : pickup
                       ? "border-orange-300 bg-orange-50"
                       : ""
-            } ${openId === stop.id ? "ring-2 ring-foreground/30" : ""} ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
-              draggingId === stop.id ? "opacity-50" : ""
+            } ${picked.includes(stop.id) ? "ring-2 ring-sky-700" : openId === stop.id ? "ring-2 ring-foreground/30" : ""} ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
+              draggingId && groupDragIds(picked, draggingId).includes(stop.id) ? "opacity-50" : ""
             }`}
           >
             <div
               className="flex cursor-pointer items-start gap-3"
               title={stamp || undefined}
-              onClick={() => {
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey) {
+                  event.preventDefault()
+                  togglePicked(stop.id)
+                  return
+                }
                 setOpenId((current) => (current === stop.id ? null : stop.id))
                 listRef.current?.focus({ preventScroll: true })
+              }}
+              onContextMenu={(event) => {
+                if (!event.ctrlKey && !event.metaKey) return
+                event.preventDefault()
+                togglePicked(stop.id)
               }}
             >
             <button
               type="button"
               draggable
-              onClick={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (event.metaKey || event.ctrlKey) togglePicked(stop.id)
+              }}
+              onContextMenu={(event) => {
+                if (!event.ctrlKey && !event.metaKey) return
+                event.preventDefault()
+                event.stopPropagation()
+                togglePicked(stop.id)
+              }}
               onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = "move"
-                event.dataTransfer.setData("text/plain", stop.id)
+                const ids = groupDragIds(picked, stop.id)
+                event.dataTransfer.setData("text/plain", ids.join("\n"))
                 setDraggingId(stop.id)
               }}
               onDragEnd={() => {
@@ -1284,8 +1307,8 @@ function RouteOrder({
           }}
           onDrop={(event) => {
             event.preventDefault()
-            const fromId = droppedId(event)
-            if (fromId) moveStopToEnd(fromId)
+            const ids = droppedIds(event)
+            if (ids.length > 0) moveGroupStops(ids, null)
             setDraggingId(null)
             setOverId(null)
           }}
