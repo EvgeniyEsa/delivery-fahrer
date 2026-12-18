@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import { MAILBOX_USERS, mailboxAddress, type ComposeDraft, type SubmissionSettings } from "./mailbox.ts"
@@ -75,6 +76,14 @@ describe("compose send through Contabo", () => {
       20,
     )
     assert.equal(result.ok, true)
+  })
+})
+
+describe("office compose", () => {
+  it("sends through the site mail path instead of the blocked submission port", () => {
+    const source = readFileSync(new URL("../app/(dashboard)/mail/actions.ts", import.meta.url), "utf8")
+    assert.match(source, /return sendFromMailbox\(parsed\.draft\)/)
+    assert.equal(source.includes("sendComposeViaContabo"), false)
   })
 })
 
