@@ -389,22 +389,30 @@ export function DeliveryPlanner({
     if (!day) return
     let cancel = false
     setCardFailed(false)
-    routeCardContents(day)
-      .then((next) => {
+    async function load() {
+      try {
+        const next = await routeCardContents(day)
         if (cancel) return
         setCardLines(next.lines)
         setCardTimes(next.deliveredAt)
         setCardDay(day)
-      })
-      .catch(() => {
+        setCardFailed(false)
+      } catch {
         if (cancel) return
         setCardLines({})
         setCardTimes({})
         setCardDay(day)
         setCardFailed(true)
-      })
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), 15_000)
+    const onFocus = () => void load()
+    window.addEventListener("focus", onFocus)
     return () => {
       cancel = true
+      window.clearInterval(timer)
+      window.removeEventListener("focus", onFocus)
     }
   }, [day])
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { mergeEveningLogs, newerEveningRecord } from "@/lib/evening-order-merge"
 import { archiveEveningOrder } from "@/lib/purchase-archive"
 
 export type EveningLine = {
@@ -40,7 +41,7 @@ export function currentEveningLines(record: EveningOrderRecord | undefined) {
 
 export async function listEveningOrderRecords() {
   const [remote, local] = await Promise.all([readRemote(), readLocal()])
-  return new Map(Object.entries({ ...remote, ...local }))
+  return new Map(Object.entries(mergeEveningLogs(remote, local)))
 }
 
 export async function listEveningOrders() {
@@ -67,7 +68,7 @@ export async function moveEveningOrder(
 export async function saveEveningOrder(subscriberId: string, day: string, lines: EveningLine[]) {
   const key = eveningOrderKey(subscriberId, day)
   const [remote, local] = await Promise.all([readRemote(), readLocal()])
-  const records = { ...remote, ...local }
+  const records = mergeEveningLogs(remote, local)
   const existing = records[key]
   const changed = !existing || !sameLines(currentEveningLines(existing), lines)
   const now = new Date().toISOString()
@@ -116,7 +117,7 @@ export async function replaceRemoteEveningLines(subscriberId: string, day: strin
   if (cleaned.length === 0) return { ok: false as const, error: "empty" as const }
   const key = eveningOrderKey(subscriberId, day)
   const [remoteRecords, localRecords] = await Promise.all([readRemote(), readLocalFile()])
-  const existing = localRecords?.[key] ?? remoteRecords[key]
+  const existing = newerEveningRecord(remoteRecords[key], localRecords?.[key])
   if (existing && sameLines(currentEveningLines(existing), cleaned)) {
     return { ok: true as const, changed: false }
   }
@@ -143,7 +144,7 @@ export async function replaceRemoteEveningLines(subscriberId: string, day: strin
 export async function setMainMailCover(subscriberId: string, day: string, cover: boolean) {
   const key = eveningOrderKey(subscriberId, day)
   const [remote, local] = await Promise.all([readRemote(), readLocal()])
-  const records = { ...remote, ...local }
+  const records = mergeEveningLogs(remote, local)
   const existing = records[key]
   if (!existing) return { ok: false as const, error: "Заказ не найден." }
   const lines = currentEveningLines(existing)
