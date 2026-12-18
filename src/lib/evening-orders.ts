@@ -2,13 +2,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { mergeEveningLogs, newerEveningRecord } from "@/lib/evening-order-merge"
+import { parseEveningLines, type EveningLine } from "@/lib/evening-order-lines"
 import { archiveEveningOrder } from "@/lib/purchase-archive"
 
-export type EveningLine = {
-  name: string
-  quantity: number
-  article: string
-}
+export type { EveningLine }
 
 export type EveningVersion = {
   at: string | null
@@ -111,7 +108,7 @@ export async function replaceRemoteEveningLines(subscriberId: string, day: strin
     const name = line.name.trim()
     const article = line.article.trim()
     const quantity = line.quantity
-    if (!name || !article || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) return []
+    if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) return []
     return [{ name, article, quantity }]
   })
   if (cleaned.length === 0) return { ok: false as const, error: "empty" as const }
@@ -184,16 +181,7 @@ async function persistLog(records: Log) {
 }
 
 function parseLines(value: unknown): EveningLine[] {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    if (!item || typeof item !== "object") return []
-    const line = item as Partial<EveningLine>
-    const name = typeof line.name === "string" ? line.name.trim() : ""
-    const article = typeof line.article === "string" ? line.article.trim() : ""
-    const quantity = typeof line.quantity === "number" ? line.quantity : Number(line.quantity)
-    if (!name || !article || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) return []
-    return [{ name, article, quantity }]
-  })
+  return parseEveningLines(value)
 }
 
 function parseRecord(value: unknown): EveningOrderRecord | null {
