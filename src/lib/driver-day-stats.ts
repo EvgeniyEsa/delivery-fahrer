@@ -35,6 +35,31 @@ type Start = {
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
+const MONTHS = ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"]
+
+export function filterDriverStats(stats: DriverDayStats, filter: { month?: string; day?: string }): DriverDayStats {
+  const month = numberIn(filter.month, 1, 12)
+  const day = numberIn(filter.day, 1, 31)
+  const days = stats.days.filter((row) => {
+    const parts = row.day.split("-")
+    if (month != null && Number(parts[1]) !== month) return false
+    if (day != null && Number(parts[2]) !== day) return false
+    return true
+  })
+  return { days, total: totalOf(days) }
+}
+
+export function statsMonths() {
+  return MONTHS.map((name, index) => ({ value: String(index + 1), name }))
+}
+
+function numberIn(raw: string | undefined, min: number, max: number) {
+  if (!raw || !/^\d{1,2}$/.test(raw)) return null
+  const value = Number(raw)
+  if (value < min || value > max) return null
+  return value
+}
+
 export function isClientStop(id: string) {
   return !id.startsWith("pick:") && !id.startsWith("self:")
 }

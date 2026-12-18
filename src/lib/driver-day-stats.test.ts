@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
-import { driverDayStats, formatDriverHours } from "./driver-day-stats.ts"
+import { driverDayStats, filterDriverStats, formatDriverHours } from "./driver-day-stats.ts"
 
 const root = new URL("../../", import.meta.url)
 
@@ -136,6 +136,32 @@ describe("driver day stats", () => {
     assert.equal(formatDriverHours(null), "—")
   })
 
+  it("filters by month and day and recounts the total", () => {
+    const stats = driverDayStats({
+      ...empty,
+      times: {
+        "sub:a:2026-11-18": "2026-11-18T08:00:00.000Z",
+        "sub:b:2026-12-03": "2026-12-03T08:00:00.000Z",
+        "sub:c:2026-12-18": "2026-12-18T08:00:00.000Z",
+      },
+    })
+    const december = filterDriverStats(stats, { month: "12" })
+    assert.deepEqual(december.days.map((row) => row.day), ["2026-12-03", "2026-12-18"])
+    assert.equal(december.total.clients, 2)
+    const oneDay = filterDriverStats(stats, { month: "12", day: "18" })
+    assert.deepEqual(oneDay.days.map((row) => row.day), ["2026-12-18"])
+    assert.equal(oneDay.total.clients, 1)
+  })
+
+  it("keeps every day when the month or day is not a real choice", () => {
+    const stats = driverDayStats({
+      ...empty,
+      times: { "sub:a:2026-12-03": "2026-12-03T08:00:00.000Z" },
+    })
+    assert.equal(filterDriverStats(stats, { month: "13", day: "0" }).days.length, 1)
+    assert.equal(filterDriverStats(stats, {}).days.length, 1)
+  })
+
   it("puts the drivers section and the stats page in the dashboard", () => {
     const sidebar = read("src/components/app-sidebar.tsx")
     const statsPage = read("src/app/(dashboard)/drivers/[id]/stats/page.tsx")
@@ -149,6 +175,10 @@ describe("driver day stats", () => {
     assert.match(sidebar, /SidebarMenuSub/)
     assert.match(statsPage, /summary-zebra/)
     assert.match(statsPage, /Все дни/)
+    assert.match(statsPage, /name="month"/)
+    assert.match(statsPage, /name="day"/)
+    assert.doesNotMatch(statsPage, />Доставки</)
+    assert.doesNotMatch(statsPage, />Остановки</)
     assert.match(statsPage, /readDriverPay/)
     assert.match(statsPage, /listDeliveryTimes/)
     assert.match(statsPage, /readRoutePlans/)
