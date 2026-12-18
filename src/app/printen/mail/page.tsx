@@ -150,6 +150,7 @@ async function PrintenMail({
                 back={back}
                 to={opened && !forwarding ? replyAddress(list === "sent" ? opened.to : opened.from) : ""}
                 subject={opened ? (forwarding ? forwardSubject(opened.subject) : replySubject(opened.subject)) : ""}
+                incoming={opened && !forwarding ? opened.body : ""}
                 body={
                   opened
                     ? forwarding

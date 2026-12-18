@@ -10,13 +10,16 @@ import { dictateInto } from "@/lib/mail-dictate"
 import { dictationLabel, grokLanguage, preferredAudioMime, recordedClip } from "@/lib/mail-grok"
 import { MAILBOX_USERS, mailboxAddress, type MailboxUser } from "@/lib/mailbox"
 
-import { sendMailboxLetter, transcribeDictation, type MailSendState } from "./actions"
+import { replyWithDraft } from "@/lib/mail-draft"
+
+import { draftReply, sendMailboxLetter, transcribeDictation, type MailSendState } from "./actions"
 
 export function ComposeForm({
   user,
   to = "",
   subject = "",
   body = "",
+  incoming = "",
   lockFrom = false,
   back,
 }: {
@@ -24,6 +27,7 @@ export function ComposeForm({
   to?: string
   subject?: string
   body?: string
+  incoming?: string
   lockFrom?: boolean
   back?: string
 }) {
@@ -33,6 +37,8 @@ export function ComposeForm({
   const [listening, setListening] = useState(false)
   const [sending, setSending] = useState(false)
   const [hint, setHint] = useState("")
+  const [tone, setTone] = useState("")
+  const [drafting, setDrafting] = useState(false)
   const router = useRouter()
   const refreshed = useRef<MailSendState>(null)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -64,6 +70,19 @@ export function ComposeForm({
     },
     [],
   )
+  async function composeReply() {
+    setDrafting(true)
+    setHint("")
+    const result = await draftReply({ letter: incoming, instruction: tone })
+    setDrafting(false)
+    if (!result.ok) {
+      setHint(result.error)
+      return
+    }
+    const next = replyWithDraft(result.text, body)
+    place.current = result.text.length
+    setText(next)
+  }
   function releaseMic() {
     stream.current?.getTracks().forEach((track) => track.stop())
     stream.current = null
@@ -200,6 +219,25 @@ export function ComposeForm({
             </button>
           </div>
         </div>
+        {incoming.trim() ? (
+          <div className="flex flex-col gap-2 rounded-lg bg-muted/60 p-3">
+            <Label htmlFor="mail-tone">Как ответить</Label>
+            <Input
+              id="mail-tone"
+              value={tone}
+              placeholder="например: вежливо подтверди и попроси новый счёт"
+              onChange={(event) => setTone(event.target.value)}
+            />
+            <button
+              type="button"
+              disabled={drafting || pending}
+              onClick={() => void composeReply()}
+              className="h-10 rounded-lg bg-neutral-950 px-3 text-sm text-white disabled:opacity-50"
+            >
+              {drafting ? "Составляю…" : "Составить"}
+            </button>
+          </div>
+        ) : null}
         <textarea
           ref={area}
           id="mail-body"

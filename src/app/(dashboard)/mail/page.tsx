@@ -236,6 +236,7 @@ function MailList({
             user={user}
             to={letter && !forwarding ? replyAddress(list === "sent" ? letter.to : letter.from) : ""}
             subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
+            incoming={letter && !forwarding ? letter.body : ""}
             body={
               letter
                 ? forwarding

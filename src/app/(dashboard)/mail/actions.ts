@@ -17,6 +17,7 @@ import {
   type MailboxUser,
 } from "@/lib/mailbox"
 import { iconBadgeCount } from "@/lib/mail-icon-badge"
+import { draftGermanReply } from "@/lib/mail-draft"
 import { grokLanguage, recordedClip, transcribeWithGrok } from "@/lib/mail-grok"
 import { translateToRussian } from "@/lib/mail-translate"
 import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash, unreadCounts } from "@/lib/mailbox-read"
@@ -70,6 +71,17 @@ export async function translateLetter(input: { subject: string; body: string }) 
     return { ok: false as const, error: "Не удалось перевести." }
   }
   return { ok: true as const, subject: subjectRu || subject, body: bodyRu || body }
+}
+
+export async function draftReply(input: { letter: string; instruction: string }) {
+  const office = await hasOfficeSession()
+  const printen = await hasPrintenSession()
+  if (!office && !printen) return { ok: false as const, error: "Сначала войдите." }
+  return draftGermanReply({
+    letter: String(input?.letter ?? ""),
+    instruction: String(input?.instruction ?? ""),
+    apiKey: process.env.XAI_API_KEY ?? "",
+  })
 }
 
 export async function transcribeDictation(formData: FormData) {
