@@ -16,6 +16,23 @@ export type LocalPhoto = {
 }
 
 const EMPTY_PICKS: TourPicks = { packing: null, taken: {} }
+const staged = new Map<string, LocalPhoto>()
+
+export function stagePhoto(photo: LocalPhoto) {
+  staged.set(photo.id, photo)
+}
+
+export function discardPhoto(id: string) {
+  staged.delete(id)
+}
+
+export function stagedPhotos(day?: string) {
+  return [...staged.values()].filter((photo) => !day || photo.day === day)
+}
+
+export function clearStagedPhotos() {
+  staged.clear()
+}
 
 function picksKey(day: string) {
   return `tour-picks:${day}`
@@ -213,6 +230,7 @@ export async function clearOfflineCache() {
   } catch {
     // The hold flag only lasts for this visit.
   }
+  clearStagedPhotos()
   try {
     const db = await openDb()
     await new Promise<void>((resolve, reject) => {
@@ -278,6 +296,7 @@ function openDb() {
 }
 
 export async function rememberPhoto(photo: LocalPhoto) {
+  stagePhoto(photo)
   const db = await openDb()
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction("photos", "readwrite")
@@ -289,24 +308,38 @@ export async function rememberPhoto(photo: LocalPhoto) {
 }
 
 export async function listLocalPhotos(day?: string) {
-  const db = await openDb()
-  const rows = await new Promise<LocalPhoto[]>((resolve, reject) => {
-    const tx = db.transaction("photos", "readonly")
-    const request = tx.objectStore("photos").getAll()
-    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : [])
-    request.onerror = () => reject(request.error)
-  })
-  db.close()
-  return rows.filter((row) => row && typeof row.id === "string" && (!day || row.day === day) && isBakery(row.bakery))
+  const merged = new Map(stagedPhotos(day).map((photo) => [photo.id, photo]))
+  try {
+    const db = await openDb()
+    const rows = await new Promise<LocalPhoto[]>((resolve, reject) => {
+      const tx = db.transaction("photos", "readonly")
+      const request = tx.objectStore("photos").getAll()
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : [])
+      request.onerror = () => reject(request.error)
+    })
+    db.close()
+    for (const row of rows) {
+      if (!row || typeof row.id !== "string" || (day && row.day !== day) || !isBakery(row.bakery)) continue
+      if (!merged.has(row.id)) merged.set(row.id, row)
+    }
+  } catch {
+    // The copy taken before the upload is still in memory.
+  }
+  return [...merged.values()]
 }
 
 export async function forgetPhoto(id: string) {
-  const db = await openDb()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction("photos", "readwrite")
-    tx.objectStore("photos").delete(id)
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-  db.close()
+  discardPhoto(id)
+  try {
+    const db = await openDb()
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("photos", "readwrite")
+      tx.objectStore("photos").delete(id)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+  } catch {
+    // The in-memory copy is already gone. The phone copy goes on the next open.
+  }
 }

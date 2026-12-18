@@ -4,6 +4,7 @@ import { Camera } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
 import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
+import { enqueueNoteUpload, sendStagedNote } from "@/lib/bakery-note-send"
 import { useBakeryPhotographed, useBakeryPickupReady, useOpenUnpackedStop } from "@/components/collected-goods"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"
 import { useDriverPhrase } from "@/components/driver-prefs"
@@ -19,6 +20,7 @@ import {
   readDeliveries,
   rememberDelivery,
   rememberPhoto,
+  stagePhoto,
 } from "@/lib/tour-device"
 import { cn } from "cn"
 
@@ -127,46 +129,41 @@ export function BakeryNoteCamera({
 
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
-    event.target.value = ""
     if (!file) return
+    const id = crypto.randomUUID()
+    const createdAt = new Date().toISOString()
+    const original = file.slice(0, file.size, file.type || "image/jpeg")
+    stagePhoto({ id, day, bakery, createdAt, blob: original })
+    event.target.value = ""
     setError("")
     setPending(true)
-    let stored = false
+    const src = URL.createObjectURL(original)
+    setExtra((current) => [...current, { bakery, day, takenAt: createdAt, label: "", src, localId: id }])
+    void rememberPhoto({ id, day, bakery, createdAt, blob: original }).catch(() => {})
     try {
-      const blob = await compressPhoto(file)
-      const id = crypto.randomUUID()
-      const createdAt = new Date().toISOString()
-      const src = URL.createObjectURL(blob)
-      setExtra((current) => [...current, { bakery, day, takenAt: createdAt, label: "", src, localId: id }])
-      try {
-        await rememberPhoto({ id, day, bakery, createdAt, blob })
-        stored = true
-      } catch {
-        stored = false
-      }
-      if (!navigator.onLine) {
-        holdScreen()
-        if (!stored) setError(t("photoFailed"))
-        else setRemind(true)
-        return
-      }
-      const body = new FormData()
-      body.set("day", day)
-      body.set("bakery", bakery)
-      body.set("photo", new File([blob], "note.jpg", { type: "image/jpeg" }))
-      const result = await saveBakeryNote(body)
-      if (!result.ok) {
-        if (!stored) setError(t("photoFailed"))
-        else setRemind(true)
-        return
-      }
-      if (stored) await forgetPhoto(id).catch(() => {})
-      setExtra((current) => current.map((note) => (note.localId === id ? result.note : note)))
+      const uploaded = await sendStagedNote(
+        id,
+        async () => {
+          if (!navigator.onLine) return false
+          const blob = await compressPhoto(file).catch(() => original)
+          return enqueueNoteUpload(async () => {
+            const body = new FormData()
+            body.set("day", day)
+            body.set("bakery", bakery)
+            body.set("photo", new File([blob], "note.jpg", { type: "image/jpeg" }))
+            const result = await saveBakeryNote(body)
+            if (!result.ok) return false
+            setExtra((current) => current.map((note) => (note.localId === id ? result.note : note)))
+            return true
+          })
+        },
+        () => forgetPhoto(id),
+      )
+      if (!uploaded) holdScreen()
       setRemind(true)
     } catch {
       holdScreen()
-      if (!stored) setError(t("photoFailed"))
-      else setRemind(true)
+      setRemind(true)
     } finally {
       setPending(false)
       window.dispatchEvent(new Event("tour-queue"))

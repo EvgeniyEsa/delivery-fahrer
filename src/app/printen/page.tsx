@@ -39,8 +39,8 @@ async function PrintenBody({
     return (
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-4 py-10">
         <div className="flex flex-col gap-2">
-          <h1 className="text-3xl font-semibold tracking-tight">Anmeldung</h1>
-          <p className="text-sm text-muted-foreground">Zugang für Printen. Andere Bereiche öffnen sich von hier nicht.</p>
+          <h1 className="text-3xl font-semibold tracking-tight">Вход</h1>
+          <p className="text-sm text-muted-foreground">Вход Printen. Логин — почта Тараса, остаётся прежний пароль.</p>
         </div>
         <PrintenLoginForm />
       </main>

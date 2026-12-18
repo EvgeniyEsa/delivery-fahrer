@@ -12,22 +12,28 @@ export function PrintenLoginForm() {
   return (
     <form action={action} className="flex flex-col gap-3">
       <label className="flex flex-col gap-1 text-sm">
-        Name
-        <input name="name" required autoComplete="username" className="h-12 rounded-lg border bg-background px-3" />
+        Логин
+        <input
+          name="name"
+          defaultValue="tarasbulba@proatli.com"
+          required
+          autoComplete="username"
+          className="h-12 rounded-lg border bg-background px-3 text-base"
+        />
       </label>
       <label className="flex flex-col gap-1 text-sm">
-        Passwort
+        Пароль
         <PasswordField
           name="password"
           required
           autoComplete="current-password"
-          showLabel="Passwort anzeigen"
-          hideLabel="Passwort verbergen"
+          showLabel="Показать пароль"
+          hideLabel="Скрыть пароль"
         />
       </label>
       {state && !state.ok ? <p className="text-sm text-destructive">{state.error}</p> : null}
-      <Button type="submit" className="h-12" disabled={pending}>
-        {pending ? "Wird angemeldet…" : "Anmelden"}
+      <Button type="submit" className="h-12 text-base" disabled={pending}>
+        {pending ? "Входим…" : "Войти"}
       </Button>
     </form>
   )

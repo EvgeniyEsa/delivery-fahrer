@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 
 import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
+import { enqueueNoteUpload } from "@/lib/bakery-note-send"
 import { flushDriverCorrections } from "@/components/driver-line-correct"
 import { flushSettledDays } from "@/lib/driver-day-device"
 import { openAfterDelivery, paintLocalDelivery } from "@/components/confirm-stop-button"
@@ -72,8 +73,9 @@ export function TourSync({ day }: { day: string }) {
           body.set("day", photo.day)
           body.set("bakery", photo.bakery)
           body.set("photo", new File([photo.blob], "note.jpg", { type: "image/jpeg" }))
-          const result = await saveBakeryNote(body)
+          const result = await enqueueNoteUpload(() => saveBakeryNote(body))
           if (result.ok) await forgetPhoto(photo.id)
+          else failed = true
         } catch {
           failed = true
         }

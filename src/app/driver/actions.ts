@@ -117,7 +117,12 @@ export async function saveBakeryNote(formData: FormData) {
   if (!bakery || !(photo instanceof File)) {
     return { ok: false as const, error: "Foto konnte nicht gelesen werden" }
   }
-  return storeBakeryNote(day, bakery, new Uint8Array(await photo.arrayBuffer()))
+  const saved = await storeBakeryNote(day, bakery, new Uint8Array(await photo.arrayBuffer()))
+  if (saved.ok) {
+    revalidatePath("/bakery")
+    revalidatePath("/driver")
+  }
+  return saved
 }
 
 export async function savePostalTicket(formData: FormData) {

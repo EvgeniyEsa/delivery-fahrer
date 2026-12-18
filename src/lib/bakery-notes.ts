@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { commitNoteManifest } from "./bakery-note-send.ts"
 import { driverPreview, previewPath } from "@/lib/data-scope"
 import { formatDeliveredAt } from "@/lib/delivery-date"
 import type { DriverBakery } from "@/lib/product-photos"
@@ -68,7 +69,10 @@ export async function storeBakeryNote(day: string, bakery: DriverBakery, bytes: 
     return { ok: false as const, error: "Не удалось сохранить фото" }
   }
 
-  await remember(notePath, takenAt)
+  const listed = await remember(notePath, takenAt)
+  if (!listed) {
+    return { ok: false as const, error: "Не удалось сохранить фото" }
+  }
   return {
     ok: true as const,
     note: {
@@ -99,9 +103,13 @@ function parseNotePath(notePath: string) {
 }
 
 async function remember(notePath: string, takenAt: string) {
-  const manifest = await readManifest()
-  manifest[notePath] = takenAt
-  await writeManifest(manifest)
+  return commitNoteManifest(readRemoteManifest, writeManifestRemote, notePath, takenAt)
+}
+
+async function writeManifestRemote(manifest: Manifest) {
+  const body = `${JSON.stringify(manifest, null, 2)}\n`
+  await writeLocalManifest(body)
+  return writeRemoteManifest(body)
 }
 
 async function readManifest(): Promise<Manifest> {
@@ -109,10 +117,6 @@ async function readManifest(): Promise<Manifest> {
   return { ...remote, ...local }
 }
 
-async function writeManifest(manifest: Manifest) {
-  const body = `${JSON.stringify(manifest, null, 2)}\n`
-  await Promise.all([writeLocalManifest(body), writeRemoteManifest(body)])
-}
 
 async function readLocalManifest(): Promise<Manifest> {
   try {
@@ -210,7 +214,7 @@ async function readRemoteManifest(): Promise<Manifest> {
 }
 
 async function writeRemoteManifest(body: string) {
-  await writeRemoteFile(previewPath(MANIFEST), new TextEncoder().encode(body), "application/json", false)
+  return writeRemoteFile(previewPath(MANIFEST), new TextEncoder().encode(body), "application/json", false)
 }
 
 async function fetchNote(notePath: string) {
