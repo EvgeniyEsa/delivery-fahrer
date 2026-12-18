@@ -557,7 +557,12 @@ export function CustomerStopActions({
     bakeries.length > 0 && bakeries.every((bakery) => collected.isPhotographed(bakery))
   const driving = customerOnTheWay({ activeLeg: collected.legId === stopId })
   if (
-    buttonAfterCollection({ driving, collected: collectedDone, photographed }) === "collect"
+    stopButton({
+      driving,
+      collected: collectedDone,
+      photographed,
+      meters: collected.metersTo(latitude, longitude),
+    }) === "collect"
   ) {
     if (bakeries.length === 0) return null
     return (
