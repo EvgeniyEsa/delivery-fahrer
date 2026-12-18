@@ -278,7 +278,7 @@ export async function OrderSummary({
           </p>
         ) : (
           <article data-summary className="mx-auto w-full max-w-4xl overflow-x-auto rounded-xl bg-white px-4 py-3 text-sm text-zinc-900 ring-1 ring-zinc-200">
-            <table className="w-full border-separate border-spacing-0">
+            <table className="summary-zebra w-full border-separate border-spacing-0">
               <thead>
                 <tr className="text-left text-zinc-500">
                   <th className="py-2 pr-6 font-medium" />

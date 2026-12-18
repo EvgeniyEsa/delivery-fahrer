@@ -80,7 +80,7 @@ function DayStats({ history }: { history: DriverDayStat[] }) {
     <div className="border-t pt-3">
       <p className="text-sm font-medium">{t("statsTitle")}</p>
       <div className="mt-2 overflow-x-auto rounded-xl bg-white px-3 py-2 text-sm text-zinc-900 ring-1 ring-zinc-200">
-        <table className="w-full border-separate border-spacing-0">
+        <table className="summary-zebra w-full border-separate border-spacing-0">
           <thead>
             <tr className="text-left text-zinc-500">
               <th className="py-2 pr-3 font-medium" />

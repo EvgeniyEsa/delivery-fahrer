@@ -213,7 +213,7 @@ export function MonthOrderTable({
       {message ? <p className="text-sm">{message}</p> : null}
       {days.length > 0 ? (
         <div className="overflow-x-auto rounded-xl border">
-          <table className="w-full min-w-max border-collapse text-sm">
+          <table className="summary-zebra w-full min-w-max border-collapse text-sm">
             <thead>
               <tr className="border-b bg-muted/40 text-left">
                 <th className="sticky left-0 bg-muted/40 px-3 py-2 font-medium">Дата</th>
@@ -228,7 +228,7 @@ export function MonthOrderTable({
             <tbody>
               {days.map((day, index) => (
                 <tr key={dayKey(day)} className="border-b last:border-b-0">
-                  <th className="sticky left-0 bg-background px-3 py-2 text-left font-medium whitespace-nowrap">
+                  <th className="sticky left-0 bg-inherit px-3 py-2 text-left font-medium whitespace-nowrap">
                     {formatDay(day.day)}
                     {severalAddresses && day.address ? (
                       <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{day.address}</span>

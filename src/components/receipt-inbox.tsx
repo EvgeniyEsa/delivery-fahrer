@@ -73,7 +73,7 @@ export function ReceiptInbox({
         <p>Разница: {datevKnown ? formatPrice(check.gap) : "—"}</p>
       </div>
       {visible.length > 0 ? (
-        <table className="w-full text-left text-sm">
+        <table className="summary-zebra w-full text-left text-sm">
           <thead className="text-muted-foreground">
             <tr>
               <th className="py-2 pr-3 font-medium">Дата</th>

@@ -207,7 +207,7 @@ export function ExceptionsBoard({
           <p className="px-4 pb-3 text-sm text-muted-foreground">
             Нажмите ячейку, чтобы переключить «закрыта» и «работает». Эти дни повторяются каждый год.
           </p>
-          <Table>
+          <Table className="summary-zebra">
             <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Дата</TableHead>

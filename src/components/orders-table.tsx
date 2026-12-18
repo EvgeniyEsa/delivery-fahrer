@@ -194,7 +194,7 @@ export function OrdersTable({
           aria-label="Найти клиента"
         />
       </div>
-      <Table>
+      <Table className="summary-zebra">
         <TableHeader>
           <TableRow>
             <TableHead className="pl-4">Заказ</TableHead>

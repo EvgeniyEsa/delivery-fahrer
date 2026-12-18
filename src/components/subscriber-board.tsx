@@ -192,7 +192,7 @@ export function SubscriberBoard({
         </CardHeader>
         <CardContent className="px-0">
           {error ? <p className="px-4 pb-3 text-sm text-destructive">{error}</p> : null}
-          <Table>
+          <Table className="summary-zebra">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-14 pl-4 text-right">№</TableHead>
@@ -308,7 +308,7 @@ export function SubscriberBoard({
             </CardDescription>
           </CardHeader>
           <CardContent className="px-0">
-            <Table>
+            <Table className="summary-zebra">
               <TableHeader>
                 <TableRow>
                   <TableHead className="pl-4">Имя</TableHead>

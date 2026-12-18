@@ -129,6 +129,25 @@
   }
 }
 
+/* Сводные таблицы: строки дат чередуются белым и серым. */
+table.summary-zebra tbody tr:nth-child(odd) {
+  background-color: #ffffff;
+}
+
+table.summary-zebra tbody tr:nth-child(even) {
+  background-color: #f4f4f5;
+}
+
+table.summary-zebra tbody tr:nth-child(even) > th,
+table.summary-zebra tbody tr:nth-child(even) > td {
+  background-color: #f4f4f5;
+}
+
+table.summary-zebra tbody tr:nth-child(odd) > th,
+table.summary-zebra tbody tr:nth-child(odd) > td {
+  background-color: #ffffff;
+}
+
 /* Список Bestellungen: названия и количества шрифтом Arial. */
 .printen-arial {
   font-family: Arial, Helvetica, sans-serif;

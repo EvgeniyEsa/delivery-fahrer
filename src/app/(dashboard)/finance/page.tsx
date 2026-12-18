@@ -99,7 +99,7 @@ function Papers({ year, months, notices }: { year: number; months: TaxMonth[]; n
           <p className="pb-2 text-xs text-muted-foreground">
             {item.source}, {item.form}, Stand {dotted(item.issuedOn)}. Vorläufig.
           </p>
-          <table className="w-full text-left text-sm">
+          <table className="summary-zebra w-full text-left text-sm">
             <tbody>
               {item.lines.map((line) => (
                 <tr key={line.label} className="border-t">
@@ -189,7 +189,7 @@ function Sheet({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="overflow-x-auto rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <h2 className="pb-2 text-sm font-semibold">{title}</h2>
-      <table className="w-full text-left text-sm">
+      <table className="summary-zebra w-full text-left text-sm">
         <thead>
           <tr className="text-muted-foreground">
             <th className="pb-2 font-medium">{FINANCE_LABELS.category}</th>
