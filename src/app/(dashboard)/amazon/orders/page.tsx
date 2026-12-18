@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { connection } from "next/server"
 
 import { readCachedOrderItems, type AmazonSpOrder } from "@/lib/amazon-sp-api"
-import { amazonOrderStatusLabel, formatAmazonOrderDate, formatAmazonOrderItems, sortAmazonOrdersNewestFirst } from "@/lib/amazon-sp-order-view"
+import { amazonOrderStatusLabel, formatAmazonOrderDate, formatAmazonOrderItems, formatAmazonSalesTotal, sortAmazonOrdersNewestFirst } from "@/lib/amazon-sp-order-view"
 import { loadAmazonSpOrders } from "./actions"
 
 export const metadata: Metadata = {
@@ -43,7 +43,10 @@ function OrderTable({
   if (orders.length === 0) return <p className="text-sm text-muted-foreground">Заказов нет.</p>
   return (
     <div className="overflow-x-auto rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-      <p className="pb-3 text-sm">Всего {orders.length}{complete ? "" : ". Список обрезан, страницы Amazon ещё остались."}</p>
+      <p className="pb-3 text-sm">
+        Всего {orders.length}. Сумма продаж {formatAmazonSalesTotal(orders) || "—"}
+        {complete ? "" : ". Список обрезан, страницы Amazon ещё остались."}
+      </p>
       <table className="summary-zebra w-full text-left text-sm">
         <thead>
           <tr>

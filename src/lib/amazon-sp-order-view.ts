@@ -29,6 +29,21 @@ export function sortAmazonOrdersNewestFirst<T extends { date: string }>(orders: 
   })
 }
 
+export function formatAmazonSalesTotal(orders: { status: string; amount: string | null; currency: string }[]) {
+  let cents = 0
+  let counted = 0
+  for (const order of orders) {
+    if (order.status === "Canceled" || order.status === "Cancelled") continue
+    if (!order.amount) continue
+    const amount = Number(order.amount)
+    if (!Number.isFinite(amount)) continue
+    cents += Math.round(amount * 100)
+    counted += 1
+  }
+  if (counted === 0) return ""
+  return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format(cents / 100)
+}
+
 export function formatAmazonOrderItems(items: { title: string; quantity: number }[] | undefined) {
   if (!items || items.length === 0) return ""
   return items.map((item) => `${item.title} × ${item.quantity}`).join(", ")

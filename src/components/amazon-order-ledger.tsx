@@ -6,6 +6,7 @@ import {
   amazonOrderStatusLabel,
   formatAmazonOrderDate,
   formatAmazonOrderItems,
+  formatAmazonSalesTotal,
   sortAmazonOrdersNewestFirst,
 } from "@/lib/amazon-sp-order-view"
 
@@ -44,7 +45,7 @@ function OrderTable({
   return (
     <div className="overflow-x-auto rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <p className="pb-3 text-sm">
-        Всего {orders.length}
+        Всего {orders.length}. Сумма продаж {formatAmazonSalesTotal(orders) || "—"}
         {complete ? "" : ". Список обрезан, страницы Amazon ещё остались."}
       </p>
       <table className="summary-zebra w-full text-left text-sm">
