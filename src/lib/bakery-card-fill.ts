@@ -22,6 +22,19 @@ export function closedBakeryCardFill(bakeries: readonly string[], closed: boolea
   return closed ? bakeryCardFill(bakeries) : ""
 }
 
+export function routeCardLateFill(
+  lines: ReadonlyArray<{ name?: string; addition?: boolean }> | undefined,
+  closed: boolean,
+  rest = "var(--card)",
+) {
+  if (!closed || !lines) return ""
+  const goods = lines.filter((line) => line.name !== "Trinkgeld")
+  const late = goods.filter((line) => line.addition).length
+  if (late === 0 || goods.length === 0) return ""
+  if (late === goods.length) return "#fbbf24"
+  return `linear-gradient(to right, ${rest} 50%, #fbbf24 50%)`
+}
+
 function trimPercent(value: number) {
   return Number(value.toFixed(3)).toString()
 }

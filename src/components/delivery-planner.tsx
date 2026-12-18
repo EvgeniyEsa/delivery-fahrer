@@ -31,7 +31,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { formatDeliveryDay, formatDriverClock, todayInBerlin } from "@/lib/delivery-date"
-import { closedBakeryCardFill } from "@/lib/bakery-card-fill"
+import { BAKERY_FILL, closedBakeryCardFill, routeCardLateFill } from "@/lib/bakery-card-fill"
 import { BAKERY_COLOR, bakeryFromName, type DriverBakery } from "@/lib/product-photos"
 import type { PlannableOrder } from "@/lib/orders"
 import { insertAfterNearest, type SavedRoute } from "@/lib/route-plan"
@@ -1189,7 +1189,12 @@ function RouteOrder({
           const markedAt = deliveredAt[stop.id] ?? ""
           const cardBakeries = stopBakeries(contents?.[stop.id])
           const cardBakery = stopCardBakery(stop, cardBakeries)
-          const cardFill = markedAt || moved ? "" : closedBakeryCardFill(cardBakeries, openId !== stop.id)
+          const lateFill = routeCardLateFill(
+            contents?.[stop.id],
+            openId !== stop.id && !markedAt && !moved,
+            cardBakery ? BAKERY_FILL[cardBakery] : "var(--card)",
+          )
+          const cardFill = lateFill || markedAt || moved ? "" : closedBakeryCardFill(cardBakeries, openId !== stop.id)
           const stamp = markedAt
             ? `${pickup ? "Забрано" : "Доставлено"} в ${formatDriverClock(markedAt, "ru-RU")}`
             : ""
@@ -1208,20 +1213,26 @@ function RouteOrder({
               setDraggingId(null)
               setOverId(null)
             }}
-            style={cardFill ? { backgroundImage: cardFill } : undefined}
+            style={
+              lateFill.startsWith("#")
+                ? { backgroundColor: lateFill }
+                : lateFill || cardFill
+                  ? { backgroundImage: lateFill || cardFill }
+                  : undefined
+            }
             className={`group rounded-lg border px-3 py-2 text-sm ${
               markedAt
                 ? "border-emerald-400 bg-emerald-50"
                 : moved
                   ? "border-indigo-300 bg-indigo-50"
-                  : cardFill
+                  : lateFill || cardFill
                     ? "text-neutral-950"
                     : cardBakery
                       ? `${BAKERY_COLOR[cardBakery]} text-neutral-950`
                       : pickup
                         ? "border-orange-300 bg-orange-50"
                         : ""
-            } ${picked.includes(stop.id) ? "ring-2 ring-sky-700" : openId === stop.id ? "ring-2 ring-foreground/30" : ""} ${overId === stop.id ? "border-foreground bg-muted" : ""} ${
+            } ${picked.includes(stop.id) ? "ring-2 ring-sky-700" : openId === stop.id ? "ring-2 ring-foreground/30" : ""} ${overId === stop.id && !lateFill ? "border-foreground bg-muted" : overId === stop.id ? "border-foreground" : ""} ${
               draggingId && groupDragIds(picked, draggingId).includes(stop.id) ? "opacity-50" : ""
             }`}
           >

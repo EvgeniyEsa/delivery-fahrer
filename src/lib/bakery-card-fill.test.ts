@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { bakeryCardFill, closedBakeryCardFill } from "./bakery-card-fill.ts"
+import { bakeryCardFill, closedBakeryCardFill, routeCardLateFill } from "./bakery-card-fill.ts"
 
 describe("route card bakery fill", () => {
   it("paints two bakeries half yellow and half brown", () => {
@@ -33,5 +33,32 @@ describe("route card bakery fill", () => {
     assert.equal(closedBakeryCardFill(["Moss", "Kockartz", "Heidbüchel"], false), "")
     assert.equal(closedBakeryCardFill(["Heidbüchel"], true), "")
     assert.equal(closedBakeryCardFill([], true), "")
+  })
+
+  it("paints a closed card bright yellow when every line is a late order", () => {
+    const lines = [
+      { name: "Brötchen", addition: true },
+      { name: "Croissant", addition: true },
+    ]
+    assert.equal(routeCardLateFill(lines, true), "#fbbf24")
+    assert.equal(routeCardLateFill(lines, false), "")
+    assert.equal(routeCardLateFill([{ name: "Trinkgeld", addition: true }, { name: "Brötchen", addition: true }], true), "#fbbf24")
+  })
+
+  it("leaves a card without a late line and splits a mixed card", () => {
+    assert.equal(routeCardLateFill([{ name: "Brötchen", addition: false }], true), "")
+    assert.equal(routeCardLateFill(undefined, true), "")
+    assert.equal(routeCardLateFill([], true), "")
+    assert.equal(
+      routeCardLateFill(
+        [
+          { name: "Brötchen", addition: false },
+          { name: "Croissant", addition: true },
+        ],
+        true,
+        "#fff3c4",
+      ),
+      "linear-gradient(to right, #fff3c4 50%, #fbbf24 50%)",
+    )
   })
 })
