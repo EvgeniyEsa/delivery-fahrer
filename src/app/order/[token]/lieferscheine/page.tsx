@@ -11,6 +11,7 @@ import { OrderSummary } from "@/components/order-summary"
 import { Button } from "@/components/ui/button"
 import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { customerOrderPrintShell } from "@/lib/customer-order-layout"
 import { readAllDriverCorrections, slipChanges } from "@/lib/driver-corrections"
 import { lineBakery } from "@/lib/delivery-bakeries"
 import { clientOrderStillOpen, LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
@@ -81,7 +82,7 @@ async function LieferscheineBody({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl items-start gap-8 px-4 py-8 print:block print:max-w-none print:gap-0 print:px-0 print:py-0">
+    <main className={customerOrderPrintShell}>
       <OrderDocumentsMenu token={token} current="lieferscheine" />
       <div className="flex min-w-0 flex-1 flex-col gap-6 overflow-x-hidden">
       <div className="flex w-full min-w-0 flex-col gap-3 print:hidden">

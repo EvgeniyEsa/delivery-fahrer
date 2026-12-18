@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 
 import { removeOfficePause, saveOfficePause } from "@/app/(dashboard)/subscriptions/actions"
 import { removePortalPause, savePortalPause } from "@/app/order/[token]/actions"
+import { customerCalendarCell } from "@/lib/customer-order-layout"
 import { pauseGuideDays } from "@/lib/pause-guide"
 import { pauseSavedLabel, type SubscriptionPause } from "@/lib/subscription-pause"
 
@@ -206,14 +207,14 @@ export function PauseRangeCalendar({
           ›
         </button>
       </div>
-      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+      <div className="mt-3 grid min-w-0 grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
         {copy.weekdays.map((day) => (
           <div key={day} className="py-1">
             {day}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid min-w-0 grid-cols-7 gap-1">
         {cells.map((day, index) => {
           if (!day) return <div key={`empty-${index}`} />
           const inRange = day >= min && day <= max
@@ -222,7 +223,7 @@ export function PauseRangeCalendar({
           const shown = ghost.has(day) && !chosen
           if (!inRange) {
             return (
-              <div key={day} className="flex h-11 items-center justify-center rounded-xl text-muted-foreground/50">
+              <div key={day} className={`${customerCalendarCell} text-muted-foreground/50`}>
                 {Number(day.slice(8))}
               </div>
             )
@@ -235,7 +236,7 @@ export function PauseRangeCalendar({
               aria-pressed={chosen}
               aria-label={formatDay(day, copy.locale)}
               onClick={() => pick(day)}
-              className={`relative flex h-11 items-center justify-center rounded-xl text-sm ${
+              className={`${customerCalendarCell} ${
                 chosen
                   ? "bg-amber-500 text-amber-950"
                   : paused

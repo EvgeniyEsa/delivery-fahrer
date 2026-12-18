@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { useAboRepeat } from "@/components/abo-repeat"
+import { customerCalendarCell } from "@/lib/customer-order-layout"
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -81,14 +82,14 @@ export function OrderCalendar({
           {guideStep >= 5 ? "Unten auf Speichern tippen." : "Tippen Sie weitere Tage direkt hier an."}
         </p>
       ) : null}
-      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+      <div className="mt-3 grid min-w-0 grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
         {WEEKDAYS.map((day) => (
           <div key={day} className="py-1">
             {day}
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-1">
+      <div className="grid min-w-0 grid-cols-7 gap-1">
         {cells.map((day, index) => {
           if (!day) return <div key={`empty-${index}`} />
           const number = Number(day.slice(8))
@@ -99,7 +100,7 @@ export function OrderCalendar({
             return (
               <div
                 key={day}
-                className="flex h-11 items-center justify-center rounded-xl text-sm font-medium text-red-700 line-through"
+                className={`${customerCalendarCell} font-medium text-red-700 line-through`}
                 aria-label={`${formatDay(day)}, geschlossen`}
               >
                 {number}
@@ -108,7 +109,7 @@ export function OrderCalendar({
           }
           if (!inRange && !isPast) {
             return (
-              <div key={day} className="flex h-11 items-center justify-center rounded-xl text-muted-foreground/50">
+              <div key={day} className={`${customerCalendarCell} text-muted-foreground/50`}>
                 {number}
               </div>
             )
@@ -117,7 +118,7 @@ export function OrderCalendar({
           const isPaused = pausedDays.has(day)
           const isRepeat = repeatDays.has(day)
           const isGhost = ghost.has(day) && !isSelected && !isRepeat
-          const className = `relative flex h-11 flex-col items-center justify-center rounded-xl text-sm ${
+          const className = `${customerCalendarCell} flex-col ${
             isSelected || isRepeat
               ? "bg-primary text-primary-foreground"
               : isGhost

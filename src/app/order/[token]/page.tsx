@@ -20,6 +20,7 @@ import { daysInPauses, dayIsPaused } from "@/lib/subscription-pause"
 import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { subscriptionStopId } from "@/lib/route-stops"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { customerOrderShell } from "@/lib/customer-order-layout"
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import {
   chosenPortalOrderDay,
@@ -151,13 +152,13 @@ async function OrderBody({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl items-start gap-8 px-4 py-8">
+    <main className={customerOrderShell}>
       <OrderDocumentsMenu token={token} />
       <div className="flex min-w-0 w-full max-w-2xl flex-1 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm text-muted-foreground">{portal.bakery} · Bestellung</p>
-          <h1 className="text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
-          <p className="text-lg">{formatPortalDay(day)}</p>
+          <h1 className="break-words text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
+          <p className="break-words text-lg">{formatPortalDay(day)}</p>
           <p className="text-sm text-muted-foreground">
             {viewingNote
               ? "Für diesen Tag kann nichts mehr geändert werden. Der Lieferschein kann nur angesehen werden."

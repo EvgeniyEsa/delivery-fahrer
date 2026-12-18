@@ -207,13 +207,13 @@ export function B2bOrderForm({
           <input key={`slice-${roll.id}`} type="hidden" name={`slice-${roll.id}`} value={sliced[roll.id] ? "1" : ""} />
         ))}
       {bakeries.length > 1 ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {bakeries.map((name) => (
             <button
               key={name}
               type="button"
               onClick={() => chooseBakery(name)}
-              className={`h-11 rounded-xl border text-sm font-medium ${bakery === name ? "bg-primary text-primary-foreground" : "bg-background"}`}
+              className={`min-h-11 rounded-xl border px-3 text-sm font-medium ${bakery === name ? "bg-primary text-primary-foreground" : "bg-background"}`}
             >
               {name}
             </button>

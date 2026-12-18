@@ -8,6 +8,7 @@ import { OrderDocumentsMenu } from "@/components/order-documents-menu"
 import { InvoiceDocument } from "@/components/invoice-document"
 import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-closures"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { customerOrderPrintShell } from "@/lib/customer-order-layout"
 import { portalByToken, portalSubscriber } from "@/lib/b2b-portals"
 import { addDays } from "@/lib/invoice-math"
 import { ensureDueInvoices, listInvoices, sameInvoiceClient } from "@/lib/invoices"
@@ -48,7 +49,7 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
   const marked = [...new Set(invoices.flatMap((invoice) => periodDays(invoice.periodFrom, invoice.periodTo)))]
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl items-start gap-8 px-4 py-8 print:block print:max-w-none print:gap-0 print:px-0 print:py-0">
+    <main className={customerOrderPrintShell}>
       <OrderDocumentsMenu token={token} current="rechnungen" />
       <div className="flex min-w-0 flex-1 flex-col gap-6">
       <div className="flex flex-col gap-3 print:hidden">

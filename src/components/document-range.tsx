@@ -4,6 +4,7 @@ import { useRef, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { closureKind, type ClosureDay } from "@/lib/closure-mark"
+import { customerCalendarCell } from "@/lib/customer-order-layout"
 
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -116,14 +117,14 @@ export function DocumentRange({
               Von {from ? formatDay(from) : "…"}
               {to ? ` bis ${formatDay(to)}` : ""}
             </p>
-            <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
+            <div className="mt-3 grid min-w-0 grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
               {WEEKDAYS.map((day) => (
                 <div key={day} className="py-1">
                   {day}
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid min-w-0 grid-cols-7 gap-1">
               {monthCells(month).map((day, index) => {
                 if (!day) return <div key={`empty-${index}`} />
                 const selected = day === from || day === end
@@ -135,7 +136,7 @@ export function DocumentRange({
                     type="button"
                     aria-label={formatDay(day)}
                     aria-pressed={selected || inside}
-                    className={`flex h-11 flex-col items-center justify-center rounded-xl text-sm ${
+                    className={`${customerCalendarCell} flex-col ${
                       kind === "full" ? "font-medium text-red-700 line-through" : ""
                     } ${
                       selected ? "bg-primary text-primary-foreground" : inside ? "bg-primary/15" : "hover:bg-muted"

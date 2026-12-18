@@ -14,6 +14,7 @@ import { TourProgress } from "@/components/tour-progress"
 import { aboSubscriberId } from "@/lib/abo-cabinet"
 import { cabinetBakeryFor, isClientBakery } from "@/lib/cabinet-bakery"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { customerOrderShell } from "@/lib/customer-order-layout"
 import {
   aboHousehold,
   bakeryClosedText,
@@ -123,13 +124,13 @@ async function AboBody({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-6xl items-start gap-8 px-4 py-8">
+    <main className={customerOrderShell}>
       <OrderDocumentsMenu token={token} base="/abo" />
       <div className="flex min-w-0 w-full max-w-2xl flex-1 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-1">
           <img src="/brand/brotli.png" alt="Brötli" className="h-12 w-auto self-start" />
           <p className="mt-4 text-sm text-muted-foreground">Mein Abo</p>
-          <h1 className="text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
+          <h1 className="break-words text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
           {subscriber.address ? <p>{subscriber.address}</p> : null}
           <p className="text-lg">{formatPortalDay(day)}</p>
           <p className="text-sm text-muted-foreground">
