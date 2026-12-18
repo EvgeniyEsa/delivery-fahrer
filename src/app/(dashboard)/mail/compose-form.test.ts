@@ -7,6 +7,7 @@ describe("compose fields", () => {
     const source = readFileSync(new URL("./compose-form.tsx", import.meta.url), "utf8")
     assert.equal(source.includes("адрес, адрес"), false)
     assert.match(source, /id="mail-cc"/)
-    assert.match(source, /id="mail-bcc"/)
+    assert.equal(source.includes("mail-bcc"), false)
+    assert.equal(source.includes("Скрытая копия"), false)
   })
 })

@@ -6,6 +6,7 @@ import { Star } from "lucide-react"
 import { markSeen, markStarred, translateLetter } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
+  groupLettersByCorrespondent,
   groupLettersByDay,
   letterClock,
   letterNeedsExpand,
@@ -96,7 +97,7 @@ export function MailPane({
     setTranslation({ uid: letter.uid, subject: result.subject, body: result.body })
     setShowTranslation(true)
   }
-  const groups = groupLettersByDay(letters)
+  const threads = groupLettersByCorrespondent(letters, party)
   return (
     <div ref={panelRef} className="flex flex-col gap-4">
       {children}
@@ -104,11 +105,14 @@ export function MailPane({
         {letters.length === 0 ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">{empty}</p>
         ) : (
-          <div className="flex flex-col gap-6">
-            {groups.map((group) => (
-              <section key={group.key} className="flex flex-col gap-3">
-                <h2 className="text-sm font-medium">{group.label}</h2>
-                <ol className="relative flex flex-col gap-4 border-l border-neutral-300 pl-5">
+          <div className="flex flex-col gap-8">
+            {threads.map((thread) => (
+              <section key={thread.key} className="flex flex-col gap-4">
+                <h2 className="text-sm font-medium">{thread.label}</h2>
+                {groupLettersByDay(thread.letters).map((group) => (
+                  <div key={group.key} className="flex flex-col gap-3">
+                    <h3 className="text-xs text-muted-foreground">{group.label}</h3>
+                    <ol className="relative flex flex-col gap-4 border-l border-neutral-300 pl-5">
                   {group.letters.map((row) => {
                     const stamp = letterStamp(row.at, row.date)
                     const unread = row.unread && !readIds.includes(row.uid)
@@ -236,7 +240,9 @@ export function MailPane({
                       </li>
                     )
                   })}
-                </ol>
+                    </ol>
+                  </div>
+                ))}
               </section>
             ))}
           </div>

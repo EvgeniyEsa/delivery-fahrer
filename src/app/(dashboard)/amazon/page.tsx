@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import Link from "next/link"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
@@ -6,6 +7,7 @@ import { AmazonBoard } from "@/components/amazon-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { amazonConfigured, amazonInvoice, amazonStats, readAmazonStore } from "@/lib/amazon"
+import { loadAmazonSpOrders } from "./orders/actions"
 
 export const metadata: Metadata = {
   title: "Amazon",
@@ -19,7 +21,10 @@ export default function AmazonPage() {
         <p className="text-sm text-muted-foreground">
           Продажи и заказы из Seller Central. В маршрут фургона они не попадают.
           Счёт B2B строится только по сумме, которую прислал Amazon, и только для
-          Amazon Business.
+          Amazon Business.{" "}
+          <Link href="/amazon/orders" className="underline">
+            Заказы за 30 дней
+          </Link>
         </p>
       </div>
       <Suspense fallback={<AmazonFallback />}>
@@ -31,7 +36,7 @@ export default function AmazonPage() {
 
 async function AmazonSection() {
   await connection()
-  const store = await readAmazonStore()
+  const [store, live] = await Promise.all([readAmazonStore(), loadAmazonSpOrders()])
   const stats = amazonStats(store.orders)
   const invoices = Object.fromEntries(
     store.orders.flatMap((order) => {
@@ -39,14 +44,26 @@ async function AmazonSection() {
       return invoice ? [[order.orderId, invoice]] : []
     }),
   )
+  const liveCount = live.ok ? live.orders.length : 0
   return (
-    <AmazonBoard
-      configured={amazonConfigured()}
-      syncedAt={store.syncedAt}
-      orders={store.orders}
-      stats={stats}
-      invoices={invoices}
-    />
+    <>
+      {liveCount > 0 ? (
+        <p className="text-sm">
+          Всего {liveCount} заказов Amazon.de.{" "}
+          <Link href="/amazon/orders" className="underline">
+            Открыть список
+          </Link>
+        </p>
+      ) : null}
+      <AmazonBoard
+        configured={amazonConfigured()}
+        syncedAt={store.syncedAt}
+        orders={store.orders}
+        stats={stats}
+        invoices={invoices}
+        hideEmpty={liveCount > 0}
+      />
+    </>
   )
 }
 

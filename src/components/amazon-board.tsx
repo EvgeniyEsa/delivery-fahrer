@@ -16,10 +16,12 @@ export function AmazonBoard({
   orders,
   stats,
   invoices,
+  hideEmpty = false,
 }: {
   configured: boolean
   syncedAt: string | null
   orders: AmazonOrder[]
+  hideEmpty?: boolean
   stats: {
     count: number
     business: number
@@ -94,7 +96,7 @@ export function AmazonBoard({
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {orders.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Заказов Amazon ещё нет.</p>
+            hideEmpty ? null : <p className="text-sm text-muted-foreground">Заказов Amazon ещё нет.</p>
           ) : (
             orders.map((order) => (
               <article key={order.orderId} className="rounded-lg border px-3 py-3 text-sm">

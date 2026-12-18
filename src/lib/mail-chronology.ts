@@ -54,6 +54,54 @@ export function letterPreview(body: string) {
   return clipped.endsWith("…") ? clipped : `${clipped}…`
 }
 
+export function correspondentAddress(header: string) {
+  const emails = header.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) ?? []
+  const unique = [...new Set(emails.map((item) => item.toLowerCase()))].sort()
+  if (unique.length > 0) return unique.join(",")
+  const raw = header.trim().toLowerCase()
+  return raw || "unknown"
+}
+
+export function correspondentLabel(header: string) {
+  const trimmed = header.replace(/\s+/g, " ").trim()
+  const name = trimmed.replace(/<[^>]*>/g, "").replaceAll('"', "").trim()
+  if (name && !name.includes("@")) return name
+  const address = correspondentAddress(trimmed)
+  if (address !== "unknown") return address.split(",")[0] ?? address
+  return trimmed || "без адреса"
+}
+
+export function groupLettersByCorrespondent<T extends { at: number; date: string; from: string; to: string }>(
+  letters: T[],
+  party: "from" | "to",
+) {
+  const buckets = new Map<string, { key: string; label: string; letters: T[]; newest: number }>()
+  for (const letter of letters) {
+    const header = party === "to" ? letter.to : letter.from
+    const key = correspondentAddress(header)
+    const stamp = letterStamp(letter.at, letter.date)
+    const current = buckets.get(key)
+    if (current) {
+      current.letters.push(letter)
+      if (stamp >= current.newest) {
+        current.newest = stamp
+        current.label = correspondentLabel(header)
+      }
+    } else {
+      buckets.set(key, { key, label: correspondentLabel(header), letters: [letter], newest: stamp })
+    }
+  }
+  return [...buckets.values()]
+    .sort((left, right) => right.newest - left.newest || left.key.localeCompare(right.key))
+    .map((group) => ({
+      key: group.key,
+      label: group.label,
+      letters: [...group.letters].sort(
+        (left, right) => letterStamp(right.at, right.date) - letterStamp(left.at, left.date),
+      ),
+    }))
+}
+
 export function groupLettersByDay<T extends { at: number; date: string }>(letters: T[]) {
   const groups: { key: string; label: string; letters: T[] }[] = []
   for (const letter of letters) {

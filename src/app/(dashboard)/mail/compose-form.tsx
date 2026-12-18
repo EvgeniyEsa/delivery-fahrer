@@ -176,7 +176,7 @@ export function ComposeForm({
           </select>
         )}
       </div>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2">
         <div className="flex flex-col gap-1">
           <Label htmlFor="mail-to">Кому</Label>
           <Input id="mail-to" name="to" type="email" autoComplete="email" required defaultValue={to} />
@@ -184,10 +184,6 @@ export function ComposeForm({
         <div className="flex flex-col gap-1">
           <Label htmlFor="mail-cc">Копия</Label>
           <Input id="mail-cc" name="cc" type="text" autoComplete="off" />
-        </div>
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="mail-bcc">Скрытая копия</Label>
-          <Input id="mail-bcc" name="bcc" type="text" autoComplete="off" />
         </div>
       </div>
       <div className="flex flex-col gap-1">

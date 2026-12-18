@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import {
+  correspondentAddress,
+  groupLettersByCorrespondent,
   groupLettersByDay,
   letterClock,
   letterDayLabel,
@@ -44,8 +46,43 @@ describe("letter chronology", () => {
     )
   })
 
-  it("draws the mail list as a timeline that can open and close a long letter", () => {
+  it("keeps each correspondent in a separate thread and the time order inside it", () => {
+    const yvette = "Yvette Hensgens <yvette@kockartz.be>"
+    const same = "yvette@kockartz.be"
+    const hava = "Hava Yazici <havvamu@googlemail.com>"
+    const threads = groupLettersByCorrespondent(
+      [
+        { at: evening, date: "", from: hava, to: "info@broetli.com", subject: "Bestellung", uid: "1" },
+        { at: morning, date: "", from: yvette, to: "info@broetli.com", subject: "Morgen", uid: "2" },
+        { at: previous, date: "", from: same, to: "info@broetli.com", subject: "Rechnung", uid: "3" },
+      ],
+      "from",
+    )
+    assert.equal(correspondentAddress(yvette), "yvette@kockartz.be")
+    assert.equal(correspondentAddress(same), "yvette@kockartz.be")
+    assert.deepEqual(
+      threads.map((thread) => [thread.key, thread.letters.map((letter) => letter.subject)]),
+      [
+        ["havvamu@googlemail.com", ["Bestellung"]],
+        ["yvette@kockartz.be", ["Morgen", "Rechnung"]],
+      ],
+    )
+    const sent = groupLettersByCorrespondent(
+      [
+        { at: evening, date: "", from: "info@broetli.com", to: hava, subject: "A", uid: "4" },
+        { at: morning, date: "", from: "info@broetli.com", to: yvette, subject: "B", uid: "5" },
+      ],
+      "to",
+    )
+    assert.deepEqual(
+      sent.map((thread) => thread.key),
+      ["havvamu@googlemail.com", "yvette@kockartz.be"],
+    )
+  })
+
+  it("draws each correspondent as a thread that can open and close a long letter", () => {
     const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
+    assert.match(pane, /groupLettersByCorrespondent/)
     assert.match(pane, /groupLettersByDay/)
     assert.match(pane, /letterNeedsExpand/)
     assert.match(pane, /Свернуть/)
