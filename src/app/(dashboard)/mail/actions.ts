@@ -20,7 +20,7 @@ import { iconBadgeCount } from "@/lib/mail-icon-badge"
 import { grokLanguage, recordedClip, transcribeWithGrok } from "@/lib/mail-grok"
 import { translateToRussian } from "@/lib/mail-translate"
 import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash, unreadCounts } from "@/lib/mailbox-read"
-import { sendFromMailbox } from "@/lib/mailbox-send"
+import { sendComposeViaContabo } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
 
@@ -116,7 +116,7 @@ export async function sendMailboxLetter(
   if (!parsed.ok) return parsed
   const denied = await allowMailbox(parsed.draft.from, formData)
   if (denied) return denied
-  return sendFromMailbox(parsed.draft)
+  return sendComposeViaContabo(parsed.draft)
 }
 
 export async function markSpam(

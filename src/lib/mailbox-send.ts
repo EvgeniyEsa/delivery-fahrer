@@ -6,6 +6,7 @@ import {
   hideSecret,
   mailCopyFields,
   mailboxAddress,
+  prepareSubmission,
   type ComposeDraft,
   type ComposeFailure,
   type SubmissionSettings,
@@ -47,6 +48,25 @@ export async function deliverViaSubmission(
     const safe = hideSecret(message, settings.authPass).trim()
     return { ok: false, error: safe || "Письмо не ушло." }
   }
+}
+
+export async function sendComposeViaContabo(
+  draft: ComposeDraft,
+  env: NodeJS.ProcessEnv = process.env,
+  deliver: (
+    settings: SubmissionSettings,
+    draft: ComposeDraft,
+  ) => Promise<{ ok: true } | ComposeFailure> = deliverViaSubmission,
+  keep: (draft: ComposeDraft, env: NodeJS.ProcessEnv) => Promise<void> = saveSentCopy,
+  copyWaitMs = 2_000,
+): Promise<{ ok: true } | ComposeFailure> {
+  const ready = prepareSubmission(draft, env)
+  if (!ready.ok) return ready
+  const sent = await deliver(ready.settings, draft)
+  if (!sent.ok) return sent
+  const copy = keep(draft, env).catch(() => undefined)
+  await Promise.race([copy, new Promise((resolve) => setTimeout(resolve, copyWaitMs))])
+  return { ok: true }
 }
 
 export async function sendFromMailbox(

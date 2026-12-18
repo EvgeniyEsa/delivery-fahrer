@@ -1,8 +1,82 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { MAILBOX_USERS, mailboxAddress, type ComposeDraft } from "./mailbox.ts"
-import { sendFromMailbox } from "./mailbox-send.ts"
+import { MAILBOX_USERS, mailboxAddress, type ComposeDraft, type SubmissionSettings } from "./mailbox.ts"
+import { sendComposeViaContabo, sendFromMailbox } from "./mailbox-send.ts"
+
+describe("compose send through Contabo", () => {
+  const draft: ComposeDraft = {
+    from: "evgenii.esaulko",
+    to: "mniessen@caritas.de",
+    subject: "Re: Nachfragen Brötchen pause",
+    body: "Ja, hallo Michelle.",
+  }
+
+  it("uses the mailbox password on the Contabo submission server, not Cloudflare", async () => {
+    const seen: SubmissionSettings[] = []
+    const result = await sendComposeViaContabo(
+      draft,
+      { MAIL_PASSWORD_EVGENII_ESAULKO: "box-secret" },
+      async (settings) => {
+        seen.push(settings)
+        return { ok: true }
+      },
+      async () => undefined,
+      10,
+    )
+    assert.equal(result.ok, true)
+    assert.equal(seen.length, 1)
+    assert.equal(seen[0].host, "vmd216914.contaboserver.net")
+    assert.equal(seen[0].port, 587)
+    assert.equal(seen[0].secure, false)
+    assert.equal(seen[0].requireTLS, true)
+    assert.equal(seen[0].authUser, "evgenii.esaulko")
+    assert.equal(seen[0].authPass, "box-secret")
+    assert.equal(seen[0].from, "evgenii.esaulko@broetli.com")
+    assert.equal(JSON.stringify(seen[0]).includes("cloudflare"), false)
+  })
+
+  it("does not send when the mailbox password is missing", async () => {
+    let called = 0
+    const result = await sendComposeViaContabo(draft, {}, async () => {
+      called += 1
+      return { ok: true }
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, "пароль ящика не передан странице")
+    assert.equal(called, 0)
+  })
+
+  it("returns the server error and does not store a sent copy", async () => {
+    let kept = 0
+    const result = await sendComposeViaContabo(
+      draft,
+      { MAIL_PASSWORD_EVGENII_ESAULKO: "box-secret" },
+      async () => ({ ok: false, error: "Invalid login" }),
+      async () => {
+        kept += 1
+      },
+    )
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, "Invalid login")
+    assert.equal(kept, 0)
+  })
+
+  it("still reports the letter as sent when the Sent folder cannot be created", async () => {
+    const result = await sendComposeViaContabo(
+      draft,
+      { MAIL_PASSWORD_EVGENII_ESAULKO: "box-secret" },
+      async () => ({ ok: true }),
+      async () => {
+        throw new Error("Mailbox doesn't exist: Sent")
+      },
+      20,
+    )
+    assert.equal(result.ok, true)
+  })
+})
 
 describe("mailbox send", () => {
   it("sends from every mailbox to the address on the form", async () => {
