@@ -25,6 +25,12 @@ export function PrintenPortalNav({ active }: { active: string }) {
           {item.label}
         </Link>
       ))}
+      <Link
+        href="/printen?tab=amazon"
+        className={`${tabClass(active === "amazon")} h-auto py-2 text-left leading-snug`}
+      >
+        Все заказы Amazon
+      </Link>
       <Link href="/printen/profit" className={tabClass(active === "profit")}>
         Прибыль
       </Link>

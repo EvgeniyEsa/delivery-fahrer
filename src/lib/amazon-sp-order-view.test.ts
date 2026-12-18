@@ -87,4 +87,14 @@ describe("amazon order list labels", () => {
     assert.match(office, /AmazonOrderLedger/)
     assert.match(printen, /AmazonOrderLedger/)
   })
+
+  it("keeps the Amazon order list off the Printen portal until the left tab is opened", () => {
+    const printen = readFileSync(new URL("../app/printen/page.tsx", import.meta.url), "utf8")
+    const nav = readFileSync(new URL("../components/printen-portal-nav.tsx", import.meta.url), "utf8")
+    assert.match(nav, /Все заказы Amazon/)
+    assert.match(nav, /\/printen\?tab=amazon/)
+    assert.match(printen, /tab === "amazon"/)
+    assert.match(printen, /PrintenPortalNav active="amazon"/)
+    assert.equal(printen.includes("<AmazonOrderLedger />\n      <PrintenLedgerBoard"), false)
+  })
 })

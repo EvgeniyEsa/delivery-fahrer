@@ -4,6 +4,7 @@ import { Suspense } from "react"
 import { logoutPrinten } from "@/app/printen/actions"
 import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
+import { PrintenPortalNav } from "@/components/printen-portal-nav"
 import { PrintenLoginForm } from "@/components/printen-login-form"
 import { PrintenOrders } from "@/components/printen-orders"
 import { orderPrintenRows, readPrintenItemOrder } from "@/lib/printen-day-orders"
@@ -16,7 +17,7 @@ import { HEIDBUCHEL_PRICES } from "@/lib/printen-prices"
 import { listPrintenPhotoStamps } from "@/lib/printen-photos"
 import { hasPrintenSession } from "@/lib/printen-session"
 
-const TABS = ["all", "driver", "purchase", "sale", "expense", "bestellungen"] as const
+const TABS = ["all", "driver", "purchase", "sale", "expense", "bestellungen", "amazon"] as const
 
 export default function PrintenPage({
   searchParams,
@@ -77,7 +78,14 @@ async function PrintenBody({
           </button>
         </form>
       </div>
-      <AmazonOrderLedger />
+      {tab === "amazon" ? (
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
+          <PrintenPortalNav active="amazon" />
+          <div className="min-w-0 flex-1">
+            <AmazonOrderLedger />
+          </div>
+        </div>
+      ) : (
       <PrintenLedgerBoard
         entries={entries}
         stock={stock}
@@ -96,6 +104,7 @@ async function PrintenBody({
         photos={await listPrintenPhotoStamps()}
         photoUpload
       />
+      )}
     </main>
   )
 }
