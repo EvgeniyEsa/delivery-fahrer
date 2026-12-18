@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { bakeryCardFill } from "./bakery-card-fill.ts"
+import { bakeryCardFill, closedBakeryCardFill } from "./bakery-card-fill.ts"
 
 describe("route card bakery fill", () => {
   it("paints two bakeries half yellow and half brown", () => {
@@ -22,5 +22,16 @@ describe("route card bakery fill", () => {
     assert.equal(bakeryCardFill(["Heidbüchel"]), "")
     assert.equal(bakeryCardFill(["Kockartz"]), "")
     assert.equal(bakeryCardFill([]), "")
+  })
+
+  it("keeps the split only while the card is closed", () => {
+    assert.equal(
+      closedBakeryCardFill(["Heidbüchel", "Kockartz"], true),
+      "linear-gradient(to right, #fff3c4 0% 50%, #e8c9a4 50% 100%)",
+    )
+    assert.equal(closedBakeryCardFill(["Heidbüchel", "Kockartz"], false), "")
+    assert.equal(closedBakeryCardFill(["Moss", "Kockartz", "Heidbüchel"], false), "")
+    assert.equal(closedBakeryCardFill(["Heidbüchel"], true), "")
+    assert.equal(closedBakeryCardFill([], true), "")
   })
 })

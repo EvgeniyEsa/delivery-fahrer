@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { catalogProductNames, duplicateTourStop, rescheduleTourStop, saveRouteStopLines, type RouteCardLine } from "@/app/(dashboard)/routes/actions"
 import { ProductNameField } from "@/components/product-name-field"
 import { formatDeliveryDay } from "@/lib/delivery-date"
+import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 
 type DraftLine = {
   name: string
@@ -13,6 +14,8 @@ type DraftLine = {
   article: string
   quantity: string
   image: string
+  bakery: DriverBakery | ""
+  addition: boolean
 }
 
 export function RouteStopEditor({
@@ -38,6 +41,8 @@ export function RouteStopEditor({
       article: line.article,
       quantity: String(line.quantity),
       image: line.image,
+      bakery: line.bakery,
+      addition: line.addition,
     })),
   )
   const [addedName, setAddedName] = useState("")
@@ -141,7 +146,16 @@ export function RouteStopEditor({
   return (
     <div className="mt-2 flex flex-col gap-2 border-t pt-2">
       {rows.map((row, index) => (
-        <div key={`${row.baseName}-${index}`} className="flex items-center gap-2">
+        <div
+          key={`${row.baseName}-${index}`}
+          className={`flex items-center gap-2 rounded-md px-1 py-0.5 ${
+            row.addition
+              ? "bg-amber-300 text-neutral-950"
+              : row.bakery
+                ? `${BAKERY_COLOR[row.bakery]} text-neutral-950`
+                : ""
+          }`}
+        >
           {row.image ? (
             <img src={row.image} alt="" className="size-12 shrink-0 rounded-md object-cover" />
           ) : (

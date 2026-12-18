@@ -18,6 +18,10 @@ export function bakeryCardFill(bakeries: readonly string[]) {
   return `linear-gradient(to right, ${parts.join(", ")})`
 }
 
+export function closedBakeryCardFill(bakeries: readonly string[], closed: boolean) {
+  return closed ? bakeryCardFill(bakeries) : ""
+}
+
 function trimPercent(value: number) {
   return Number(value.toFixed(3)).toString()
 }

@@ -202,8 +202,8 @@ export async function DriverList({
                     "group rounded-lg px-3 py-1.5 ring-1 ring-foreground/10",
                     own
                       ? "bg-card ring-2 ring-foreground/30"
-                      : cardFill
-                        ? "text-neutral-950"
+                      :                     cardFill
+                        ? "text-neutral-950 group-open:bg-card group-open:[background-image:none]"
                         : cardBakery
                           ? cn(BAKERY_COLOR[cardBakery], "text-neutral-950")
                           : "bg-card",
