@@ -1,3 +1,4 @@
+import { catalogNameKey, normalizeCatalogName } from "@/lib/catalog-name-key"
 import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
 import type { CatalogProduct } from "@/lib/product-types"
 
@@ -5,18 +6,6 @@ const VENDOR_RANK: Record<string, number> = {
   Heidbüchel: 0,
   Moss: 1,
   Kockartz: 2,
-}
-
-const NAME_ALIASES: Record<string, string> = {
-  "bio broetchen": "biobroetchen",
-  bergsteiger: "bergsteiger broetchen",
-  "broetchenset 10er": "broetchen set 10er",
-  "broetchenset 6er": "broetchen set 6er",
-  laugenecken: "laugenecke",
-  "kaeseroetchen gebacken": "kaesebroetchen gebacken",
-  "suesse broetchen": "suesses broetchen",
-  "halbes oberlaender geschnitten": "oberlander 500g",
-  "oberlander 500g geschnitten": "oberlander 500g",
 }
 
 const BAKERIES = ["Heidbüchel", "Moss", "Kockartz"] as const
@@ -47,16 +36,7 @@ export function bakeryHint(comment: string) {
 }
 
 function normalizeName(value: string) {
-  return value
-    .trim()
-    .toLocaleLowerCase("de-DE")
-    .replaceAll("ß", "ss")
-    .replaceAll("ä", "ae")
-    .replaceAll("ö", "oe")
-    .replaceAll("ü", "ue")
-    .replace(/[^a-z0-9]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
+  return normalizeCatalogName(value)
 }
 
 function choose(products: CatalogProduct[], vendor: string) {
@@ -116,8 +96,7 @@ export function driverBakeryLookup(catalog: CatalogProduct[]) {
     }).bakery
     if (isDriverBakery(fromArticle)) return fromArticle
 
-    const normalized = normalizeName(input.name)
-    const key = NAME_ALIASES[normalized] ?? normalized
+    const key = catalogNameKey(input.name)
     const vendors = [...(byName.get(key) ?? [])]
     if (vendors.length === 1) return vendors[0]
     if (isDriverBakery(hint) && (vendors.length === 0 || vendors.includes(hint))) return hint
@@ -163,8 +142,7 @@ export function productSkuLookup(catalog: CatalogProduct[]) {
     const article = input.article?.trim()
     if (article) return normalizeArticle(article)
 
-    const normalized = normalizeName(input.name)
-    const key = NAME_ALIASES[normalized] ?? normalized
+    const key = catalogNameKey(input.name)
     const matches = (byName.get(key) ?? []).filter(
       (product) => !input.bakery || product.vendor === input.bakery,
     )
@@ -207,8 +185,7 @@ export function productPhotoLookup(catalog: CatalogProduct[]) {
       }
     }
 
-    const normalized = normalizeName(input.name)
-    const key = NAME_ALIASES[normalized] ?? normalized
+    const key = catalogNameKey(input.name)
     const matches = byName.get(key) ?? []
     const inBakery = bakery ? matches.filter((product) => product.vendor === bakery) : matches
     if (inBakery.length === 0) return ""

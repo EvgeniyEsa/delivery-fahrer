@@ -1,0 +1,33 @@
+const NAME_ALIASES: Record<string, string> = {
+  "bio broetchen": "biobroetchen",
+  bergsteiger: "bergsteiger broetchen",
+  "broetchenset 10er": "broetchen set 10er",
+  "broetchenset 6er": "broetchen set 6er",
+  laugenecken: "laugenecke",
+  "kaeseroetchen gebacken": "kaesebroetchen gebacken",
+  "suesse broetchen": "suesses broetchen",
+  "halbes oberlaender geschnitten": "oberlaender 500g",
+  "oberlaender 500g geschnitten": "oberlaender 500g",
+  "oberlander 500g geschnitten": "oberlaender 500g",
+}
+
+export function normalizeCatalogName(value: string) {
+  return value
+    .trim()
+    .toLocaleLowerCase("de-DE")
+    .replaceAll("ß", "ss")
+    .replaceAll("ä", "ae")
+    .replaceAll("ö", "oe")
+    .replaceAll("ü", "ue")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+export function catalogNameKey(name: string) {
+  const normalized = normalizeCatalogName(name)
+  const aliased = NAME_ALIASES[normalized] ?? normalized
+  if (aliased !== normalized) return aliased
+  const unsliced = normalized.replace(/\bgeschnitten\b/g, " ").replace(/\s+/g, " ").trim()
+  return NAME_ALIASES[unsliced] ?? unsliced
+}

@@ -269,7 +269,7 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
             day,
             deliveredLines,
             fromPortal
-              ? portalVendor(subscriber.id) ?? "Kockartz"
+              ? portalVendor(subscriber.id) || bakeryHint(subscriber.comment)
               : bakeryHint(subscriber.comment),
           ),
           deliveryPrice: multipliedDelivery(subscriber.deliveryPrice, deliveredLines),
@@ -331,7 +331,7 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
       deliveredAt: deliveredAt.get(id) ?? null,
       canComplete: false,
       bakery: "",
-      items: linesForStop(subscriberId, day, lines, portalVendor(subscriberId) ?? "Kockartz"),
+      items: linesForStop(subscriberId, day, lines, portalVendor(subscriberId) || bakeryHint(subscriber.comment)),
       deliveryPrice: multipliedDelivery(subscriber.deliveryPrice, lines),
     }
     subscriptions.push(added)

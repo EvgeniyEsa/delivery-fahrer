@@ -1,0 +1,31 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { describe, it } from "node:test"
+
+import { catalogNameKey } from "./catalog-name-key.ts"
+
+describe("catalog name key", () => {
+  it("matches sliced Oberländer to the Heidbüchel catalog loaf", () => {
+    assert.equal(catalogNameKey("Oberländer 500g geschnitten"), "oberlaender 500g")
+    assert.equal(catalogNameKey("Oberländer 500g"), "oberlaender 500g")
+    assert.equal(catalogNameKey("halbes Oberländer geschnitten"), "oberlaender 500g")
+  })
+
+  it("keeps a B2C roll and a B2B loaf on their own catalog names", () => {
+    assert.equal(catalogNameKey("Dinkelbrötchen"), "dinkelbroetchen")
+    assert.equal(catalogNameKey("Hörnchen"), "hoernchen")
+    assert.equal(catalogNameKey("Landbrot"), "landbrot")
+  })
+
+  it("keeps a bakery pickup name unchanged", () => {
+    assert.equal(catalogNameKey("Kockartz"), "kockartz")
+  })
+
+  it("is the name used when the route looks up a bakery", () => {
+    const photos = readFileSync(new URL("./product-photos.ts", import.meta.url), "utf8")
+    const stops = readFileSync(new URL("./driver-stops.ts", import.meta.url), "utf8")
+    assert.match(photos, /catalogNameKey/)
+    assert.doesNotMatch(stops, /portalVendor\(subscriber\.id\) \?\? "Kockartz"/)
+    assert.doesNotMatch(stops, /portalVendor\(subscriberId\) \?\? "Kockartz"/)
+  })
+})
