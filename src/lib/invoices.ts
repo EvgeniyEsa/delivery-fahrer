@@ -6,7 +6,7 @@ import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { readClosureStore, deliveryDayClosed, subscriberClosedOn } from "@/lib/bakery-closures"
 import { dayIsPaused } from "@/lib/subscription-pause"
 import { todayInBerlin } from "@/lib/delivery-date"
-import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { deliveryDayLines, eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import {
   addDays,
   addWorkingDays,
@@ -422,9 +422,9 @@ async function composeInvoiceDraft(
       const standing = new Set(dates)
       let ordered = false
       for (const date of dates) {
-        const evening = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-        if (evening.length > 0 && lieferscheinClosed(evening, date, closures)) continue
-        const lines = evening.length > 0 ? evening : card.products
+        const saved = eveningOrders.get(eveningOrderKey(card.id, date))
+        if (saved && saved.length > 0 && lieferscheinClosed(saved, date, closures)) continue
+        const lines = deliveryDayLines(saved, card.products)
         if (lines.length === 0) continue
         ordered = true
         addDeliveryDay(date, lines)
@@ -448,12 +448,12 @@ async function composeInvoiceDraft(
     const standingDates: string[] = []
     if (dates.length > 0) active.push(card)
     for (const date of dates) {
-      const evening = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-      if (evening.length > 0 && lieferscheinClosed(evening, date, closures)) continue
-      const lines = evening.length > 0 ? evening : card.products
+      const saved = eveningOrders.get(eveningOrderKey(card.id, date))
+      if (saved && saved.length > 0 && lieferscheinClosed(saved, date, closures)) continue
+      const lines = deliveryDayLines(saved, card.products)
       if (lines.length === 0) continue
       addDeliveryDay(date, lines)
-      if (evening.length > 0) {
+      if (saved && saved.length > 0) {
         for (const line of lines) addProduct(line, 1, hint)
       } else {
         standingDates.push(date)

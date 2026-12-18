@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { mergeEveningLogs, newerEveningRecord } from "@/lib/evening-order-merge"
-import { parseEveningLines, type EveningLine } from "@/lib/evening-order-lines"
+import { keptEveningVersion, parseEveningLines, type EveningLine } from "@/lib/evening-order-lines"
 import { archiveEveningOrder } from "@/lib/purchase-archive"
 
 export type { EveningLine }
@@ -35,6 +35,8 @@ export function eveningOrderKey(subscriberId: string, day: string) {
 export function currentEveningLines(record: EveningOrderRecord | undefined) {
   return record?.versions.at(-1)?.lines ?? []
 }
+
+export { deliveryDayLines } from "@/lib/evening-order-lines"
 
 export async function listEveningOrderRecords() {
   const [remote, local] = await Promise.all([readRemote(), readLocal()])
@@ -103,7 +105,12 @@ export async function saveEveningOrder(subscriberId: string, day: string, lines:
   }
 }
 
-export async function replaceRemoteEveningLines(subscriberId: string, day: string, lines: EveningLine[]) {
+export async function replaceRemoteEveningLines(
+  subscriberId: string,
+  day: string,
+  lines: EveningLine[],
+  options?: { allowEmpty?: boolean },
+) {
   const cleaned = lines.flatMap((line) => {
     const name = line.name.trim()
     const article = line.article.trim()
@@ -111,7 +118,7 @@ export async function replaceRemoteEveningLines(subscriberId: string, day: strin
     if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 999) return []
     return [{ name, article, quantity }]
   })
-  if (cleaned.length === 0) return { ok: false as const, error: "empty" as const }
+  if (cleaned.length === 0 && !options?.allowEmpty) return { ok: false as const, error: "empty" as const }
   const key = eveningOrderKey(subscriberId, day)
   const [remoteRecords, localRecords] = await Promise.all([readRemote(), readLocalFile()])
   const existing = newerEveningRecord(remoteRecords[key], localRecords?.[key])
@@ -124,7 +131,7 @@ export async function replaceRemoteEveningLines(subscriberId: string, day: strin
     : { versions: [{ at: now, lines: cleaned }] }
   remoteRecords[key] = snapshot
   try {
-    await archiveEveningOrder(subscriberId, day, snapshot, false)
+    await archiveEveningOrder(subscriberId, day, snapshot, cleaned.length === 0)
   } catch (error) {
     console.error("[purchase-archive]", error instanceof Error ? error.message : error)
   }
@@ -194,11 +201,8 @@ function parseRecord(value: unknown): EveningOrderRecord | null {
   if (!Array.isArray(versions)) return null
   const parsed = versions.flatMap((version) => {
     if (!version || typeof version !== "object") return []
-    const item = version as { at?: unknown; lines?: unknown }
-    const lines = parseLines(item.lines)
-    if (lines.length === 0) return []
-    const at = typeof item.at === "string" && !Number.isNaN(Date.parse(item.at)) ? item.at : null
-    return [{ at, lines }]
+    const kept = keptEveningVersion(version as { at?: unknown; lines?: unknown })
+    return kept ? [kept] : []
   })
   if (parsed.length === 0) return null
   const cover = parseCover((value as { mainMailCover?: unknown }).mainMailCover)

@@ -4,6 +4,20 @@ export type EveningLine = {
   article: string
 }
 
+export function deliveryDayLines<T>(saved: T[] | undefined, standing: T[]): T[] {
+  return saved ?? standing
+}
+
+export function keptEveningVersion(version: { at?: unknown; lines?: unknown }): {
+  at: string | null
+  lines: EveningLine[]
+} | null {
+  const lines = parseEveningLines(version.lines)
+  const dated = typeof version.at === "string" && !Number.isNaN(Date.parse(version.at)) ? version.at : ""
+  if (lines.length === 0) return dated ? { at: dated, lines: [] } : null
+  return { at: dated || null, lines }
+}
+
 export function parseEveningLines(value: unknown): EveningLine[] {
   if (!Array.isArray(value)) return []
   return value.flatMap((item) => {

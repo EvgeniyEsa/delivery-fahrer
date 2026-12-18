@@ -142,12 +142,6 @@ export function MonthOrderTable({
       setProblem("")
       return
     }
-    const empty = changed.find((day) => day.lines.length === 0)
-    if (empty) {
-      setProblem(`${formatDay(empty.day)}: оставьте хотя бы одну позицию.`)
-      setMessage("")
-      return
-    }
     setMessage("")
     setProblem("")
     startTransition(async () => {

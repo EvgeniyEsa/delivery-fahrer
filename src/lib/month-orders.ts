@@ -1,7 +1,7 @@
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { deliveryDayClosed, readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import { describeProduct } from "@/lib/product-article"
-import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import { deliveryDayLines, eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import { addDays } from "@/lib/invoice-math"
 import { listProducts } from "@/lib/products"
 import { dayIsPaused } from "@/lib/subscription-pause"
@@ -98,14 +98,14 @@ export async function readClientMonthOrders(
     return key
   }
 
-  function pushDay(card: Subscriber, date: string, lines: SubscriberProduct[]) {
+  function pushDay(card: Subscriber, date: string, lines: SubscriberProduct[], keepEmpty = false) {
     const quantities: Record<string, number> = {}
     for (const line of lines) {
       if (line.quantity <= 0) continue
       const key = remember(line)
       quantities[key] = (quantities[key] ?? 0) + line.quantity
     }
-    if (Object.keys(quantities).length === 0) return
+    if (Object.keys(quantities).length === 0 && !keepEmpty) return
     days.push({
       subscriberId: card.id,
       day: date,
@@ -129,9 +129,10 @@ export async function readClientMonthOrders(
     )
     const standing = new Set(scheduled)
     for (const date of scheduled) {
-      const evening = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
-      if (evening.length > 0 && deliveryDayClosed(evening, date, closures)) continue
-      pushDay(card, date, evening.length > 0 ? evening : card.products)
+      const saved = eveningOrders.get(eveningOrderKey(card.id, date))
+      const evening = deliveryDayLines(saved, card.products)
+      if (saved && saved.length > 0 && deliveryDayClosed(saved, date, closures)) continue
+      pushDay(card, date, evening, saved !== undefined && saved.length === 0)
     }
     if (!splitMossDelivery(card) && portalBakery.get(card.id) !== "Moss") continue
     for (let date = from; date <= to; date = addDays(date, 1)) {

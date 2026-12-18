@@ -2,7 +2,7 @@ import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import { dayIsPaused } from "@/lib/subscription-pause"
 import { listDeliveryTimes } from "@/lib/delivery-log"
-import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
+import { currentEveningLines, deliveryDayLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { readDriverHome, type DriverHome } from "@/lib/driver-home"
 import { driverNote } from "@/lib/driver-note"
 import { arrangeAroundAnchorsByRoad } from "@/lib/routing"
@@ -222,7 +222,7 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
       const evening = eveningOrders.get(eveningOrderKey(subscriber.id, day))
       const fromPortal = Boolean(evening && evening.length > 0)
       if (hotelIds.has(subscriber.id) && !fromPortal) return []
-      const deliveredLines = fromPortal ? evening ?? [] : subscriber.products
+      const deliveredLines = deliveryDayLines(evening, subscriber.products)
       return [
         {
           id: stop.id,

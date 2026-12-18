@@ -41,11 +41,13 @@ export async function listSubscriptionStopsByIds(ids: string[]): Promise<Plannab
   return wanted.flatMap((stop) => {
     const subscriber = subscribers.get(stop.subscriberId)
     if (!subscriber || subscriber.archivedAt) return []
-    const evening = eveningOrders.get(eveningOrderKey(subscriber.id, stop.deliveryDate)) ?? []
+    const saved = eveningOrders.get(eveningOrderKey(subscriber.id, stop.deliveryDate))
+    const evening = saved ?? []
     const scheduled = subscriber.deliveryDates.includes(stop.deliveryDate)
     if (!scheduled && evening.length === 0) return []
     const planned = toSubscriptionStop(subscriber, stop.deliveryDate, store)
     if (!planned) return []
+    if (saved && saved.length === 0) return [{ ...planned, summary: "" }]
     if (evening.length === 0) return [planned]
     return [{
       ...planned,

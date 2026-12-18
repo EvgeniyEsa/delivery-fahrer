@@ -88,18 +88,12 @@ export async function saveMonthOrders(input: {
       const article = line.article.trim() || articleFromCatalog(catalog, name) || "—"
       lines.push({ name, article, quantity })
     }
-    if (lines.length === 0) {
-      return { ok: false as const, error: `${dotDate(day.day)}: оставьте хотя бы одну позицию.` }
-    }
     const card = subscribers.find((subscriber) => subscriber.id === day.subscriberId)
     if (card && !card.deliveryDates.includes(day.day)) {
       const added = await addSubscriberDeliveryDay(day.subscriberId, day.day)
       if (!added.ok) return added
     }
-    const saved = await replaceRemoteEveningLines(day.subscriberId, day.day, lines)
-    if (!saved.ok && saved.error === "empty") {
-      return { ok: false as const, error: `${dotDate(day.day)}: оставьте хотя бы одну позицию.` }
-    }
+    const saved = await replaceRemoteEveningLines(day.subscriberId, day.day, lines, { allowEmpty: true })
     if (!saved.ok) return { ok: false as const, error: "Не удалось сохранить заказы." }
     if (saved.changed) changed = true
   }
@@ -121,12 +115,6 @@ function articleFromCatalog(catalog: Awaited<ReturnType<typeof listProducts>>, n
   const needle = name.toLocaleLowerCase("de-DE")
   const hit = catalog.find((product) => product.name.trim().toLocaleLowerCase("de-DE") === needle && product.sku.trim())
   return hit?.sku.trim() ?? ""
-}
-
-function dotDate(isoDate: string) {
-  const [year, month, day] = isoDate.split("-")
-  if (!year || !month || !day) return isoDate
-  return `${day}.${month}.${year}`
 }
 
 const AMAZON_FILE_LIMIT = 8 * 1024 * 1024

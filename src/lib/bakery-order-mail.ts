@@ -351,7 +351,7 @@ async function collectNachbestellung(deliveryDay: string, sendDay: string) {
     const standing = subscriber.deliveryDates.includes(deliveryDay) ? subscriber.products : []
     const hotel = hotels.has(subscriber.id)
     const baseline = baselineVersion ? baselineVersion.lines : hotel ? [] : standing
-    const current = latest.length > 0 ? latest : hotel ? [] : standing
+    const current = record && latest.length === 0 ? [] : latest.length > 0 ? latest : hotel ? [] : standing
     addDelta(
       grouped,
       current,
