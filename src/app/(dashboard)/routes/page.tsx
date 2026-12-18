@@ -11,7 +11,6 @@ import { dayIsPaused } from "@/lib/subscription-pause"
 import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { listOrdersByIds, listPlannableOrders, type PlannableOrder } from "@/lib/orders"
 import { pickupStops } from "@/lib/partner-stops"
-import { BISMARCK_SUBSCRIBER_ID, splitBismarckLines } from "@/lib/bismarck-saturday"
 import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { describeProduct } from "@/lib/product-article"
 import { listLocatedPartners } from "@/lib/partners"
@@ -141,24 +140,6 @@ async function portalTourStops(
   const byId = new Map(subscribers.map((subscriber) => [subscriber.id, subscriber]))
   const closures = await readClosureStore()
   const summaryFor = (subscriberId: string, day: string, lines: ReturnType<typeof currentEveningLines>) => {
-    if (subscriberId === BISMARCK_SUBSCRIBER_ID) {
-      const versions = eveningRecords.get(eveningOrderKey(subscriberId, day))?.versions ?? []
-      const earlierDays: Array<{ day: string; lines: typeof lines }> = []
-      for (const [key, record] of eveningRecords) {
-        const split = key.lastIndexOf("|")
-        if (split <= 0 || key.slice(0, split) !== subscriberId) continue
-        const orderDay = key.slice(split + 1)
-        if (orderDay >= day) continue
-        const previous = currentEveningLines(record)
-        if (previous.length === 0) continue
-        earlierDays.push({ day: orderDay, lines: previous })
-      }
-      const { main, additions } = splitBismarckLines(day, lines, versions, earlierDays)
-      if (additions.length === 0) return lines.map((line) => describeProduct(line).line).join(", ")
-      const mainText = main.map((line) => `${line.name} × ${line.quantity}`).join(", ") || "обычного заказа нет"
-      const extraText = additions.map((line) => `${line.name} × ${line.quantity}`).join(", ")
-      return `Основной заказ: ${mainText}. Nachbestellung: ${extraText}`
-    }
     if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) {
       return lines.map((line) => describeProduct(line).line).join(", ")
     }

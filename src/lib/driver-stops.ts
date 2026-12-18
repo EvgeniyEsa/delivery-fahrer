@@ -20,7 +20,6 @@ import {
 import type { DriverBakery } from "@/lib/product-photos"
 import { isFlowerLine, isFridayOnlyBread, isFriday, multipliedDelivery, notBakedByHeidbuechel } from "@/lib/delivery-bakeries"
 import { isEggName, normalizeArticle } from "@/lib/product-article"
-import { BISMARCK_SUBSCRIBER_ID, splitBismarckLines } from "@/lib/bismarck-saturday"
 import { LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate, splitPrintedOrder } from "@/lib/order-changes"
 import { listProducts } from "@/lib/products"
 import { driverShelf, readBasketLines } from "@/lib/driver-basket"
@@ -180,17 +179,6 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
     products: Array<{ name: string; quantity: number; article?: string; amount?: number | null }>,
     vendor: string,
   ) {
-    if (subscriberId === BISMARCK_SUBSCRIBER_ID) {
-      const versions = eveningRecords.get(eveningOrderKey(subscriberId, orderDay))?.versions ?? []
-      const earlierDays = earlierOrders(subscriberId, orderDay)
-      const { main, additions } = splitBismarckLines(orderDay, products, versions, earlierDays)
-      if (additions.length === 0) return itemsFor(products, vendor)
-      const bakery = portalBakery.get(subscriberId) ?? vendor
-      return [
-        ...itemsFor(main, bakery),
-        ...itemsFor(additions, bakery).map((item) => ({ ...item, addition: true })),
-      ]
-    }
     if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) return itemsFor(products, vendor)
     const versions = eveningRecords.get(eveningOrderKey(subscriberId, orderDay))?.versions ?? []
     if (versions.length === 0) return itemsFor(products, vendor)
@@ -200,20 +188,6 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
       ...itemsFor(main, bakery),
       ...itemsFor(additions, bakery).map((item) => ({ ...item, addition: true })),
     ]
-  }
-
-  function earlierOrders(subscriberId: string, orderDay: string) {
-    const days: Array<{ day: string; lines: ReturnType<typeof currentEveningLines> }> = []
-    for (const [key, record] of eveningRecords) {
-      const split = key.lastIndexOf("|")
-      if (split <= 0 || key.slice(0, split) !== subscriberId) continue
-      const day = key.slice(split + 1)
-      if (day >= orderDay) continue
-      const lines = currentEveningLines(record)
-      if (lines.length === 0) continue
-      days.push({ day, lines })
-    }
-    return days
   }
 
   const pickups: DriverStop[] = pickupStops(partners, [day])
