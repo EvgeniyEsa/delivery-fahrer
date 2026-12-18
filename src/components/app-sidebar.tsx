@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import {
   CalendarOff,
   KeyRound,
@@ -18,7 +18,6 @@ import {
   Route,
   ShoppingBag,
   Store,
-  Wallet,
   BadgeEuro,
   PieChart,
   Wheat,
@@ -37,6 +36,9 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
@@ -48,8 +50,6 @@ const navigation = [
   { title: "Доска", href: "/kanban", icon: Kanban },
   { title: "Заказы", href: "/orders", icon: Package },
   { title: "Маршруты", href: "/routes", icon: Route },
-  { title: "Водитель", href: "/driver", icon: Navigation },
-  { title: "Оплата", href: "/pay", icon: Wallet },
   { title: "Исключения", href: "/exceptions", icon: CalendarOff },
   { title: "Абонементы", href: "/subscriptions", icon: Repeat },
   { title: "Пароли B2B", href: "/b2b-access", icon: KeyRound },
@@ -98,7 +98,60 @@ function MailMenuBadge() {
   )
 }
 
-export function AppSidebar(_props?: { lieferscheinIds?: string[] }) {
+function DriversMenu({
+  pathname,
+  drivers,
+  onNavigate,
+}: {
+  pathname: string
+  drivers: { id: string; name: string }[]
+  onNavigate: () => void
+}) {
+  const sectionActive = pathname === "/drivers" || pathname.startsWith("/drivers/") || pathname === "/driver" || pathname.startsWith("/driver/")
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        render={<Link href="/drivers" />}
+        isActive={sectionActive}
+        tooltip="Водители"
+        aria-current={pathname === "/drivers" ? "page" : undefined}
+        onClick={onNavigate}
+      >
+        <Navigation />
+        <span>Водители</span>
+      </SidebarMenuButton>
+      <SidebarMenuSub>
+        {drivers.map((driver) => {
+          const href = `/drivers/${driver.id}`
+          const active = pathname === href || pathname.startsWith(`${href}/`)
+          return (
+            <SidebarMenuSubItem key={driver.id}>
+              <SidebarMenuSubButton render={<Link href={href} />} isActive={active} onClick={onNavigate}>
+                <span>{driver.name}</span>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          )
+        })}
+        <SidebarMenuSubItem>
+          <SidebarMenuSubButton
+            render={<Link href="/drivers/pay" />}
+            isActive={pathname === "/drivers/pay" || pathname.endsWith("/pay")}
+            onClick={onNavigate}
+          >
+            <span>Оплата</span>
+          </SidebarMenuSubButton>
+        </SidebarMenuSubItem>
+      </SidebarMenuSub>
+    </SidebarMenuItem>
+  )
+}
+
+export function AppSidebar({
+  drivers = [],
+}: {
+  lieferscheinIds?: string[]
+  drivers?: { id: string; name: string }[]
+}) {
   const pathname = usePathname()
   const { setOpenMobile } = useSidebar()
 
@@ -124,19 +177,24 @@ export function AppSidebar(_props?: { lieferscheinIds?: string[] }) {
                 const isActive = pathname === item.href
 
                 return (
-                  <SidebarMenuItem key={item.href}>
-                    <SidebarMenuButton
-                      render={<Link href={item.href} />}
-                      isActive={isActive}
-                      tooltip={item.title}
-                      aria-current={isActive ? "page" : undefined}
-                      onClick={() => setOpenMobile(false)}
-                    >
-                      <item.icon />
-                      <span>{item.title}</span>
-                    </SidebarMenuButton>
-                    {item.href === "/mail" ? <MailMenuBadge /> : null}
-                  </SidebarMenuItem>
+                  <Fragment key={item.href}>
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        render={<Link href={item.href} />}
+                        isActive={isActive}
+                        tooltip={item.title}
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => setOpenMobile(false)}
+                      >
+                        <item.icon />
+                        <span>{item.title}</span>
+                      </SidebarMenuButton>
+                      {item.href === "/mail" ? <MailMenuBadge /> : null}
+                    </SidebarMenuItem>
+                    {item.href === "/routes" ? (
+                      <DriversMenu pathname={pathname} drivers={drivers} onNavigate={() => setOpenMobile(false)} />
+                    ) : null}
+                  </Fragment>
                 )
               })}
             </SidebarMenu>

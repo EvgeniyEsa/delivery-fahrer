@@ -182,6 +182,7 @@ export async function settleDriverDay(day: string, row: ShiftClose) {
   if (!saved) return { ok: false as const }
   revalidatePath("/driver")
   revalidatePath("/pay")
+  revalidatePath("/drivers")
   return { ok: true as const }
 }
 
@@ -207,6 +208,7 @@ export async function saveFuelPhoto(formData: FormData) {
   if (!stored) return { ok: false as const }
   await markFuelPhoto(day)
   revalidatePath("/pay")
+  revalidatePath("/drivers")
   return { ok: true as const }
 }
 
@@ -239,6 +241,7 @@ export async function saveDriverBasket(
   }
   revalidatePath("/driver")
   revalidatePath("/pay")
+  revalidatePath("/drivers")
   return { saved: true, error: "" }
 }
 
@@ -277,6 +280,7 @@ export async function beginDriverDay() {
   if (result.ok) {
     revalidatePath("/driver")
     revalidatePath("/pay")
+  revalidatePath("/drivers")
   }
   return result
 }
