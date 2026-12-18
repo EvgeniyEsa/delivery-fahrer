@@ -25,9 +25,23 @@ describe("button after the goods are collected", () => {
     )
   })
 
-  it("shows Go for the stop the driver is already driving to", () => {
+  it("keeps Ware abgeholt on the open stop while the goods are still being collected", () => {
     assert.equal(
       buttonAfterCollection({ driving: true, collected: false, photographed: false }),
+      "collect",
+    )
+  })
+
+  it("keeps Ware abgeholt after the goods are marked until the delivery note photo", () => {
+    assert.equal(
+      buttonAfterCollection({ driving: true, collected: true, photographed: false }),
+      "collect",
+    )
+  })
+
+  it("shows Go for the stop the driver is already driving to after the delivery note photo", () => {
+    assert.equal(
+      buttonAfterCollection({ driving: true, collected: false, photographed: true }),
       "go",
     )
   })
