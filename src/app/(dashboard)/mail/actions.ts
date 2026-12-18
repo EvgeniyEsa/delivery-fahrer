@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { hasOfficeSession, requireOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
 import {
+  MAILBOX_USERS,
   mailboxActionAllowed,
   mailboxTabHref,
   mailList,
@@ -15,10 +16,17 @@ import {
   type ComposeFailure,
   type MailboxUser,
 } from "@/lib/mailbox"
-import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash } from "@/lib/mailbox-read"
+import { iconBadgeCount } from "@/lib/mail-icon-badge"
+import { markLetterSeen, markLetterStarred, moveToSpam, moveToTrash, unreadCounts } from "@/lib/mailbox-read"
 import { sendFromMailbox } from "@/lib/mailbox-send"
 
 export type MailSendState = { ok: true } | ComposeFailure | null
+
+export async function mailMenuUnread(): Promise<number | null> {
+  if (!(await hasOfficeSession())) return null
+  const counts = await unreadCounts()
+  return iconBadgeCount(MAILBOX_USERS.map((name) => counts[name]))
+}
 
 async function allowMailbox(user: MailboxUser, formData: FormData): Promise<ComposeFailure | null> {
   const office = await hasOfficeSession()

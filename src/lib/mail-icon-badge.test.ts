@@ -4,6 +4,7 @@ import { describe, it } from "node:test"
 import {
   applyMailIconBadge,
   iconBadgeCount,
+  nextMenuBadge,
   planMailIconBadge,
   type BadgeHost,
   type BadgePermission,
@@ -100,6 +101,16 @@ describe("mail icon badge", () => {
     }
     await applyMailIconBadge([2], fake)
     assert.deepEqual(calls, ["set:2"])
+  })
+
+  it("updates the sidebar total while the user is on another page", () => {
+    assert.equal(nextMenuBadge(1, [2, 0, 1, null]), 3)
+    assert.equal(nextMenuBadge(3, [0, 0, 0, 0]), 0)
+  })
+
+  it("keeps the sidebar number when a poll away from the mail page fails", () => {
+    assert.equal(nextMenuBadge(4, [null, null, null, null]), 4)
+    assert.equal(nextMenuBadge(null, [null]), null)
   })
 
   it("replaces the previous total instead of leaving the old notification", async () => {

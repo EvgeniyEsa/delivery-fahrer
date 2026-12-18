@@ -16,6 +16,11 @@ export type MailIconPlan = {
   title: string
 }
 
+export function nextMenuBadge(previous: number | null, counts: Array<number | null>): number | null {
+  const next = iconBadgeCount(counts)
+  return next == null ? previous : next
+}
+
 export function iconBadgeCount(counts: Array<number | null>): number | null {
   const known = counts.filter((count): count is number => typeof count === "number" && count >= 0)
   if (known.length === 0) return null

@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
+import { useEffect, useState } from "react"
 import {
   CalendarOff,
   KeyRound,
@@ -23,6 +24,8 @@ import {
   Wheat,
 } from "lucide-react"
 
+import { mailMenuUnread } from "@/app/(dashboard)/mail/actions"
+import { nextMenuBadge } from "@/lib/mail-icon-badge"
 import {
   Sidebar,
   SidebarContent,
@@ -31,11 +34,14 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
+
+const MAIL_MENU_POLL_MS = 60_000
 
 const navigation = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
@@ -58,6 +64,39 @@ const navigation = [
   { title: "Продукты", href: "/products", icon: Wheat },
   { title: "Пекарня", href: "/bakery", icon: Store },
 ]
+
+function MailMenuBadge() {
+  const pathname = usePathname()
+  const [count, setCount] = useState<number | null>(null)
+
+  useEffect(() => {
+    let stopped = false
+    async function refresh() {
+      try {
+        const unread = await mailMenuUnread()
+        if (!stopped) setCount((previous) => nextMenuBadge(previous, [unread]))
+      } catch {
+        // A failed poll keeps the last number on the menu item.
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), MAIL_MENU_POLL_MS)
+    const onFocus = () => void refresh()
+    window.addEventListener("focus", onFocus)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      window.removeEventListener("focus", onFocus)
+    }
+  }, [pathname])
+
+  if (count == null || count <= 0) return null
+  return (
+    <SidebarMenuBadge aria-label={`${count} непрочитанных`}>
+      {count > 99 ? "99+" : count}
+    </SidebarMenuBadge>
+  )
+}
 
 export function AppSidebar(_props?: { lieferscheinIds?: string[] }) {
   const pathname = usePathname()
@@ -96,6 +135,7 @@ export function AppSidebar(_props?: { lieferscheinIds?: string[] }) {
                       <item.icon />
                       <span>{item.title}</span>
                     </SidebarMenuButton>
+                    {item.href === "/mail" ? <MailMenuBadge /> : null}
                   </SidebarMenuItem>
                 )
               })}
