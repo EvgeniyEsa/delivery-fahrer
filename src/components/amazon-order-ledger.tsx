@@ -1,7 +1,8 @@
 import { connection } from "next/server"
 
 import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
-import { readCachedOrderItems, type AmazonSpOrder } from "@/lib/amazon-sp-api"
+import { AmazonItemsFill } from "@/components/amazon-items-fill"
+import { loadOrderItems, type AmazonSpOrder } from "@/lib/amazon-sp-api"
 import {
   amazonOrderStatusLabel,
   formatAmazonOrderDate,
@@ -13,7 +14,8 @@ import {
 export async function AmazonOrderLedger() {
   await connection()
   const result = await loadAmazonSpOrders()
-  const items = readCachedOrderItems()
+  const items = await loadOrderItems()
+  const missing = result.ok ? result.orders.filter((order) => !items[order.orderId]?.length).length : 0
 
   return (
     <section className="flex flex-col gap-3">
@@ -24,7 +26,10 @@ export async function AmazonOrderLedger() {
         </p>
       </div>
       {result.ok ? (
-        <OrderTable orders={result.orders} items={items} complete={result.complete} />
+        <>
+          <AmazonItemsFill orderIds={result.orders.map((order) => order.orderId)} missing={missing} />
+          <OrderTable orders={result.orders} items={items} complete={result.complete} />
+        </>
       ) : (
         <p className="text-sm text-destructive">{result.error}</p>
       )}

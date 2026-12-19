@@ -1,6 +1,10 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { readStoredText, writeDataText } from "./stored-json.ts"
+
+const ITEMS_OBJECT = "amazon-sp-order-items.json"
+
 const LWA_URL = "https://api.amazon.com/auth/o2/token"
 const CACHE_PATH = join(process.cwd(), "data", "amazon-sp-orders.json")
 const ITEMS_PATH = join(process.cwd(), "data", "amazon-sp-order-items.json")
@@ -126,6 +130,23 @@ export function readCachedOrderItems(): Record<string, AmazonSpOrderItem[]> {
   }
 }
 
+export async function loadOrderItems(): Promise<Record<string, AmazonSpOrderItem[]>> {
+  const local = readCachedOrderItems()
+  let remote: Record<string, AmazonSpOrderItem[]> = {}
+  try {
+    const text = await readStoredText(ITEMS_OBJECT)
+    if (text) remote = parseItemsCache(JSON.parse(text))
+  } catch {
+    remote = {}
+  }
+  return { ...remote, ...local }
+}
+
+async function saveOrderItems(items: Record<string, AmazonSpOrderItem[]>) {
+  writeItemsCache(items)
+  await writeDataText(ITEMS_OBJECT, `${JSON.stringify({ items })}\n`)
+}
+
 export function parseItemsCache(value: unknown): Record<string, AmazonSpOrderItem[]> {
   const record = asRecord(value)
   const nested = asRecord(record.items)
@@ -202,6 +223,28 @@ export async function refreshMissingOrderItems(
     if (fetchImpl === fetch) writeItemsCache(cache)
   }
   return { cached: Object.keys(cache).length, fetched }
+}
+
+export async function fillMissingOrderItems(
+  orderIds: string[],
+  limit: number,
+  env: Env = process.env,
+  fetchImpl: FetchLike = fetch,
+  initial?: Record<string, AmazonSpOrderItem[]>,
+  pauseMs = 2000,
+) {
+  const cache = { ...(initial ?? (fetchImpl === fetch ? await loadOrderItems() : {})) }
+  const ids = [...new Set(orderIds)]
+  const missing = ids.filter((orderId) => !Object.hasOwn(cache, orderId))
+  const batch = missing.slice(0, Math.max(0, limit))
+  if (batch.length > 0) {
+    await refreshMissingOrderItems(batch, env, fetchImpl, cache, pauseMs)
+  }
+  if (fetchImpl === fetch) await saveOrderItems(cache)
+  return {
+    remaining: ids.filter((orderId) => !Object.hasOwn(cache, orderId)).length,
+    items: cache,
+  }
 }
 
 function readOrderCache(): { savedAt: number; orders: AmazonSpOrder[]; complete: boolean } | null {

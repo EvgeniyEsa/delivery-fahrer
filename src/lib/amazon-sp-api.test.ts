@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { getLwaAccessToken, getOrders, parseItemsCache, refreshMissingOrderItems } from "./amazon-sp-api.ts"
+import { fillMissingOrderItems, getLwaAccessToken, getOrders, parseItemsCache, refreshMissingOrderItems } from "./amazon-sp-api.ts"
 
 const now = Date.parse("2026-12-18T17:00:00.000Z")
 const env = {
@@ -172,6 +172,32 @@ describe("amazon sp-api orders", () => {
     assert.equal(result.cached, 2)
   })
 
+  it("fills only the next missing titles and leaves the rest for the following pass", async () => {
+    const seen: string[] = []
+    const result = await fillMissingOrderItems(
+      ["first", "second", "third"],
+      2,
+      env,
+      async (url) => {
+        const address = String(url)
+        if (address.includes("/auth/o2/token")) return Response.json({ access_token: "access-token-value" })
+        seen.push(address)
+        const orderId = address.includes("first") ? "first" : "second"
+        return Response.json({
+          payload: { OrderItems: [{ Title: `${orderId} printen`, QuantityOrdered: 1, ASIN: "B001" }] },
+        })
+      },
+      {},
+      0,
+    )
+    assert.equal(seen.length, 2)
+    assert.equal(seen[0]?.includes("/orders/first/orderItems"), true)
+    assert.equal(seen[1]?.includes("/orders/second/orderItems"), true)
+    assert.equal(result.remaining, 1)
+    assert.equal(result.items.first?.[0]?.title, "first printen")
+    assert.equal(result.items.third, undefined)
+  })
+
   it("keeps the Shopify order page and shows the Amazon list on its own page", () => {
     const shopify = readFileSync(new URL("../app/(dashboard)/orders/page.tsx", import.meta.url), "utf8")
     const page = readFileSync(new URL("../app/(dashboard)/amazon/orders/page.tsx", import.meta.url), "utf8")
@@ -179,7 +205,8 @@ describe("amazon sp-api orders", () => {
     assert.equal(shopify.includes("getOrders"), false)
     const sidebar = readFileSync(new URL("../components/app-sidebar.tsx", import.meta.url), "utf8")
     assert.match(page, /loadAmazonSpOrders/)
-    assert.match(page, /readCachedOrderItems/)
+    assert.match(page, /loadOrderItems/)
+    assert.match(page, /AmazonItemsFill/)
     assert.match(page, /formatAmazonOrderItems\(items\[order\.orderId\]\)/)
     assert.match(page, /summary-zebra/)
     assert.match(page, /Всего/)
