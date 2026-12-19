@@ -10,6 +10,12 @@ import { goButtonClass } from "@/components/map-go"
 import { revealStop } from "@/components/stable-details"
 import { buttonVariants } from "@/components/ui/button"
 import { hasArrived } from "@/lib/arrived"
+import {
+  activePickupBakery,
+  bakeryKeysTaken,
+  bakeryPickupReady,
+  stopFullyCollected,
+} from "@/lib/bakery-pickup"
 import { stopButton } from "@/lib/driver-action"
 import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { readAcknowledged, readDeliveries, readPicks, readScreen, rememberScreen, screenHeld, writePicks } from "@/lib/tour-device"
@@ -289,7 +295,7 @@ export function CollectedGoods({
       value={{
         isPacked,
         toggle,
-        ready: (bakery) => pending[bakery].every((id) => (packed?.[id] ?? []).includes(bakery)),
+        ready: (bakery) => bakeryPickupReady(pending[bakery], packed, bakery),
         left: (bakery) => pending[bakery].filter((id) => !(packed?.[id] ?? []).includes(bakery)).length,
         packing,
         begin,
@@ -361,11 +367,13 @@ export function CollectGoodsButton({
   const collected = useContext(CollectedGoodsContext)
   const { t } = useDriverPhrase()
   if (!collected) return null
-  const marked = bakeries.length > 0 && bakeries.every((bakery) => collected.isPacked(stopId, bakery))
-  const gathered = itemKeys.length === 0 || itemKeys.every((key) => collected.isTaken(stopId, key))
-  const done = marked && gathered
+  const packedHere = bakeries.filter((bakery) => collected.isPacked(stopId, bakery))
+  const bakery = activePickupBakery(bakeries, collected.packing, packedHere)
+  const takenHere = itemKeys.filter((key) => collected.isTaken(stopId, key))
+  const marked = bakery != null && collected.isPacked(stopId, bakery)
+  const gathered = bakery != null && bakeryKeysTaken(itemKeys, bakery, takenHere)
+  const done = stopFullyCollected(bakeries, packedHere, itemKeys, takenHere)
   const ready = !marked && gathered
-  const bakery = bakeries.length === 1 ? bakeries[0] : bakeries.find((name) => name === collected.packing) ?? null
   return (
     <button
       type="button"
@@ -380,9 +388,9 @@ export function CollectGoodsButton({
             : "bg-neutral-200 text-neutral-400",
       )}
       onClick={(event) => {
-        if (!ready) return
-        if (bakery) collected.begin(bakery)
-        collected.toggle(stopId, bakeries)
+        if (!ready || !bakery) return
+        collected.begin(bakery)
+        collected.toggle(stopId, [bakery])
         const details = event.currentTarget.closest("details")
         if (!(details instanceof HTMLDetailsElement)) return
         if (!bakery) {
@@ -397,7 +405,7 @@ export function CollectGoodsButton({
         }
       }}
     >
-      {done ? t("goodsTaken") : t("goodsTake")}
+      {done || marked ? t("goodsTaken") : t("goodsTake")}
     </button>
   )
 }
@@ -488,9 +496,12 @@ function stopGoodsCollected(
   isPacked: (stopId: string, bakery: DriverBakery) => boolean,
   isTaken: (stopId: string, itemKey: string) => boolean,
 ) {
-  const marked = bakeries.length > 0 && bakeries.every((bakery) => isPacked(stopId, bakery))
-  const gathered = itemKeys.length === 0 || itemKeys.every((key) => isTaken(stopId, key))
-  return marked && gathered
+  return stopFullyCollected(
+    bakeries,
+    bakeries.filter((bakery) => isPacked(stopId, bakery)),
+    itemKeys,
+    itemKeys.filter((key) => isTaken(stopId, key)),
+  )
 }
 
 function roadOpen(pending: Pending, packed: Packed | null, photos: Set<DriverBakery>) {

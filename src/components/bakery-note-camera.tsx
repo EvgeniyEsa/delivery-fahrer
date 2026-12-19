@@ -52,7 +52,7 @@ export function BakeryNoteCamera({
   const pickupReady = useBakeryPickupReady(bakery)
   const openUnpacked = useOpenUnpackedStop(bakery)
   const onPhotographed = useBakeryPhotographed()
-  const canFinish = pickup != null && pickupReady.ready
+  const canFinish = pickup != null && pickupReady.ready && pickupReady.left === 0
 
   useEffect(() => {
     if (!remind) return
