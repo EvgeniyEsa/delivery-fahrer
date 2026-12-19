@@ -25,7 +25,8 @@ import { driveMinutes, moneyBonusTotal, wageFor, type DriverDayPay } from "@/lib
 import { spanStamps } from "@/lib/driver-time"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
 import { bakeryCardFill } from "@/lib/bakery-card-fill"
-import { requiredPickupKeys } from "@/lib/bakery-pickup"
+import { eggPickupKey, requiredPickupKeys } from "@/lib/bakery-pickup"
+import { isEggName } from "@/lib/product-article"
 import { BAKERY_COLOR, replacementNames, type DriverBakery } from "@/lib/product-photos"
 import { listProducts } from "@/lib/products"
 import { productSearchKey } from "@/lib/product-search"
@@ -296,7 +297,7 @@ export async function DriverList({
                     {delivered || own || (isPickup(stop) && stop.bakery) ? null : (
                       <CustomerStopActions
                         stopId={stop.id}
-                        bakeries={bakeriesIn(stop.items)}
+                        bakeries={pickupBakeries(stop.items)}
                         itemKeys={packItemKeys(stop.items, cardBakery)}
                         destination={mapDestination(stop)}
                         latitude={stop.latitude}
@@ -479,7 +480,7 @@ function pendingByBakery(stops: DriverStop[]) {
   const pending = { Heidbüchel: [] as string[], Moss: [] as string[], Kockartz: [] as string[] }
   for (const stop of stops) {
     if (isPickup(stop) || isDone(stop)) continue
-    for (const bakery of bakeriesIn(stop.items)) pending[bakery].push(stop.id)
+    for (const bakery of pickupBakeries(stop.items)) pending[bakery].push(stop.id)
   }
   return pending
 }
@@ -554,6 +555,14 @@ function singleBakery(items: DriverItem[]) {
 
 function bakeriesIn(items: DriverItem[]) {
   return [...new Set(items.flatMap((item) => (item.bakery ? [item.bakery] : [])))]
+}
+
+function pickupBakeries(items: DriverItem[]) {
+  const bakeries = bakeriesIn(items)
+  if (items.some((item) => isEggName(item.name)) && !bakeries.includes("Heidbüchel")) {
+    bakeries.push("Heidbüchel")
+  }
+  return bakeries
 }
 
 function packItemKeys(items: DriverItem[], fallbackBakery: DriverItem["bakery"]) {
@@ -632,11 +641,15 @@ function StopItems({
           <PackedLine
             key={`${item.name}-${index}`}
             stopId={stopId}
-            bakery={item.name === "Trinkgeld" ? "" : item.bakery || fallbackBakery}
-            itemKey={driverItemKey(
-              { ...item, bakery: item.name === "Trinkgeld" ? "" : item.bakery || fallbackBakery },
-              index,
-            )}
+            bakery={item.name === "Trinkgeld" || isEggName(item.name) ? "" : item.bakery || fallbackBakery}
+            itemKey={
+              isEggName(item.name)
+                ? eggPickupKey(item, index)
+                : driverItemKey(
+                    { ...item, bakery: item.name === "Trinkgeld" ? "" : item.bakery || fallbackBakery },
+                    index,
+                  )
+            }
             product={
               correctable ? { name: item.name, quantity: item.quantity, invoice } : undefined
             }

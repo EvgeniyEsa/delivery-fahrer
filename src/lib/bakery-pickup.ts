@@ -1,9 +1,24 @@
+export const EGG_PICKUP = "Eier"
+
+export function eggPickupKey(
+  item: { article: string; name: string; addition?: boolean },
+  index: number,
+) {
+  return `${EGG_PICKUP}|${item.article}|${item.name}|${item.addition ? "add" : "main"}|${index}`
+}
+
+export function eggKeysTaken(itemKeys: readonly string[], taken: readonly string[]) {
+  const keys = itemKeys.filter((key) => key.startsWith(`${EGG_PICKUP}|`))
+  return keys.every((key) => taken.includes(key))
+}
+
 export function requiredPickupKeys(
   items: ReadonlyArray<{ name: string; bakery: string; article: string; addition?: boolean }>,
   fallbackBakery: string,
 ) {
   return items.flatMap((item, index) => {
     if (item.name === "Trinkgeld") return []
+    if (/\beier\b/i.test(item.name)) return [eggPickupKey(item, index)]
     const bakery = item.bakery || fallbackBakery
     if (!bakery) return []
     return [`${bakery}|${item.article}|${item.name}|${item.addition ? "add" : "main"}|${index}`]

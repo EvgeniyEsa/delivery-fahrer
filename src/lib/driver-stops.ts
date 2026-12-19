@@ -142,10 +142,10 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
         rows.push({
           name: tip ? "Trinkgeld" : name,
           quantity: product.quantity,
-          image: "",
+          image: egg ? photo({ name, article: product.article }) : "",
           amount: tip ? (product.amount ?? null) : null,
           bakery: "",
-          article: "",
+          article: egg ? (product.article?.trim() ?? "") : "",
         })
         continue
       }
@@ -445,7 +445,6 @@ function withBakeryInvoices(
   const totals = new Map<DriverBakery, Map<string, DriverItem>>()
   const extras = new Map<DriverBakery, Map<string, DriverItem>>()
   const eggs = new Map<string, DriverItem>()
-
   for (const stop of stops) {
     if (stop.id.startsWith("pick:")) continue
     for (const item of stop.items) {
@@ -458,10 +457,10 @@ function withBakeryInvoices(
           eggs.set(key, {
             name: item.name,
             quantity: item.quantity,
-            image: "",
+            image: item.image || photo({ name: item.name, article: item.article }),
             amount: null,
             bakery: "",
-            article: "",
+            article: item.article,
           })
         }
         continue

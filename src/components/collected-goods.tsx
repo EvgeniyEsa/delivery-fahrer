@@ -14,8 +14,10 @@ import {
   activePickupBakery,
   bakeryKeysTaken,
   bakeryPickupReady,
+  eggKeysTaken,
   stopFullyCollected,
 } from "@/lib/bakery-pickup"
+import { isEggName } from "@/lib/product-article"
 import { stopButton } from "@/lib/driver-action"
 import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
 import { readAcknowledged, readDeliveries, readPicks, readScreen, rememberScreen, screenHeld, writePicks } from "@/lib/tour-device"
@@ -371,7 +373,7 @@ export function CollectGoodsButton({
   const bakery = activePickupBakery(bakeries, collected.packing, packedHere)
   const takenHere = itemKeys.filter((key) => collected.isTaken(stopId, key))
   const marked = bakery != null && collected.isPacked(stopId, bakery)
-  const gathered = bakery != null && bakeryKeysTaken(itemKeys, bakery, takenHere)
+  const gathered = bakery != null && bakeryKeysTaken(itemKeys, bakery, takenHere) && eggKeysTaken(itemKeys, takenHere)
   const done = stopFullyCollected(bakeries, packedHere, itemKeys, takenHere)
   const ready = !marked && gathered
   return (
@@ -683,10 +685,11 @@ export function PackedLine({
   const unlockTap = useRef(0)
   const dragged = useRef(false)
   const packing = collected?.packing ?? null
-  const markable = bakery !== ""
+  const egg = product ? isEggName(product.name) : false
+  const markable = bakery !== "" || egg
   function mark() {
-    if (!collected || bakery === "") return
-    if (collected.packing !== bakery) collected.begin(bakery)
+    if (!collected || !markable) return
+    if (bakery && collected.packing !== bakery) collected.begin(bakery)
     if (collected.isTaken(stopId, itemKey)) {
       const now = Date.now()
       if (now - unlockTap.current > 700) {
