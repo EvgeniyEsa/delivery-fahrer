@@ -790,6 +790,26 @@
     "image": "https://cdn.shopify.com/s/files/1/0717/8456/2955/files/1392-1024x1024.jpg?v=1723457431"
   },
   {
+    "id": "aprikosenfladen:heidbuechel",
+    "name": "Aprikosenfladen",
+    "sku": "",
+    "price": 8,
+    "vendor": "Heidbüchel",
+    "type": "Fladen",
+    "status": "active",
+    "image": "https://cdn.shopify.com/s/files/1/0717/8456/2955/files/1392-1024x1024.jpg?v=1723457431"
+  },
+  {
+    "id": "nussschlingen:heidbuechel",
+    "name": "Nußschlingen",
+    "sku": "",
+    "price": null,
+    "vendor": "Heidbüchel",
+    "type": "Gebäck",
+    "status": "active",
+    "image": ""
+  },
+  {
     "id": "ardennerbrot-500g:M165",
     "name": "Ardennerbrot 500g",
     "sku": "M165",

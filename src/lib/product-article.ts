@@ -49,6 +49,15 @@ export function bakeryForArticle(article: string) {
   return letter ? BAKERIES[letter] : ""
 }
 
+export function bakeryFromArticles(products: Array<{ article?: string }>) {
+  const found = new Set<string>()
+  for (const product of products) {
+    const bakery = bakeryForArticle(normalizeArticle(product.article ?? ""))
+    if (bakery === "Heidbüchel" || bakery === "Moss" || bakery === "Kockartz") found.add(bakery)
+  }
+  return found.size === 1 ? [...found][0] : ""
+}
+
 export function describeProduct(product: { name: string; quantity: number; article?: string }) {
   const parsed = product.article?.trim()
     ? { name: product.name.trim(), article: normalizeArticle(product.article) }

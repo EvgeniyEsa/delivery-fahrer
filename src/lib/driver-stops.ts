@@ -19,7 +19,7 @@ import {
 } from "@/lib/product-photos"
 import type { DriverBakery } from "@/lib/product-photos"
 import { isFlowerLine, isFridayOnlyBread, isFriday, multipliedDelivery, notBakedByHeidbuechel } from "@/lib/delivery-bakeries"
-import { isEggName, normalizeArticle } from "@/lib/product-article"
+import { bakeryFromArticles, isEggName, normalizeArticle } from "@/lib/product-article"
 import { LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate, splitPrintedOrder } from "@/lib/order-changes"
 import { listProducts } from "@/lib/products"
 import { driverShelf, readBasketLines } from "@/lib/driver-basket"
@@ -179,14 +179,15 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
     products: Array<{ name: string; quantity: number; article?: string; amount?: number | null }>,
     vendor: string,
   ) {
-    if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) return itemsFor(products, vendor)
+    const hint = vendor || bakeryFromArticles(products)
+    if (subscriberId !== LANDHAUS_SUBSCRIBER_ID) return itemsFor(products, hint)
     const versions = eveningRecords.get(eveningOrderKey(subscriberId, orderDay))?.versions ?? []
-    if (versions.length === 0) return itemsFor(products, vendor)
+    if (versions.length === 0) return itemsFor(products, hint)
     const { main, additions } = splitPrintedOrder(orderDay, versions)
     const bakery = portalBakery.get(subscriberId) ?? "Kockartz"
     return [
-      ...itemsFor(main, bakery),
-      ...itemsFor(additions, bakery).map((item) => ({ ...item, addition: true })),
+      ...itemsFor(main, hint || bakery),
+      ...itemsFor(additions, hint || bakery).map((item) => ({ ...item, addition: true })),
     ]
   }
 
@@ -253,14 +254,13 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
 
   const deliveries: DriverStop[] = todayOrders.map((order): DriverStop => {
     const placedLate = Boolean(order.createdAt && orderChangeIsLate(day, order.createdAt))
-    const items = itemsFor(
-      (shopifyItems.get(order.shopifyOrderId) ?? []).map((line: ShopifyOrderItem) => ({
-        name: line.name,
-        quantity: line.quantity,
-        article: line.sku,
-        amount: line.amount,
-      })),
-    )
+    const shopLines = (shopifyItems.get(order.shopifyOrderId) ?? []).map((line: ShopifyOrderItem) => ({
+      name: line.name,
+      quantity: line.quantity,
+      article: line.sku,
+      amount: line.amount,
+    }))
+    const items = itemsFor(shopLines, bakeryFromArticles(shopLines))
     return {
       id: order.id,
       number: order.number,
