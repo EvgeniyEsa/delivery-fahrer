@@ -23,8 +23,8 @@ function product(partial: Partial<CatalogProduct> & Pick<CatalogProduct, "id" | 
 const catalog: CatalogProduct[] = [
   product({ id: "moss", name: "Aprikosenfladen", vendor: "Moss", sku: "M1392", image: fladenPhoto }),
   product({ id: "kockartz", name: "Aprikosenfladen", vendor: "Kockartz", sku: "K156", image: fladenPhoto }),
-  product({ id: "heid", name: "Aprikosenfladen", vendor: "Heidbüchel", image: fladenPhoto }),
-  product({ id: "nuss", name: "Nußschlingen", vendor: "Heidbüchel", type: "Gebäck" }),
+  product({ id: "heid", name: "Aprikosenfladen", vendor: "Heidbüchel", sku: "H301", price: 7.2, image: fladenPhoto }),
+  product({ id: "nuss", name: "Nußschlingen", vendor: "Heidbüchel", sku: "H503", price: 2.1, type: "Gebäck" }),
   product({ id: "rolls", name: "Brötchen", vendor: "Heidbüchel", sku: "H1", image: "https://cdn.example/broetchen.jpg" }),
 ]
 
@@ -35,6 +35,8 @@ describe("Aprikosenfladen and Nußschlingen at Heidbüchel", () => {
     assert.equal(hint, "Heidbüchel")
     assert.equal(lookup({ name: "Aprikosenfladen", article: "" }, hint), "Heidbüchel")
     assert.equal(lookup({ name: "Nußschlingen", article: "" }, hint), "Heidbüchel")
+    assert.equal(lookup({ name: "Aprikosenfladen", article: "H301" }, ""), "Heidbüchel")
+    assert.equal(lookup({ name: "Nußschlingen", article: "H503" }, ""), "Heidbüchel")
   })
 
   it("shows the Aprikosenfladen photo and keeps both lines required", () => {

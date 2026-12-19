@@ -792,8 +792,8 @@
   {
     "id": "aprikosenfladen:heidbuechel",
     "name": "Aprikosenfladen",
-    "sku": "",
-    "price": 8,
+    "sku": "H301",
+    "price": 7.2,
     "vendor": "Heidbüchel",
     "type": "Fladen",
     "status": "active",
@@ -802,8 +802,8 @@
   {
     "id": "nussschlingen:heidbuechel",
     "name": "Nußschlingen",
-    "sku": "",
-    "price": null,
+    "sku": "H503",
+    "price": 2.1,
     "vendor": "Heidbüchel",
     "type": "Gebäck",
     "status": "active",
