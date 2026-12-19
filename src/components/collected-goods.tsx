@@ -689,7 +689,7 @@ export function PackedLine({
   const markable = bakery !== "" || egg
   function mark() {
     if (!collected || !markable) return
-    if (bakery && collected.packing !== bakery) collected.begin(bakery)
+    if (bakery !== "" && collected.packing !== bakery) collected.begin(bakery)
     if (collected.isTaken(stopId, itemKey)) {
       const now = Date.now()
       if (now - unlockTap.current > 700) {
@@ -706,6 +706,7 @@ export function PackedLine({
   const done =
     packing != null &&
     markable &&
+    bakery !== "" &&
     bakery !== packing &&
     collected?.isPacked(stopId, bakery) === true
   const picked = markable && collected?.isTaken(stopId, itemKey) === true
