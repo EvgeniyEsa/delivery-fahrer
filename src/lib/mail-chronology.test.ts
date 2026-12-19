@@ -4,8 +4,10 @@ import { describe, it } from "node:test"
 
 import {
   correspondentAddress,
+  groupConversation,
   groupLettersByCorrespondent,
   groupLettersByDay,
+  threadsForFolder,
   letterClock,
   letterDayLabel,
   letterNeedsExpand,
@@ -80,10 +82,60 @@ describe("letter chronology", () => {
     )
   })
 
+  it("keeps the reply in the same chain as the letter it answers", () => {
+    const hava = "Hava Yazici-Murtezaoglu <havvamu@googlemail.com>"
+    const threads = groupConversation([
+      {
+        at: evening,
+        date: "",
+        from: hava,
+        to: "info@broetli.com",
+        subject: "Bestellung #6278",
+        uid: "10",
+        folder: "inbox" as const,
+      },
+      {
+        at: evening + 60_000,
+        date: "",
+        from: "info@broetli.com",
+        to: "havvamu@googlemail.com",
+        subject: "Re: Bestellung #6278",
+        uid: "10",
+        folder: "sent" as const,
+      },
+      {
+        at: morning,
+        date: "",
+        from: "Yvette Hensgens <yvette@kockartz.be>",
+        to: "info@broetli.com",
+        subject: "Morgen",
+        uid: "11",
+        folder: "inbox" as const,
+      },
+    ])
+    assert.deepEqual(
+      threads.map((thread) => [thread.key, thread.letters.map((letter) => letter.subject)]),
+      [
+        ["havvamu@googlemail.com", ["Re: Bestellung #6278", "Bestellung #6278"]],
+        ["yvette@kockartz.be", ["Morgen"]],
+      ],
+    )
+    assert.deepEqual(
+      threadsForFolder(threads, "inbox").map((thread) => thread.key),
+      ["havvamu@googlemail.com", "yvette@kockartz.be"],
+    )
+    assert.deepEqual(
+      threadsForFolder(threads, "sent").map((thread) => thread.key),
+      ["havvamu@googlemail.com"],
+    )
+  })
+
   it("draws each correspondent as a thread that can open and close a long letter", () => {
     const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
-    assert.match(pane, /groupLettersByCorrespondent/)
+    assert.match(pane, /groupConversation/)
+    assert.match(pane, /threadsForFolder/)
     assert.match(pane, /groupLettersByDay/)
+    assert.match(pane, /Ответ/)
     assert.match(pane, /letterNeedsExpand/)
     assert.match(pane, /Свернуть/)
     assert.match(pane, /Раскрыть/)
@@ -103,5 +155,15 @@ describe("letter chronology", () => {
     assert.ok(colors.length >= 4)
     assert.equal(new Set(colors).size, colors.length)
     assert.equal(colors[0] === colors[1], false)
+  })
+
+  it("loads sent replies together with the inbox chain", () => {
+    const office = readFileSync(new URL("../app/(dashboard)/mail/page.tsx", import.meta.url), "utf8")
+    const printen = readFileSync(new URL("../app/printen/mail/page.tsx", import.meta.url), "utf8")
+    const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
+    assert.match(office, /loadConversation/)
+    assert.match(printen, /loadConversation/)
+    assert.match(pane, /letterKey/)
+    assert.match(pane, /letterFolder\(row\)/)
   })
 })

@@ -6,12 +6,15 @@ import { Star } from "lucide-react"
 import { markSeen, markStarred, translateLetter } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
 import {
-  groupLettersByCorrespondent,
+  groupConversation,
   groupLettersByDay,
   letterClock,
+  letterFolder,
+  letterKey,
   letterNeedsExpand,
   letterPreview,
   letterStamp,
+  threadsForFolder,
 } from "@/lib/mail-chronology"
 import {
   forwardHref,
@@ -38,7 +41,6 @@ function threadAccent(index: number) {
 
 export function MailPane({
   letters,
-  party,
   empty,
   initialUid = null,
   user,
@@ -59,22 +61,23 @@ export function MailPane({
   back?: string
   children?: ReactNode
 }) {
-  const [uid, setUid] = useState(initialUid)
+  const [openKey, setOpenKey] = useState(initialUid ? `${list}:${initialUid}` : null)
   const [readIds, setReadIds] = useState<string[]>([])
   const [stars, setStars] = useState<Record<string, boolean>>({})
-  const [translation, setTranslation] = useState<{ uid: string; subject: string; body: string } | null>(null)
+  const [translation, setTranslation] = useState<{ key: string; subject: string; body: string } | null>(null)
   const [showTranslation, setShowTranslation] = useState(false)
   const [translating, setTranslating] = useState(false)
   const [translateError, setTranslateError] = useState("")
-  const letter = letters.find((item) => item.uid === uid) ?? null
-  function openLetter(rowUid: string, unread: boolean) {
-    setUid(rowUid)
-    if (!unread || !user) return
-    setReadIds((ids) => (ids.includes(rowUid) ? ids : [...ids, rowUid]))
+  const letter = letters.find((item) => letterKey(item) === openKey) ?? null
+  function openLetter(row: ListedLetter) {
+    const key = letterKey(row)
+    setOpenKey(key)
+    if (!row.unread || !user) return
+    setReadIds((ids) => (ids.includes(key) ? ids : [...ids, key]))
     const data = new FormData()
     data.set("box", user)
-    data.set("folder", list)
-    data.set("uid", rowUid)
+    data.set("folder", letterFolder(row))
+    data.set("uid", row.uid)
     void markSeen(data)
   }
   const panelRef = useRef<HTMLDivElement>(null)
@@ -82,12 +85,12 @@ export function MailPane({
     setShowTranslation(false)
     setTranslateError("")
     setTranslating(false)
-  }, [uid])
+  }, [openKey])
   useEffect(() => {
-    if (!uid || window.matchMedia("(min-width: 768px)").matches) return
+    if (!openKey || window.matchMedia("(min-width: 768px)").matches) return
     panelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })
-  }, [uid])
-  const russian = translation?.uid === letter?.uid ? translation : null
+  }, [openKey])
+  const russian = translation?.key === (letter ? letterKey(letter) : null) ? translation : null
   async function translateOpen() {
     if (!letter) return
     if (showTranslation && russian) {
@@ -107,15 +110,15 @@ export function MailPane({
       setTranslateError(result.error)
       return
     }
-    setTranslation({ uid: letter.uid, subject: result.subject, body: result.body })
+    setTranslation({ key: letterKey(letter), subject: result.subject, body: result.body })
     setShowTranslation(true)
   }
-  const threads = groupLettersByCorrespondent(letters, party)
+  const threads = threadsForFolder(groupConversation(letters), list)
   return (
     <div ref={panelRef} className="flex flex-col gap-4">
       {children}
       <div className="min-w-0 rounded-lg border px-3 py-4 md:px-5">
-        {letters.length === 0 ? (
+        {threads.length === 0 ? (
           <p className="px-1 py-2 text-sm text-muted-foreground">{empty}</p>
         ) : (
           <div className="flex flex-col gap-4">
@@ -131,27 +134,29 @@ export function MailPane({
                     <ol className="relative flex flex-col gap-4 border-l border-neutral-300 pl-5">
                   {group.letters.map((row) => {
                     const stamp = letterStamp(row.at, row.date)
-                    const unread = row.unread && !readIds.includes(row.uid)
-                    const starred = row.uid in stars ? stars[row.uid] : row.starred
-                    const open = row.uid === uid
+                    const key = letterKey(row)
+                    const folder = letterFolder(row)
+                    const unread = row.unread && !readIds.includes(key)
+                    const starred = key in stars ? stars[key] : row.starred
+                    const open = key === openKey
                     const long = letterNeedsExpand(row.body)
-                    const shown = open && showTranslation && translation?.uid === row.uid ? translation.body : row.body
+                    const shown = open && showTranslation && translation?.key === key ? translation.body : row.body
                     const body = !long || open ? shown || "В письме нет текста." : letterPreview(row.body)
-                    const who = (party === "to" ? row.to : row.from) || "—"
+                    const who = row.from || "—"
                     const replyLink =
                       user && home === "printen"
-                        ? printenReplyHref(row.uid, list)
+                        ? printenReplyHref(row.uid, folder)
                         : user
-                          ? replyHref(user, row.uid, list)
+                          ? replyHref(user, row.uid, folder)
                           : ""
                     const forwardLink =
                       user && home === "printen"
-                        ? printenForwardHref(row.uid, list)
+                        ? printenForwardHref(row.uid, folder)
                         : user
-                          ? forwardHref(user, row.uid, list)
+                          ? forwardHref(user, row.uid, folder)
                           : ""
                     return (
-                      <li key={row.uid} className="relative">
+                      <li key={key} className="relative">
                         <span
                           aria-hidden
                           className={`absolute top-1.5 -left-[1.45rem] size-2.5 rounded-full border ${
@@ -164,17 +169,18 @@ export function MailPane({
                             tabIndex={0}
                             onClick={() => {
                               if (window.getSelection()?.toString()) return
-                              openLetter(row.uid, row.unread)
+                              openLetter(row)
                             }}
                             onKeyDown={(event) => {
                               if (event.key !== "Enter" && event.key !== " ") return
                               event.preventDefault()
-                              openLetter(row.uid, row.unread)
+                              openLetter(row)
                             }}
                             aria-expanded={long ? open : undefined}
                             className="min-w-0 flex-1 cursor-pointer text-left text-sm select-text"
                           >
                             <span className={`block break-words select-text ${unread ? "font-semibold" : "font-medium"}`}>
+                              {folder === "sent" ? "Ответ · " : ""}
                               {who}
                             </span>
                             <span className={`mt-0.5 block break-words select-text ${unread ? "font-semibold" : ""}`}>
@@ -188,15 +194,15 @@ export function MailPane({
                               aria-label={starred ? "Снять отметку важного" : "Отметить важным"}
                               onClick={() => {
                                 const next = !starred
-                                setStars((current) => ({ ...current, [row.uid]: next }))
+                                setStars((current) => ({ ...current, [key]: next }))
                                 if (!user) return
                                 const data = new FormData()
                                 data.set("box", user)
-                                data.set("folder", list)
+                                data.set("folder", folder)
                                 data.set("uid", row.uid)
                                 data.set("starred", next ? "1" : "0")
                                 void markStarred(data).then((ok) => {
-                                  if (!ok) setStars((current) => ({ ...current, [row.uid]: !next }))
+                                  if (!ok) setStars((current) => ({ ...current, [key]: !next }))
                                 })
                               }}
                               className="inline-flex size-7 items-center justify-center rounded-md hover:bg-muted"
@@ -217,7 +223,7 @@ export function MailPane({
                         {long ? (
                           <button
                             type="button"
-                            onClick={() => (open ? setUid(null) : openLetter(row.uid, row.unread))}
+                            onClick={() => (open ? setOpenKey(null) : openLetter(row))}
                             className="mt-2 text-sm underline"
                           >
                             {open ? "Свернуть" : "Раскрыть"}
@@ -231,7 +237,7 @@ export function MailPane({
                               onClick={() => void translateOpen()}
                               className="text-sm underline disabled:opacity-60"
                             >
-                              {showTranslation && translation?.uid === row.uid
+                              {showTranslation && translation?.key === key
                                 ? "Оригинал"
                                 : translating
                                   ? "Переводим…"
@@ -245,12 +251,12 @@ export function MailPane({
                                 <a href={forwardLink} className="text-sm underline">
                                   Переслать
                                 </a>
-                                <SpamButton user={user} uid={row.uid} list={list} back={back} />
-                                <DeleteButton user={user} uid={row.uid} list={list} back={back} />
+                                <SpamButton user={user} uid={row.uid} list={folder} back={back} />
+                                <DeleteButton user={user} uid={row.uid} list={folder} back={back} />
                               </>
                             ) : null}
                             {!long ? (
-                              <button type="button" onClick={() => setUid(null)} className="text-sm underline">
+                              <button type="button" onClick={() => setOpenKey(null)} className="text-sm underline">
                                 Закрыть
                               </button>
                             ) : null}
@@ -259,7 +265,7 @@ export function MailPane({
                         {open && translateError ? (
                           <p className="mt-2 text-sm text-destructive">{translateError}</p>
                         ) : null}
-                        {open && showTranslation && translation?.uid === row.uid ? (
+                        {open && showTranslation && translation?.key === key ? (
                           <p className="mt-1 text-xs text-muted-foreground">Перевод на русский</p>
                         ) : null}
                       </li>

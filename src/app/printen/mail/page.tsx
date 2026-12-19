@@ -26,7 +26,7 @@ import {
   replySubject,
   type MailList,
 } from "@/lib/mailbox"
-import { loadLetters, loadMailbox, rememberLocalSent, unseenCount } from "@/lib/mailbox-read"
+import { loadConversation, loadMailbox, rememberLocalSent, unseenCount } from "@/lib/mailbox-read"
 import { hasOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -75,10 +75,10 @@ async function PrintenMail({
   if (list === "sent") await rememberLocalSent(PRINTEN_MAILBOX, process.env)
   const [view, letters, unread] = await Promise.all([
     loadMailbox(PRINTEN_MAILBOX, process.env, list),
-    loadLetters(PRINTEN_MAILBOX, process.env, list),
+    loadConversation(PRINTEN_MAILBOX, process.env, list),
     unseenCount(PRINTEN_MAILBOX, mailboxPassword(PRINTEN_MAILBOX, process.env)),
   ])
-  const opened = (letters ?? []).find((item) => item.uid === letterId) ?? null
+  const opened = (letters ?? []).find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
   const back = printenMailQuery(list)
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   return (
@@ -148,7 +148,7 @@ async function PrintenMail({
                 user={PRINTEN_MAILBOX}
                 lockFrom
                 back={back}
-                to={opened && !forwarding ? replyAddress(list === "sent" ? opened.to : opened.from) : ""}
+                to={opened && !forwarding ? replyAddress((opened.folder ?? list) === "sent" ? opened.to : opened.from) : ""}
                 subject={opened ? (forwarding ? forwardSubject(opened.subject) : replySubject(opened.subject)) : ""}
                 incoming={opened && !forwarding ? opened.body : ""}
                 body={

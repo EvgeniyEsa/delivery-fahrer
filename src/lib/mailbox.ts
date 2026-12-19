@@ -383,6 +383,7 @@ export type ListedLetter = {
   body: string
   unread: boolean
   starred: boolean
+  folder?: MailList
 }
 
 export function imapRawMessages(transcript: string): string[] {

@@ -95,7 +95,7 @@ describe("German reply draft", () => {
     const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
     assert.match(form, /Составить/)
     assert.equal(form.includes("draftGermanReply"), false)
-    assert.match(pane, /groupLettersByCorrespondent\(letters, party\)/)
+    assert.match(pane, /groupConversation\(letters\)/)
     assert.equal(pane.includes("groupLettersByDay(letters)"), false)
   })
 })

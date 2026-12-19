@@ -22,7 +22,7 @@ import {
   type MailList,
   type MailView,
 } from "@/lib/mailbox"
-import { loadLetters, loadMailbox, rememberLocalSent, unreadCounts } from "@/lib/mailbox-read"
+import { loadConversation, loadMailbox, rememberLocalSent, unreadCounts } from "@/lib/mailbox-read"
 
 import { MailIconBadge } from "@/components/mail-icon-badge"
 import { MailPane } from "@/components/mail-pane"
@@ -92,7 +92,7 @@ async function MailBoard({
   const [view, counts, letters] = await Promise.all([
     loadMailbox(user, process.env, list),
     unreadCounts(),
-    loadLetters(user, process.env, list),
+    loadConversation(user, process.env, list),
   ])
   return (
     <MailList
@@ -196,7 +196,7 @@ function MailList({
   letterId: string | null
 }) {
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
-  const letter = letters.find((item) => item.uid === letterId) ?? null
+  const letter = letters.find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
   return (
     <div className="flex flex-col gap-4">
       <MailIconBadge counts={MAILBOX_USERS.map((name) => counts[name])} scope="/mail/" />
@@ -234,7 +234,7 @@ function MailList({
         {composing ? (
           <ComposeForm
             user={user}
-            to={letter && !forwarding ? replyAddress(list === "sent" ? letter.to : letter.from) : ""}
+            to={letter && !forwarding ? replyAddress((letter.folder ?? list) === "sent" ? letter.to : letter.from) : ""}
             subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
             incoming={letter && !forwarding ? letter.body : ""}
             body={

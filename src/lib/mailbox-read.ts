@@ -325,6 +325,20 @@ function firstLiteral(buffer: Buffer): string {
   return buffer.subarray(start, start + Number(literal[1])).toString("latin1")
 }
 
+export async function loadConversation(
+  user: MailboxUser,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<ListedLetter[] | null> {
+  const [inbox, sent] = await Promise.all([loadLetters(user, env, "inbox"), loadLetters(user, env, "sent")])
+  if (list === "inbox" && !inbox) return null
+  if (list === "sent" && !sent && !inbox) return null
+  return [
+    ...(inbox ?? []).map((letter) => ({ ...letter, folder: "inbox" as const })),
+    ...(sent ?? []).map((letter) => ({ ...letter, folder: "sent" as const })),
+  ]
+}
+
 export async function loadLetters(
   user: MailboxUser,
   env: NodeJS.ProcessEnv = process.env,

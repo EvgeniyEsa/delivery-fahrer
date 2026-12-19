@@ -71,6 +71,51 @@ export function correspondentLabel(header: string) {
   return trimmed || "без адреса"
 }
 
+export function letterFolder(letter: { folder?: "inbox" | "sent" }) {
+  return letter.folder === "sent" ? "sent" : "inbox"
+}
+
+export function letterKey(letter: { uid: string; folder?: "inbox" | "sent" }) {
+  return `${letterFolder(letter)}:${letter.uid}`
+}
+
+export function groupConversation<
+  T extends { at: number; date: string; from: string; to: string; folder?: "inbox" | "sent" },
+>(letters: T[]) {
+  const buckets = new Map<string, { key: string; label: string; letters: T[]; newest: number }>()
+  for (const letter of letters) {
+    const header = letterFolder(letter) === "sent" ? letter.to : letter.from
+    const key = correspondentAddress(header)
+    const stamp = letterStamp(letter.at, letter.date)
+    const current = buckets.get(key)
+    if (current) {
+      current.letters.push(letter)
+      if (stamp >= current.newest) {
+        current.newest = stamp
+        current.label = correspondentLabel(header)
+      }
+    } else {
+      buckets.set(key, { key, label: correspondentLabel(header), letters: [letter], newest: stamp })
+    }
+  }
+  return [...buckets.values()]
+    .sort((left, right) => right.newest - left.newest || left.key.localeCompare(right.key))
+    .map((group) => ({
+      key: group.key,
+      label: group.label,
+      letters: [...group.letters].sort(
+        (left, right) => letterStamp(right.at, right.date) - letterStamp(left.at, left.date),
+      ),
+    }))
+}
+
+export function threadsForFolder<T extends { folder?: "inbox" | "sent" }>(
+  threads: { key: string; label: string; letters: T[] }[],
+  list: "inbox" | "sent",
+) {
+  return threads.filter((thread) => thread.letters.some((letter) => letterFolder(letter) === list))
+}
+
 export function groupLettersByCorrespondent<T extends { at: number; date: string; from: string; to: string }>(
   letters: T[],
   party: "from" | "to",
