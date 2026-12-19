@@ -42,3 +42,12 @@ export function catalogNameKey(name: string) {
   const unsliced = normalized.replace(/\bgeschnitten\b/g, " ").replace(/\s+/g, " ").trim()
   return NAME_ALIASES[unsliced] ?? unsliced
 }
+
+/** Full catalog name first, then the alias key used for known sliced loaves. */
+export function catalogLookupKeys(name: string) {
+  const full = normalizeCatalogName(name)
+  const keyed = catalogNameKey(name)
+  if (!full) return keyed ? [keyed] : []
+  if (!keyed || keyed === full) return [full]
+  return [full, keyed]
+}

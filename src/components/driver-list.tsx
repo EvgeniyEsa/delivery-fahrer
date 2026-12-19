@@ -25,6 +25,7 @@ import { driveMinutes, moneyBonusTotal, wageFor, type DriverDayPay } from "@/lib
 import { spanStamps } from "@/lib/driver-time"
 import type { DriverItem, DriverStop } from "@/lib/driver-stops"
 import { bakeryCardFill } from "@/lib/bakery-card-fill"
+import { requiredPickupKeys } from "@/lib/bakery-pickup"
 import { BAKERY_COLOR, replacementNames, type DriverBakery } from "@/lib/product-photos"
 import { listProducts } from "@/lib/products"
 import { productSearchKey } from "@/lib/product-search"
@@ -556,12 +557,7 @@ function bakeriesIn(items: DriverItem[]) {
 }
 
 function packItemKeys(items: DriverItem[], fallbackBakery: DriverItem["bakery"]) {
-  return items.flatMap((item, index) => {
-    if (item.name === "Trinkgeld") return []
-    const bakery = item.bakery || fallbackBakery
-    if (!bakery) return []
-    return [driverItemKey({ ...item, bakery }, index)]
-  })
+  return requiredPickupKeys(items, fallbackBakery)
 }
 
 function StopItems({

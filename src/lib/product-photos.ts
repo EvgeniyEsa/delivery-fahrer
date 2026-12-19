@@ -1,6 +1,6 @@
-import { catalogNameKey, namedCatalogBakery, normalizeCatalogName } from "@/lib/catalog-name-key"
-import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
-import type { CatalogProduct } from "@/lib/product-types"
+import { catalogLookupKeys, namedCatalogBakery, normalizeCatalogName } from "./catalog-name-key.ts"
+import { bakeryForArticle, describeProduct, normalizeArticle } from "./product-article.ts"
+import type { CatalogProduct } from "./product-types.ts"
 
 const VENDOR_RANK: Record<string, number> = {
   Heidbüchel: 0,
@@ -102,8 +102,7 @@ export function driverBakeryLookup(catalog: CatalogProduct[]) {
     const named = namedCatalogBakery(input.name)
     if (isDriverBakery(named)) return named
 
-    const key = catalogNameKey(input.name)
-    const vendors = [...(byName.get(key) ?? [])]
+    const vendors = catalogVendors(byName, input.name)
     if (vendors.length === 1) return vendors[0]
     if (isDriverBakery(hint) && (vendors.length === 0 || vendors.includes(hint))) return hint
     return ""
@@ -112,6 +111,22 @@ export function driverBakeryLookup(catalog: CatalogProduct[]) {
 
 function isDriverBakery(value: string): value is DriverBakery {
   return BAKERIES.includes(value as DriverBakery)
+}
+
+function catalogVendors(byName: Map<string, Set<DriverBakery>>, name: string) {
+  for (const key of catalogLookupKeys(name)) {
+    const vendors = [...(byName.get(key) ?? [])]
+    if (vendors.length > 0) return vendors
+  }
+  return []
+}
+
+function catalogMatches<T>(byName: Map<string, T[]>, name: string) {
+  for (const key of catalogLookupKeys(name)) {
+    const matches = byName.get(key) ?? []
+    if (matches.length > 0) return matches
+  }
+  return []
 }
 
 export function catalogNameLookup(catalog: CatalogProduct[]) {
@@ -148,8 +163,7 @@ export function productSkuLookup(catalog: CatalogProduct[]) {
     const article = input.article?.trim()
     if (article) return normalizeArticle(article)
 
-    const key = catalogNameKey(input.name)
-    const matches = (byName.get(key) ?? []).filter(
+    const matches = catalogMatches(byName, input.name).filter(
       (product) => !input.bakery || product.vendor === input.bakery,
     )
     const skus = [...new Set(matches.map((product) => normalizeArticle(product.sku.trim())))]
@@ -191,8 +205,7 @@ export function productPhotoLookup(catalog: CatalogProduct[]) {
       }
     }
 
-    const key = catalogNameKey(input.name)
-    const matches = byName.get(key) ?? []
+    const matches = catalogMatches(byName, input.name)
     const inBakery = bakery ? matches.filter((product) => product.vendor === bakery) : matches
     if (inBakery.length === 0) return ""
     if (!bakery && new Set(inBakery.map((product) => product.vendor)).size !== 1) return ""

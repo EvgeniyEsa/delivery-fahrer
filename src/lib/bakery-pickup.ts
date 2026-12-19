@@ -1,3 +1,15 @@
+export function requiredPickupKeys(
+  items: ReadonlyArray<{ name: string; bakery: string; article: string; addition?: boolean }>,
+  fallbackBakery: string,
+) {
+  return items.flatMap((item, index) => {
+    if (item.name === "Trinkgeld") return []
+    const bakery = item.bakery || fallbackBakery
+    if (!bakery) return []
+    return [`${bakery}|${item.article}|${item.name}|${item.addition ? "add" : "main"}|${index}`]
+  })
+}
+
 export function keysForBakery(itemKeys: readonly string[], bakery: string) {
   const prefix = `${bakery}|`
   return itemKeys.filter((key) => key.startsWith(prefix))
