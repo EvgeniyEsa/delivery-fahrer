@@ -1,9 +1,18 @@
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { deliveryDayClosed, readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
+import { readAllDriverCorrections, slipChanges } from "@/lib/driver-corrections"
 import { describeProduct } from "@/lib/product-article"
-import { deliveryDayLines, eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
+import {
+  currentEveningLines,
+  deliveryDayLines,
+  eveningOrderKey,
+  listEveningOrderRecords,
+  type EveningOrderRecord,
+} from "@/lib/evening-orders"
 import { addDays } from "@/lib/invoice-math"
+import { describeQuantityChanges, type MonthOrderSheetChange } from "@/lib/month-order-sheet"
 import { listProducts } from "@/lib/products"
+import { subscriptionStopId } from "@/lib/route-stops"
 import { dayIsPaused } from "@/lib/subscription-pause"
 import { listSubscribers } from "@/lib/subscribers"
 import type { Subscriber, SubscriberProduct } from "@/lib/subscriber-types"
@@ -29,6 +38,7 @@ export type MonthOrderSubscriber = {
 export type MonthOrderTable = {
   columns: MonthOrderColumn[]
   days: MonthOrderDay[]
+  changes: MonthOrderSheetChange[]
   suggestions: string[]
   subscribers: MonthOrderSubscriber[]
 }
@@ -55,13 +65,15 @@ export async function readClientMonthOrders(
   if (!isIsoDate(from) || !isIsoDate(to) || from > to) {
     return { ok: false, error: "Укажите период." }
   }
-  const [subscribers, portals, eveningOrders, closures, catalog] = await Promise.all([
+  const [subscribers, portals, eveningRecords, closures, catalog, corrections] = await Promise.all([
     listSubscribers(),
     listB2bPortals(),
-    listEveningOrders(),
+    listEveningOrderRecords(),
     readClosureStore(),
     listProducts(),
+    readAllDriverCorrections(),
   ])
+  const eveningOrders = new Map([...eveningRecords].map(([key, record]) => [key, currentEveningLines(record)]))
   const named = subscribers.filter(
     (subscriber) => clientKey(subscriber.name) === clientKeyValue && !subscriber.archivedAt,
   )
@@ -87,6 +99,7 @@ export async function readClientMonthOrders(
 
   const columns = new Map<string, MonthOrderColumn>()
   const days: MonthOrderDay[] = []
+  const changes: MonthOrderSheetChange[] = []
   const cards = named.map((card) => ({ id: card.id, address: card.address.trim() }))
 
   function remember(line: SubscriberProduct) {
@@ -98,7 +111,13 @@ export async function readClientMonthOrders(
     return key
   }
 
-  function pushDay(card: Subscriber, date: string, lines: SubscriberProduct[], keepEmpty = false) {
+  function pushDay(
+    card: Subscriber,
+    date: string,
+    lines: SubscriberProduct[],
+    keepEmpty = false,
+    baseline: SubscriberProduct[] = card.products,
+  ) {
     const quantities: Record<string, number> = {}
     for (const line of lines) {
       if (line.quantity <= 0) continue
@@ -112,6 +131,42 @@ export async function readClientMonthOrders(
       address: card.address.trim(),
       quantities,
     })
+    changes.push(
+      ...orderChanges(
+        card,
+        date,
+        eveningRecords.get(eveningOrderKey(card.id, date)),
+        corrections[date]?.[subscriptionStopId(card.id, date)],
+        baseline,
+      ),
+    )
+  }
+
+  function orderChanges(
+    card: Subscriber,
+    date: string,
+    record: EveningOrderRecord | undefined,
+    driverRows: Parameters<typeof slipChanges>[0],
+    standing: SubscriberProduct[],
+  ) {
+    const found: MonthOrderSheetChange[] = []
+    let previous = standing
+    for (const version of record?.versions ?? []) {
+      for (const text of describeQuantityChanges(previous, version.lines)) {
+        found.push({ day: date, address: card.address.trim(), text })
+      }
+      previous = version.lines
+    }
+    const current = deliveryDayLines(record ? currentEveningLines(record) : undefined, standing)
+    for (const change of slipChanges(driverRows, current, "main")) {
+      const next = change.nextName ? `${change.nextName} ${change.to}` : String(change.to)
+      found.push({
+        day: date,
+        address: card.address.trim(),
+        text: `${change.name} ${change.from} -> ${next}`,
+      })
+    }
+    return found
   }
 
   for (const card of named) {
@@ -119,7 +174,7 @@ export async function readClientMonthOrders(
       for (let date = from; date <= to; date = addDays(date, 1)) {
         const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
         if (lines.length === 0 || deliveryDayClosed(lines, date, closures) || dayIsPaused(card.pauses, date)) continue
-        pushDay(card, date, lines)
+        pushDay(card, date, lines, false, [])
       }
       continue
     }
@@ -139,7 +194,7 @@ export async function readClientMonthOrders(
       if (standing.has(date) || dayIsPaused(card.pauses, date)) continue
       const lines = eveningOrders.get(eveningOrderKey(card.id, date)) ?? []
       if (lines.length === 0 || deliveryDayClosed(lines, date, closures)) continue
-      pushDay(card, date, lines)
+      pushDay(card, date, lines, false, [])
     }
   }
 
@@ -157,5 +212,5 @@ export async function readClientMonthOrders(
   const suggestions = [...new Set(catalog.map((product) => product.name.trim()).filter(Boolean))].sort((left, right) =>
     left.localeCompare(right, "de"),
   )
-  return { ok: true, table: { columns: [...columns.values()], days, suggestions, subscribers: cards } }
+  return { ok: true, table: { columns: [...columns.values()], days, changes, suggestions, subscribers: cards } }
 }

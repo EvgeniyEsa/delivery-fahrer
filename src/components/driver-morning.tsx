@@ -71,7 +71,7 @@ export function DriverMorning({
 }) {
   const { t } = useDriverPhrase()
   const router = useRouter()
-  const [phase, setPhase] = useState<"check" | "open" | "closed">("check")
+  const [phase, setPhase] = useState<"open" | "closed">("open")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const [reading, setReading] = useState("")
@@ -120,16 +120,6 @@ export function DriverMorning({
   }
 
   if (phase === "closed") return children
-  if (phase === "check") {
-    return (
-      <>
-        <div className="invisible" aria-hidden="true">
-          {children}
-        </div>
-        <div className="fixed inset-0 z-[80] bg-black" />
-      </>
-    )
-  }
 
   return (
     <>

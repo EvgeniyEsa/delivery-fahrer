@@ -431,6 +431,10 @@ export function buildSummaryPdf(sheet: SummarySheet) {
   if (sheet.note) {
     y -= 30
     for (const line of wrap(sheet.note, 9, inner)) {
+      if (y < SHEET_MARGIN) {
+        flush()
+        y = paintHeader(SHEET_HEIGHT - SHEET_MARGIN)
+      }
       text(line, SHEET_MARGIN, y, 9, false, true)
       y -= 12
     }
@@ -513,6 +517,11 @@ function assemble(
 }
 
 function wrap(text: string, size: number, maxWidth: number) {
+  const lines = text.split("\n").flatMap((part) => wrapLine(part, size, maxWidth))
+  return lines.length > 0 ? lines : [""]
+}
+
+function wrapLine(text: string, size: number, maxWidth: number) {
   const words = text.split(/\s+/).filter(Boolean)
   const lines: string[] = []
   let current = ""
@@ -526,7 +535,7 @@ function wrap(text: string, size: number, maxWidth: number) {
     }
   }
   if (current) lines.push(current)
-  return lines.length > 0 ? lines : [""]
+  return lines
 }
 
 function textWidth(text: string, size: number) {

@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button"
 import { bakeriesInButtonOrder, bakeriesInLines, breadCanSlice, lineBakery, lineMatchesRoll, orderedBreadName } from "@/lib/delivery-bakeries"
 import { formatEuro } from "@/lib/invoice-math"
 import { OrderPrices } from "@/components/order-prices"
-import { formatOrderClock, splitPrintedOrder, type OrderVersion } from "@/lib/order-changes"
+import { formatOrderClock, orderChangeIsLate, splitPrintedOrder, type OrderVersion } from "@/lib/order-changes"
+import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
 
 type Roll = {
   id: string
@@ -40,6 +41,9 @@ export function B2bOrderForm({
   driverChanges = [],
   deliveryPrice = null,
   discountPercent = 0,
+  standingDelivery = true,
+  portalOrder = false,
+  nachbestellungLateNow = false,
   closedBakeries = [],
   closedMessages = {},
   initialBakery = "",
@@ -63,6 +67,9 @@ export function B2bOrderForm({
   driverChanges?: SlipChange[]
   deliveryPrice?: number | null
   discountPercent?: number
+  standingDelivery?: boolean
+  portalOrder?: boolean
+  nachbestellungLateNow?: boolean
   closedBakeries?: string[]
   closedMessages?: Record<string, string>
   initialBakery?: string
@@ -300,7 +307,20 @@ export function B2bOrderForm({
           </tbody>
         </table>
       </div>
-      <OrderPrices lines={lines} deliveryPrice={deliveryPrice} units={deliveryCount} discountPercent={discountPercent} />
+      <OrderPrices
+        lines={lines}
+        deliveryPrice={deliveryPrice}
+        units={deliveryCount}
+        discountPercent={discountPercent}
+        gebuehr={nachbestellungGebuehr({
+          hasLines: lines.length > 0,
+          late:
+            nachbestellungLateNow ||
+            history.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+          extraDay: !standingDelivery,
+          portalOrder,
+        })}
+      />
       {state?.ok ? (
         <p
           ref={notice}

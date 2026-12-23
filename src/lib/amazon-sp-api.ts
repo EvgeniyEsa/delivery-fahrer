@@ -2,12 +2,13 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { readStoredText, writeDataText } from "./stored-json.ts"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const ITEMS_OBJECT = "amazon-sp-order-items.json"
 
 const LWA_URL = "https://api.amazon.com/auth/o2/token"
-const CACHE_PATH = join(process.cwd(), "data", "amazon-sp-orders.json")
-const ITEMS_PATH = join(process.cwd(), "data", "amazon-sp-order-items.json")
+const CACHE_PATH = localDataPath("amazon-sp-orders.json")
+const ITEMS_PATH = localDataPath("amazon-sp-order-items.json")
 const CACHE_MS = 15 * 60 * 1000
 const DEFAULT_ENDPOINT = "https://sellingpartnerapi-eu.amazon.com"
 const DEFAULT_MARKETPLACE = "A1PA6795UKMFR9"
@@ -264,7 +265,7 @@ function readOrderCache(): { savedAt: number; orders: AmazonSpOrder[]; complete:
 }
 
 function writeOrderCache(cache: { savedAt: number; orders: AmazonSpOrder[]; complete: boolean }) {
-  mkdirSync(join(process.cwd(), "data"), { recursive: true })
+  mkdirSync(localDataDir(), { recursive: true })
   writeFileSync(CACHE_PATH, `${JSON.stringify(cache)}\n`)
 }
 
@@ -277,7 +278,7 @@ function itemLines(entry: unknown) {
 }
 
 function writeItemsCache(items: Record<string, AmazonSpOrderItem[]>) {
-  mkdirSync(join(process.cwd(), "data"), { recursive: true })
+  mkdirSync(localDataDir(), { recursive: true })
   const temporary = `${ITEMS_PATH}.tmp`
   writeFileSync(temporary, `${JSON.stringify({ items })}\n`)
   renameSync(temporary, ITEMS_PATH)

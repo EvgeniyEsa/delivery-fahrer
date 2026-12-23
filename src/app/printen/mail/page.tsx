@@ -15,7 +15,6 @@ import {
   forwardBody,
   forwardSubject,
   mailboxAddress,
-  mailboxPassword,
   mailList,
   mailUid,
   printenComposeHref,
@@ -26,7 +25,9 @@ import {
   replySubject,
   type MailList,
 } from "@/lib/mailbox"
-import { loadConversation, loadMailbox, rememberLocalSent, unseenCount } from "@/lib/mailbox-read"
+import { loadMailAddressHints } from "@/lib/mail-address-hints-load"
+import { loadConversation, loadOpenedLetter, openedMailboxView } from "@/lib/mailbox-read"
+import { lettersForTaras, tarasUnreadCount } from "@/lib/printen-mail"
 import { hasOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
 
@@ -72,13 +73,18 @@ async function PrintenMail({
   const composing = firstValue(params.compose) === "1"
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
-  if (list === "sent") await rememberLocalSent(PRINTEN_MAILBOX, process.env)
-  const [view, letters, unread] = await Promise.all([
-    loadMailbox(PRINTEN_MAILBOX, process.env, list),
+  const [conversation, hints] = await Promise.all([
     loadConversation(PRINTEN_MAILBOX, process.env, list),
-    unseenCount(PRINTEN_MAILBOX, mailboxPassword(PRINTEN_MAILBOX, process.env)),
+    composing ? loadMailAddressHints() : Promise.resolve([]),
   ])
-  const opened = (letters ?? []).find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
+  const view = await openedMailboxView(PRINTEN_MAILBOX, conversation, process.env)
+  const letters = conversation ? lettersForTaras(conversation) : null
+  const unread = conversation ? tarasUnreadCount(conversation) : null
+  let opened = (letters ?? []).find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
+  if (composing && opened) {
+    const openedLetter = await loadOpenedLetter(PRINTEN_MAILBOX, opened.uid, process.env, opened.folder ?? list)
+    if (openedLetter.ok) opened = { ...opened, body: openedLetter.body, attachments: openedLetter.attachments, attachmentsPending: false }
+  }
   const back = printenMailQuery(list)
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   return (
@@ -100,7 +106,7 @@ async function PrintenMail({
         <PrintenPortalNav active="mail" />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           <p className="text-sm text-muted-foreground">
-            Вся почта этого ящика. Копии писем Amazon уходят на {AMAZON_FORWARD_TO}.
+            Только почта Тараса на {mailboxAddress(PRINTEN_MAILBOX)}. Остальная почта — в админке. Копии писем Amazon уходят на {AMAZON_FORWARD_TO}.
           </p>
           <p
             className={
@@ -158,6 +164,7 @@ async function PrintenMail({
                       : replyBody(opened.body)
                     : ""
                 }
+                hints={hints}
               />
             ) : null}
           </MailPane>

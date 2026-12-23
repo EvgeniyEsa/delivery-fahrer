@@ -1,3 +1,4 @@
+import { NotePhoto } from "@/components/note-photo"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { listBakeryNotes, type BakeryNote } from "@/lib/bakery-notes"
 import { formatDeliveryDay } from "@/lib/delivery-date"
@@ -48,20 +49,14 @@ function NoteRow({ bakery, photos }: { bakery: DriverBakery; photos: BakeryNote[
       <p className="text-sm">{LABEL[bakery]}</p>
       <div className="flex gap-2 overflow-x-auto">
         {photos.map((note) => (
-          <a
+          <NotePhoto
             key={note.src}
-            href={note.src}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block w-28 shrink-0"
-          >
-            <img
-              src={note.src}
-              alt={`${LABEL[bakery]}, ${note.label}`}
-              className="h-28 w-28 rounded-md object-cover ring-1 ring-foreground/10"
-            />
-            <span className="mt-1 block text-xs text-muted-foreground">{note.label}</span>
-          </a>
+            src={note.src}
+            alt={`${LABEL[bakery]}, ${note.label}`}
+            caption={note.label}
+            closeLabel="Закрыть"
+            imageClassName="h-28 w-28 rounded-md object-cover ring-1 ring-foreground/10"
+          />
         ))}
       </div>
     </div>

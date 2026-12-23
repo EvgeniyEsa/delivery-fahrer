@@ -15,7 +15,7 @@ export default function PrintenProfitPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Прибыль Printen</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Второе направление фирмы. Чистая прибыль — это доходы, включая сохранённый документ Amazon, минус закупки у пекарен и расходы.
+          Второе направление фирмы. Чистая прибыль — заказы Amazon минус закупки и расходы колонки Brötli Printen.
         </p>
       </div>
       <Suspense fallback={<p className="text-sm text-muted-foreground">Считаем…</p>}>

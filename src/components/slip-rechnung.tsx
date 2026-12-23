@@ -10,10 +10,12 @@ export function SlipRechnung({
   from,
   to,
   nextNumber,
+  manualNumber = false,
 }: {
   from: string
   to: string
   nextNumber: string
+  manualNumber?: boolean
 }) {
   const [invoice, setInvoice] = useState<Invoice | null>(null)
 
@@ -24,6 +26,7 @@ export function SlipRechnung({
         from={from}
         to={to}
         nextNumber={nextNumber}
+        manualNumber={manualNumber}
         onCreated={setInvoice}
       />
       {invoice ? <InvoiceDocument invoice={invoice} /> : null}

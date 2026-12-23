@@ -2,7 +2,9 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { logoutPrinten } from "@/app/printen/actions"
+import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
 import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
+import { amazonOrdersTotal } from "@/lib/amazon-sp-order-view"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
 import { PrintenPortalNav } from "@/components/printen-portal-nav"
 import { PrintenLoginForm } from "@/components/printen-login-form"
@@ -10,8 +12,12 @@ import { PrintenOrders } from "@/components/printen-orders"
 import { orderPrintenRows, readPrintenItemOrder } from "@/lib/printen-day-orders"
 import { omitHiddenPrinten, readHiddenPrinten } from "@/lib/printen-hidden"
 import { applyPrintenNames, readPrintenNames } from "@/lib/printen-names"
-import { ledgerStock, ledgerTotals, listLedgerEntries } from "@/lib/printen-ledger"
-import { loadPrintenProfit } from "@/lib/printen-profit"
+import { listAuszugLines } from "@/lib/finance-auszug-store"
+import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
+import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
+import { amazonSaleLines } from "@/lib/printen-profit"
+import { expandBakeryReceipts } from "@/lib/receipt-split-store"
+import { listReceipts } from "@/lib/receipt-store"
 import { printenPickup } from "@/lib/printen-pickup"
 import { HEIDBUCHEL_PRICES } from "@/lib/printen-prices"
 import { listPrintenPhotoStamps } from "@/lib/printen-photos"
@@ -49,21 +55,24 @@ async function PrintenBody({
     )
   }
 
-  const entries = (await listLedgerEntries())
+  const ledger = await listLedgerEntries()
+  const receipts = await expandBakeryReceipts(await listReceipts())
+  const entries = printenFinanceEntries(await listAuszugLines(), receipts)
     .map((item, index) => ({ item, index }))
     .sort((left, right) => right.item.sort.localeCompare(left.item.sort) || left.index - right.index)
     .map(({ item }) => item)
-  const totals = ledgerTotals(entries)
-  const profit = await loadPrintenProfit()
+  const totals = printenFinanceTotals(entries)
   const itemOrder = await readPrintenItemOrder()
   const names = await readPrintenNames()
   const stock = orderPrintenRows(
-    omitHiddenPrinten(applyPrintenNames(ledgerStock(entries), names), await readHiddenPrinten()),
+    omitHiddenPrinten(applyPrintenNames(ledgerStock(ledger), names), await readHiddenPrinten()),
     itemOrder,
   )
   const params = await searchParams
   const requested = params.kunde ? "bestellungen" : params.tab
   const tab = TABS.find((item) => item === requested) ?? "bestellungen"
+  const amazonOrders = tab === "amazon" ? null : await loadAmazonSpOrders()
+  const amazonSales = amazonOrders?.ok ? amazonOrdersTotal(amazonOrders.orders) : 0
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8">
@@ -91,9 +100,12 @@ async function PrintenBody({
         stock={stock}
         purchases={totals.purchases}
         expenses={totals.expenses}
-        sales={profit.amazonTurnover}
-        netProfit={profit.profit}
-        saleRows={profit.saleLines}
+        sales={amazonSales}
+        amazonOrders={amazonOrders?.ok ? amazonOrders.orders : []}
+        receiptVatRows={receipts}
+        vatYear={printenVatYear()}
+        netProfit={printenAccountProfit(amazonSales, totals.spent)}
+        saleRows={amazonSaleLines()}
         spent={totals.spent}
         prices={HEIDBUCHEL_PRICES}
         pickup={orderPrintenRows(printenPickup(stock), itemOrder)}

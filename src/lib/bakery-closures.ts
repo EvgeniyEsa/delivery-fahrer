@@ -6,6 +6,7 @@ import { cache } from "react"
 import { bakeryCodeForArticle, splitProductArticle, type BakeryCode } from "@/lib/product-article"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 import type { Subscriber, SubscriberProduct } from "@/lib/subscriber-types"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type { BakeryCode }
 
@@ -53,7 +54,7 @@ const CLOSURE_DAYS: Array<{ month: number; day: number; closed: BakeryCode[] }> 
   { month: 12, day: 27, closed: ["H"] },
 ]
 
-const FILE = path.join(process.cwd(), "data", "bakery-closures.json")
+const FILE = localDataPath("bakery-closures.json")
 const OBJECT = "bakery-closures.json"
 const BAKERY_CODES: BakeryCode[] = ["H", "M", "K"]
 

@@ -3,8 +3,9 @@ import path from "node:path"
 
 import { driverPreview, previewName } from "@/lib/data-scope"
 import { keptDeliveryTime } from "@/lib/driver-time"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "delivery-log.json")
+const FILE = localDataPath("delivery-log.json")
 const BUCKET = "delivery-log"
 const OBJECT = "times.json"
 

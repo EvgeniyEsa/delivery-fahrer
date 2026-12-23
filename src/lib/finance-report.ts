@@ -76,7 +76,8 @@ export function germanParty(party: string) {
 }
 
 export const FINANCE_YEARS = [2023, 2024, 2025, 2026] as const
-export const FINANCE_DEFAULT_YEAR = 2025
+export const FINANCE_DEFAULT_YEAR = 2026
+export const FINANCE_YEAR_COOKIE = "finance-year"
 
 export function periodYear(year: number): FinancePeriod {
   return { from: `${year}-01-01`, to: `${year}-12-31` }
@@ -85,6 +86,18 @@ export function periodYear(year: number): FinancePeriod {
 export function selectedFinanceYear(value: string | undefined) {
   const year = Number(value)
   return (FINANCE_YEARS as readonly number[]).includes(year) ? year : FINANCE_DEFAULT_YEAR
+}
+
+export function rememberedFinanceYear(value: string | undefined, stored: string | undefined) {
+  const year = Number(value)
+  if ((FINANCE_YEARS as readonly number[]).includes(year)) return year
+  const saved = Number(stored)
+  if ((FINANCE_YEARS as readonly number[]).includes(saved)) return saved
+  return FINANCE_DEFAULT_YEAR
+}
+
+export function financeYearCookie(year: number) {
+  return `${FINANCE_YEAR_COOKIE}=${year}; Path=/; Max-Age=31536000; SameSite=Lax`
 }
 
 export function financeReport(entries: readonly FinanceEntry[], period: FinancePeriod): FinanceReport {

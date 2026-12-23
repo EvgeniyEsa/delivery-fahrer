@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
-import { removeB2cAccess, saveB2cAccess } from "@/app/(dashboard)/b2c-access/actions"
+import { removeB2cAccess, removeB2cFromAbo, saveB2cAccess } from "@/app/(dashboard)/b2c-access/actions"
 import { B2bPasswordBoard, type B2bAccessClient } from "@/components/b2b-password-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -10,6 +10,7 @@ import { aboTokenFor } from "@/lib/abo-cabinet"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
 import { listB2bPasswords } from "@/lib/b2b-passwords"
 import { bakeryFromStore, readCabinetBakeries } from "@/lib/cabinet-bakery"
+import { guideFromStore, readCabinetGuides } from "@/lib/cabinet-guide"
 import { customerOrigin } from "@/lib/public-origin"
 import { HUBSPOT_CONTACTS } from "@/lib/hubspot-contacts"
 import { isImportedShopifyClient } from "@/lib/shopify-clients"
@@ -38,10 +39,11 @@ export default function B2cAccessPage() {
 
 async function AccessBoard() {
   await connection()
-  const [subscribers, passwords, bakeries] = await Promise.all([
+  const [subscribers, passwords, bakeries, guides] = await Promise.all([
     listSubscribers(),
     listB2bPasswords(),
     readCabinetBakeries(),
+    readCabinetGuides(),
   ])
   const origin = await customerOrigin()
   const rows = cabinetRows(
@@ -53,6 +55,7 @@ async function AccessBoard() {
     ),
     passwords,
     bakeries,
+    guides,
     origin,
   )
   const directory = [
@@ -66,6 +69,7 @@ async function AccessBoard() {
       ),
       passwords,
       bakeries,
+      guides,
       origin,
       (group) =>
         [
@@ -93,13 +97,22 @@ async function AccessBoard() {
     return <p className="text-sm text-muted-foreground">Активных абонентов B2C нет.</p>
   }
 
-  return <B2bPasswordBoard clients={rows} directory={directory} saveAccess={saveB2cAccess} removeAccess={removeB2cAccess} />
+  return (
+    <B2bPasswordBoard
+      clients={rows}
+      directory={directory}
+      saveAccess={saveB2cAccess}
+      removeAccess={removeB2cAccess}
+      removeFromAbo={removeB2cFromAbo}
+    />
+  )
 }
 
 function cabinetRows(
   clients: Subscriber[],
   passwords: Awaited<ReturnType<typeof listB2bPasswords>>,
   bakeries: Awaited<ReturnType<typeof readCabinetBakeries>>,
+  guides: Awaited<ReturnType<typeof readCabinetGuides>>,
   origin: string,
   noteFor: (group: Subscriber[]) => string = () => "",
 ) {
@@ -134,7 +147,7 @@ function cabinetRows(
         password: access?.password ?? "",
         hasPassword: Boolean(access),
         href: token ? `${origin}/abo/${token}` : `${origin}/order/login`,
-        guide: b2cGuide(canonical.id),
+        guide: guideFromStore(guides, group.map((client) => client.id), b2cGuide(canonical.id)),
         bakery: bakeryFromStore(bakeries, group.map((client) => client.id)),
         ready,
         stamp,

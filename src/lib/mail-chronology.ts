@@ -116,6 +116,15 @@ export function threadsForFolder<T extends { folder?: "inbox" | "sent" }>(
   return threads.filter((thread) => thread.letters.some((letter) => letterFolder(letter) === list))
 }
 
+export function visibleThreadLetters<T>(letters: T[], expanded: boolean) {
+  if (expanded || letters.length <= 1) return letters
+  return letters.slice(0, 1)
+}
+
+export function threadHasHiddenLetters(letters: unknown[], expanded: boolean) {
+  return !expanded && letters.length > 1
+}
+
 export function groupLettersByCorrespondent<T extends { at: number; date: string; from: string; to: string }>(
   letters: T[],
   party: "from" | "to",

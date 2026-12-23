@@ -2,8 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "cancelled-orders.json")
+const FILE = localDataPath("cancelled-orders.json")
 
 export type CancelledOrders = {
   ids: string[]

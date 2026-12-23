@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import { DRIVER_SCROLL, driverScrollTarget, goScroll } from "./driver-scroll.ts"
@@ -22,6 +23,7 @@ describe("driver action scroll", () => {
   it("prefers Go while both buttons are present", () => {
     assert.equal(driverScrollTarget(true, true), "go")
   })
+
 
   it("uses an ordinary scroll for a card with one item", () => {
     const plan = goScroll({
@@ -67,6 +69,14 @@ describe("driver action scroll", () => {
     if (plan.kind !== "center-go") return
     assert.equal(plan.top, 82)
     assert.equal(40 - (plan.top - 50), 8)
+  })
+
+  it("leaves delivered stops in the driver list for scrolling back", () => {
+    const list = readFileSync(new URL("../components/driver-list.tsx", import.meta.url), "utf8")
+    const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8")
+    assert.match(list, /stop-done opacity-100 border-0/)
+    assert.doesNotMatch(css, /data-driver-stop-row[^{]*display:\s*none/)
+    assert.match(css, /details\.stop-done/)
   })
 
   it("does not specially center a short card that has several items", () => {

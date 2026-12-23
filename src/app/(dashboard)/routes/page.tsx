@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { DeliveryPlanner } from "@/components/delivery-planner"
@@ -9,7 +10,8 @@ import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { dayIsPaused } from "@/lib/subscription-pause"
 import { currentEveningLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
-import { listOrdersByIds, listPlannableOrders, type PlannableOrder } from "@/lib/orders"
+import { listDeliveredOrders, listOrdersByIds, listPlannableOrders, type PlannableOrder } from "@/lib/orders"
+import { deliveredOrdersMissingFromRoute } from "@/lib/route-delivered-orders"
 import { pickupStops } from "@/lib/partner-stops"
 import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
 import { describeProduct } from "@/lib/product-article"
@@ -19,9 +21,12 @@ import { readPostalIds } from "@/lib/postal-shipments"
 import { readSkippedTourOrders } from "@/lib/skipped-tour-orders"
 import { readMapboxUsage } from "@/lib/mapbox-usage"
 import { readRoutePlans } from "@/lib/route-plan-store"
+import { chosenRouteDay, ordersOnRouteDay, routeDayCounts } from "@/lib/route-day-load"
 import { refundedShopifyIds } from "@/lib/shopify"
 import { subscriptionStopId, subscriptionStops } from "@/lib/route-stops"
 import { listLocatedSubscribers } from "@/lib/subscribers"
+import { todayInBerlin } from "@/lib/delivery-date"
+import { requireOfficeSession } from "@/lib/office-session"
 import type { Subscriber } from "@/lib/subscriber-types"
 
 export const metadata: Metadata = {
@@ -53,6 +58,8 @@ async function PlannerSection({
 }: {
   searchParams: Promise<{ day?: string | string[] }>
 }) {
+  await connection()
+  await requireOfficeSession()
   const { day } = await searchParams
   const initialDay = Array.isArray(day) ? day[0] ?? "" : day ?? ""
   const [orders, subscribers, partners, eveningRecords, portals, savedPlans, postalIds, skipped, cancelled, mapboxUsage] = await Promise.all([
@@ -81,6 +88,13 @@ async function PlannerSection({
   const deliveredOnRoute = (
     await listOrdersByIds(plannedOrderIds.filter((id) => !openIds.has(id) && !skippedIds.has(id) && !cancelledIds.has(id)))
   ).filter((order) => !refundedShopify.has(order.shopifyOrderId))
+  const deliveredExtraRows = deliveredOrdersMissingFromRoute(
+    await listDeliveredOrders(),
+    new Set([...openIds, ...deliveredOnRoute.map((order) => order.id)]),
+    new Set([...skippedIds, ...cancelledIds]),
+  )
+  const refundedExtras = await refundedIdsOf(deliveredExtraRows)
+  const deliveredExtras = deliveredExtraRows.filter((order) => !refundedExtras.has(order.shopifyOrderId))
   const eveningOrders = new Map(
     [...eveningRecords].map(([key, record]) => [key, currentEveningLines(record)]),
   )
@@ -96,27 +110,37 @@ async function PlannerSection({
     (order) => !skippedIds.has(order.id) && !cancelledIds.has(order.id) && !refundedShopify.has(order.shopifyOrderId),
   )
   const refundedIds = orders.flatMap((order) => (refundedShopify.has(order.shopifyOrderId) ? [order.id] : []))
-  const days = [
-    ...tourOrders.map((order) => order.deliveryDate ?? ""),
-    ...subscriptions.map((stop) => stop.deliveryDate ?? ""),
+  const plannerOrders = [
+    ...tourOrders,
+    ...deliveredOnRoute,
+    ...deliveredExtras,
+    ...subscriptions,
   ]
+  const dayCounts = routeDayCounts(plannerOrders, new Set(postalIds))
+  const openDay = chosenRouteDay(
+    dayCounts.map(([date]) => date).filter(Boolean),
+    initialDay,
+    todayInBerlin(),
+  )
+  const dayOrders = ordersOnRouteDay(plannerOrders, openDay)
+  const dayPlan = openDay && savedPlans[openDay] ? { [openDay]: savedPlans[openDay] } : {}
   return (
     <>
     {mapboxUsage.warning ? (
       <p className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">{mapboxUsage.warning}</p>
     ) : null}
     <DeliveryPlanner
+      key={openDay}
       orders={[
-        ...tourOrders,
-        ...deliveredOnRoute,
-        ...subscriptions,
-        ...pickupStops(partners, days),
+        ...dayOrders,
+        ...pickupStops(partners, openDay ? [openDay] : []),
       ]}
+      days={dayCounts}
       mapboxToken={mapboxToken}
-      savedPlans={savedPlans}
+      savedPlans={dayPlan}
       postalIds={postalIds}
       refundedIds={refundedIds}
-      initialDay={initialDay}
+      initialDay={openDay}
     />
     </>
   )

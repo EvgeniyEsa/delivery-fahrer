@@ -3,10 +3,17 @@ import Link from "next/link"
 import { ChevronDown } from "lucide-react"
 
 import { BakeryNoteCamera } from "@/components/bakery-note-camera"
+import { DeliveryProofCamera } from "@/components/delivery-proof-camera"
+import { DriverOnboard } from "@/components/driver-onboard"
+import type { DeliveryProof } from "@/lib/delivery-proof"
 import { PostalTicketButton } from "@/components/postal-ticket-button"
+import { DriverCollectCards, DriverCustomerGoods } from "@/components/driver-customer-goods"
+import { DriverStopMap } from "@/components/driver-stop-map"
+import { DriverStopStack } from "@/components/driver-stop-stack"
 import { MapGo } from "@/components/map-go"
 import type { BakeryNote } from "@/lib/bakery-notes"
 import { CollectedGoods, CustomerStopActions, PackedLine, PackingStart } from "@/components/collected-goods"
+import { DeliveredTime } from "@/components/confirm-stop-button"
 import { TourSync } from "@/components/tour-sync"
 import { StableDetails } from "@/components/stable-details"
 import { DriverFinishProvider, FinishBody, FinishStatus, HomeLeg } from "@/components/driver-cheer"
@@ -45,6 +52,7 @@ export async function DriverList({
   dayLabel,
   stops,
   notes,
+  proofs,
   tickets,
   home,
   previousHref,
@@ -63,6 +71,7 @@ export async function DriverList({
   dayLabel: string
   stops: DriverStop[]
   notes: BakeryNote[]
+  proofs: Record<string, DeliveryProof>
   tickets: Record<string, string>
   home: DriverHome
   previousHref: string | null
@@ -107,7 +116,7 @@ export async function DriverList({
       }))}
     >
     <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
+      <div data-driver-chrome="" className="flex items-center gap-2">
         <DriverDaySwitch href={previousHref} direction="back" label={text("back")} />
         <div className="min-w-0 flex-1 text-center">
           <p className="text-base font-semibold leading-tight">{dayLabel}</p>
@@ -121,19 +130,36 @@ export async function DriverList({
         </div>
         <DriverDaySwitch href={nextHref} direction="forward" label={text("forward")} />
       </div>
-      {review ? <PastDayCard review={review} locale={locale} text={text} /> : null}
-      <TourSync day={day} />
+      {review ? (
+        <div data-driver-chrome="">
+          <PastDayCard review={review} locale={locale} text={text} />
+        </div>
+      ) : null}
+      <div data-driver-chrome="">
+        <TourSync day={day} />
+      </div>
       <FinishBody>
-      <DriverBasket day={day} editable={basket.editable} items={basket.items} saved={basket.saved} charge={basket.charge} />
-      <PrintenButton missing={printenMissing} day={day} text={text} />
-      {path.length > 1 ? <DriverOverview points={points} path={path} /> : null}
+      <div data-driver-chrome="">
+        <DriverBasket day={day} editable={basket.editable} items={basket.items} saved={basket.saved} charge={basket.charge} />
+      </div>
+      <div data-driver-chrome="">
+        <PrintenButton missing={printenMissing} day={day} text={text} />
+      </div>
+      {path.length > 1 ? (
+        <div data-driver-chrome="">
+          <DriverOverview points={points} path={path} />
+        </div>
+      ) : null}
       {error ? (
-        <p className="rounded-xl bg-destructive/10 px-4 py-3 text-base text-destructive">{error}</p>
+        <p data-driver-chrome="" className="rounded-xl bg-destructive/10 px-4 py-3 text-base text-destructive">{error}</p>
       ) : null}
       {routeStops.length === 0 && postalStops.length === 0 ? (
-        <p className="rounded-2xl bg-card px-4 py-8 text-center text-lg ring-1 ring-foreground/10">
-          {text("noStops")}
-        </p>
+        <>
+          <DriverOnboard empty />
+          <p data-driver-chrome="" className="rounded-2xl bg-card px-4 py-8 text-center text-lg ring-1 ring-foreground/10">
+            {text("noStops")}
+          </p>
+        </>
       ) : (
         <CollectedGoods
           day={day}
@@ -147,11 +173,15 @@ export async function DriverList({
             done: isDone(stop),
           }))}
         >
-        <PackingStart />
+        <div data-driver-chrome="">
+          <PackingStart />
+        </div>
+        <DriverOnboard />
         <DriverSearch>
-        <ul className="flex flex-col gap-1">
+        <DriverCollectCards />
+        <ul data-driver-stops="" className="flex flex-col gap-1">
           {postalStops.map((stop) => (
-            <li key={stop.id}>
+            <li key={stop.id} data-driver-stop-row="">
               <article className="rounded-lg bg-[#FFCC00] px-3 py-2 text-neutral-950 ring-1 ring-black/10">
                 <p className="text-xs font-semibold uppercase tracking-wide">{text("postal")}</p>
                 <p className="truncate text-sm font-medium">
@@ -184,9 +214,22 @@ export async function DriverList({
               ? ""
               : String(routeStops.slice(0, index).filter((item) => !isSelf(item)).length + 1)
             return (
-              <li key={stop.id}>
+              <li key={stop.id} data-driver-stop-row="">
+                <DriverStopStack
+                  map={
+                    delivered || own || (isPickup(stop) && stop.bakery) ? null : (
+                      <DriverStopMap
+                        stopId={stop.id}
+                        label={place}
+                        title={stop.customer}
+                        detail={stop.address}
+                        latitude={stop.latitude}
+                        longitude={stop.longitude}
+                      />
+                    )
+                  }
+                  card={
                 <StableDetails
-                  name="stops"
                   data-stop-id={stop.id}
                   data-items={goodsOnCard(stop.items)}
                   data-pickup={isPickup(stop) ? stop.bakery : undefined}
@@ -201,31 +244,43 @@ export async function DriverList({
                         }
                   }
                   className={cn(
-                    "group rounded-lg px-3 py-1.5 ring-1 ring-foreground/10",
+                    "group rounded-lg px-3 py-1.5",
                     own
                       ? "bg-card ring-2 ring-foreground/30"
                       :                     cardFill
                         ? "text-neutral-950 group-open:bg-card group-open:[background-image:none]"
                         : cardBakery
-                          ? cn(BAKERY_COLOR[cardBakery], "text-neutral-950")
+                          ? cn(delivered ? BAKERY_COLOR[cardBakery] : DRIVER_OPEN_COLOR[cardBakery], "text-neutral-950")
                           : "bg-card",
                     late === "all" && "late-all",
                     late === "half" && "late-half",
                     "scroll-mt-12",
-                    delivered && "opacity-60 data-[hit=true]:opacity-100",
+                    delivered
+                      ? "stop-done opacity-100 border-0"
+                      : "stop-open border border-black",
                     "data-[hit=true]:ring-2 data-[hit=true]:ring-amber-600 data-[dim=true]:opacity-40",
                   )}
                 >
-                  <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center gap-3 group-open:items-start [&::-webkit-details-marker]:hidden">
                     <span className="w-6 shrink-0 text-sm tabular-nums text-muted-foreground">
                       {place}
                     </span>
-                    <span dir="auto" className="min-w-0 flex-1 truncate text-sm font-bold">
-                      {stop.customer}
-                      {own ? (
-                        <span className="font-normal text-muted-foreground">
-                          {" "}
-                          {stop.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")}
+                    <span dir="auto" className="flex min-w-0 flex-1 items-center gap-2 text-sm font-bold group-open:items-start">
+                      <span className="min-w-0 truncate group-open:overflow-visible group-open:whitespace-normal group-open:break-words">
+                        {stop.customer}
+                        {own ? (
+                          <span className="font-normal text-muted-foreground">
+                            {" "}
+                            {stop.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")}
+                          </span>
+                        ) : null}
+                      </span>
+                      {stop.newCustomer ? (
+                        <span
+                          data-new-customer=""
+                          className="shrink-0 rounded-md bg-amber-400 px-1.5 py-0.5 text-xs font-bold uppercase tracking-wide text-neutral-950"
+                        >
+                          {text("newCustomer")}
                         </span>
                       ) : null}
                     </span>
@@ -240,13 +295,13 @@ export async function DriverList({
                       </span>
                     ) : null}
                     {delivered ? (
-                      <span className="max-w-40 shrink-0 text-right text-xs text-muted-foreground">
-                        {stop.deliveredAt
-                          ? formatDriverTime(stop.deliveredAt, locale)
-                          : isPickup(stop)
-                            ? text("pickedUp")
-                            : text("delivered")}
-                      </span>
+                      stop.deliveredAt ? (
+                        <DeliveredTime at={stop.deliveredAt} locale={locale} />
+                      ) : (
+                        <span className="max-w-40 shrink-0 text-right text-xs text-muted-foreground">
+                          {isPickup(stop) ? text("pickedUp") : text("delivered")}
+                        </span>
+                      )
                     ) : null}
                     <ChevronDown
                       className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
@@ -254,14 +309,26 @@ export async function DriverList({
                     />
                   </summary>
                   <div className="mt-2 border-t pt-2">
-                    <CustomerNote note={stop.note} fresh={stop.noteFromSite} label={text("customerNote")} />
-                    <p dir="auto" className="text-xl font-bold leading-snug">
+                    <div data-stop-note="">
+                      <CustomerNote note={stop.note} fresh={stop.noteFromSite} label={text("customerNote")} />
+                    </div>
+                    <p data-stop-address="" dir="auto" className="text-xl font-bold leading-snug">
                       {stop.address === "Адрес не указан" ? text("addressMissing") : stop.address}
                     </p>
+                    {stop.newCustomer ? (
+                      <p data-new-customer-hint="" className="mt-2 rounded-md bg-amber-100 px-2 py-1.5 text-sm font-semibold text-neutral-950">
+                        {text("newCustomerHint")}
+                      </p>
+                    ) : null}
                     {stop.deliveredAt ? (
                       <p className="mt-1 text-sm">
                         {isPickup(stop) ? text("pickedUp") : text("delivered")}{" "}
                         {formatDriverTime(stop.deliveredAt, locale)}
+                      </p>
+                    ) : null}
+                    {stop.approachNote ? (
+                      <p data-approach-note="" className="mt-1 text-sm">
+                        {stop.approachNote}
                       </p>
                     ) : null}
                     {own ? (
@@ -286,29 +353,43 @@ export async function DriverList({
                         }
                       />
                     ) : (
-                      <StopItems
-                        items={stop.items}
-                        stopId={stop.id}
-                        tintRows={!cardBakery}
-                        fallbackBakery={cardBakery}
-                        text={text}
-                      />
+                      <DriverCustomerGoods
+                        after={
+                          delivered || own || (isPickup(stop) && stop.bakery) ? null : (
+                            <CustomerStopActions
+                              stopId={stop.id}
+                              bakeries={pickupBakeries(stop.items)}
+                              itemKeys={packItemKeys(stop.items, cardBakery)}
+                              destination={mapDestination(stop)}
+                              latitude={stop.latitude}
+                              longitude={stop.longitude}
+                              day={day}
+                              shopify={stop.canComplete}
+                              confirmLabel={text("confirm")}
+                            />
+                          )
+                        }
+                      >
+                        <StopItems
+                          items={stop.items}
+                          stopId={stop.id}
+                          tintRows={!cardBakery}
+                          fallbackBakery={cardBakery}
+                          text={text}
+                        />
+                      </DriverCustomerGoods>
                     )}
-                    {delivered || own || (isPickup(stop) && stop.bakery) ? null : (
-                      <CustomerStopActions
-                        stopId={stop.id}
-                        bakeries={pickupBakeries(stop.items)}
-                        itemKeys={packItemKeys(stop.items, cardBakery)}
-                        destination={mapDestination(stop)}
-                        latitude={stop.latitude}
-                        longitude={stop.longitude}
+                    {own || (isPickup(stop) && stop.bakery) ? null : (
+                      <DeliveryProofCamera
                         day={day}
-                        shopify={stop.canComplete}
-                        confirmLabel={text("confirm")}
+                        stopId={stop.id}
+                        savedSrc={proofs[stop.id]?.src ?? ""}
                       />
                     )}
                   </div>
                 </StableDetails>
+                  }
+                />
               </li>
             )
           })}
@@ -525,6 +606,12 @@ function CustomerNote({ note, fresh, label }: { note: string; fresh?: boolean; l
       {text}
     </p>
   )
+}
+
+const DRIVER_OPEN_COLOR: Record<DriverBakery, string> = {
+  Heidbüchel: "bg-[#ffe08a]",
+  Moss: "bg-[#b7e4a4]",
+  Kockartz: "bg-[#ddb07a]",
 }
 
 const BAKERY_HEX: Record<DriverBakery, string> = {

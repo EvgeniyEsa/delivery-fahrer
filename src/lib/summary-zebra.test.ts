@@ -29,11 +29,14 @@ describe("summary zebra rows", () => {
       "src/components/order-summary.tsx",
       "src/components/driver-prefs.tsx",
       "src/components/month-order-table.tsx",
-      "src/components/receipt-inbox.tsx",
+      "src/components/auszug-inbox.tsx",
       "src/app/(dashboard)/finance/page.tsx",
+      "src/components/finance-amazon-result.tsx",
+      "src/components/amazon-order-table.tsx",
       "src/components/orders-table.tsx",
       "src/components/subscriber-board.tsx",
       "src/components/exceptions-board.tsx",
+      "src/components/profit-quarter-view.tsx",
     ]
     for (const file of files) {
       assert.match(read(file), new RegExp(SUMMARY_ZEBRA), file)

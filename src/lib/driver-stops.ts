@@ -2,6 +2,7 @@ import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
 import { dayIsPaused } from "@/lib/subscription-pause"
 import { listDeliveryTimes } from "@/lib/delivery-log"
+import { listDeliveryReasons } from "@/lib/delivery-reasons"
 import { currentEveningLines, deliveryDayLines, eveningOrderKey, listEveningOrderRecords } from "@/lib/evening-orders"
 import { readDriverHome, type DriverHome } from "@/lib/driver-home"
 import { driverNote } from "@/lib/driver-note"
@@ -31,7 +32,16 @@ import { readSkippedTourOrders } from "@/lib/skipped-tour-orders"
 import { readRoutePlans } from "@/lib/route-plan-store"
 import { subscriptionStops } from "@/lib/route-stops"
 import { getShopifyOrderItems, refundedShopifyIds, type ShopifyOrderItem } from "@/lib/shopify"
+import {
+  readStoredShopifyFacts,
+  readStoredShopifyItems,
+  storedFactsFor,
+  storedItemsFor,
+  writeStoredShopifyItems,
+} from "@/lib/shopify-facts-store"
 import { listSubscribers } from "@/lib/subscribers"
+import { customerVisitCount, isNewCustomer, type CustomerVisit } from "@/lib/customer-order-mark"
+import { tarasStopId, withTarasStop } from "@/lib/taras-stop"
 import type { OrderStatus } from "@/lib/mock-orders"
 
 export type DriverItem = {
@@ -57,11 +67,13 @@ export type DriverStop = {
   noteFromSite?: boolean
   status: OrderStatus
   deliveredAt: string | null
+  approachNote?: string
   canComplete: boolean
   bakery: DriverBakery | ""
   items: DriverItem[]
   deliveryPrice: number | null
   postal?: boolean
+  newCustomer?: boolean
 }
 
 const SUBSCRIPTION_ID = /^sub:([^:]+):/
@@ -109,23 +121,31 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
 
   const skippedIds = new Set(skipped.ids)
   const cancelledIds = new Set(cancelled.ids)
+  const plannedIds = new Set(savedPlans[day]?.stopIds ?? [])
   const dated = orders.filter(
-    (order) => order.deliveryDate === day && !skippedIds.has(order.id) && !cancelledIds.has(order.id),
+    (order) =>
+      (order.deliveryDate === day || (!order.deliveryDate && plannedIds.has(order.id))) &&
+      !skippedIds.has(order.id) &&
+      !cancelledIds.has(order.id),
   )
+  const shopifyIds = dated.flatMap((order) => (order.shopifyOrderId ? [order.shopifyOrderId] : []))
   let refunded = new Set<string>()
   try {
-    refunded = await refundedShopifyIds(dated.flatMap((order) => (order.shopifyOrderId ? [order.shopifyOrderId] : [])))
+    refunded = await refundedShopifyIds(shopifyIds)
   } catch (error) {
     console.error("[shopify refund]", error instanceof Error ? error.message : error)
+    const facts = storedFactsFor(await readStoredShopifyFacts(), shopifyIds)
+    refunded = new Set([...facts].flatMap(([id, fact]) => (fact.refunded ? [id] : [])))
   }
   const todayOrders = dated.filter((order) => !refunded.has(order.shopifyOrderId))
+  const todayShopifyIds = todayOrders.flatMap((order) => (order.shopifyOrderId ? [order.shopifyOrderId] : []))
   let shopifyItems = new Map<string, ShopifyOrderItem[]>()
   try {
-    shopifyItems = await getShopifyOrderItems(
-      todayOrders.flatMap((order) => (order.shopifyOrderId ? [order.shopifyOrderId] : [])),
-    )
+    shopifyItems = await getShopifyOrderItems(todayShopifyIds)
+    void writeStoredShopifyItems(shopifyItems)
   } catch (error) {
     console.error("[driver items]", error instanceof Error ? error.message : error)
+    shopifyItems = storedItemsFor(await readStoredShopifyItems(), todayShopifyIds)
   }
 
   function itemsFor(
@@ -328,12 +348,77 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
   const route = saved
     ? orderBySavedPlan(driving, saved.stopIds)
     : await arrangeDriverRoute(driving, home)
-  if (!options?.includePostal) return withBasket(route)
+  const visits = customerVisits(orders, subscribers, cancelledIds, skippedIds)
+  const tarasAt = deliveredAt.get(tarasStopId(day)) ?? null
+  if (!options?.includePostal) {
+    return withApproachNotes(withBasket(withOrderMarks(withTarasStop(route, day, tarasAt) as DriverStop[], visits, day)))
+  }
   const seen = new Set(route.map((stop) => stop.id))
   const mailedStops = prepared
     .filter((stop) => mailed.has(stop.id) && !seen.has(stop.id))
     .map((stop) => ({ ...stop, postal: true }))
-  return withBasket([...route, ...mailedStops])
+  return withApproachNotes(
+    withBasket(withOrderMarks(withTarasStop([...route, ...mailedStops], day, tarasAt) as DriverStop[], visits, day)),
+  )
+}
+
+function customerVisits(
+  orders: Awaited<ReturnType<typeof listStoredOrders>>,
+  subscribers: Awaited<ReturnType<typeof listSubscribers>>,
+  cancelledIds: Set<string>,
+  skippedIds: Set<string>,
+): CustomerVisit[] {
+  const visits: CustomerVisit[] = []
+  for (const order of orders) {
+    if (!order.deliveryDate) continue
+    visits.push({
+      id: order.id,
+      name: order.customer,
+      address: order.address,
+      day: order.deliveryDate,
+      cancelled: cancelledIds.has(order.id) || skippedIds.has(order.id),
+    })
+  }
+  for (const subscriber of subscribers) {
+    if (subscriber.archivedAt) continue
+    for (const deliveryDate of subscriber.deliveryDates) {
+      visits.push({
+        id: `sub:${subscriber.id}:${deliveryDate}`,
+        name: subscriber.name,
+        address: subscriber.address,
+        day: deliveryDate,
+      })
+    }
+  }
+  return visits
+}
+
+function withOrderMarks(stops: DriverStop[], visits: readonly CustomerVisit[], day: string): DriverStop[] {
+  return stops.map((stop) => {
+    if (stop.id.startsWith("pick:") || stop.id.startsWith("self:") || stop.id.startsWith("taras:")) {
+      return { ...stop, newCustomer: false }
+    }
+    const count = customerVisitCount(
+      visits,
+      { id: stop.id, name: stop.customer, address: stop.address, day },
+      day,
+    )
+    return { ...stop, newCustomer: isNewCustomer(count) }
+  })
+}
+
+async function withApproachNotes(stops: DriverStop[]) {
+  let reasons = new Map<string, string>()
+  try {
+    reasons = await listDeliveryReasons()
+  } catch {
+    return stops
+  }
+  if (reasons.size === 0) return stops
+  return stops.map((stop) => {
+    const approachNote = reasons.get(stop.id)
+    return approachNote ? { ...stop, approachNote } : stop
+  })
 }
 
 function addBasketToPickups(
@@ -366,6 +451,7 @@ function addBasketToPickups(
   })
 }
 
+/** Extra stops, including Nachbestellung, stay on the route after delivery and keep deliveredAt. */
 function orderBySavedPlan(stops: DriverStop[], stopIds: string[]) {
   const byId = new Map(stops.map((stop) => [stop.id, stop]))
   const used = new Set<string>()
@@ -376,7 +462,7 @@ function orderBySavedPlan(stops: DriverStop[], stopIds: string[]) {
     used.add(stop.id)
     ordered.push(stop)
   }
-  const extra = stops.filter((stop) => !used.has(stop.id) && !stop.deliveredAt)
+  const extra = stops.filter((stop) => !used.has(stop.id))
   return insertKeptStops(ordered, extra)
 }
 

@@ -22,7 +22,8 @@ import {
   type MailList,
   type MailView,
 } from "@/lib/mailbox"
-import { loadConversation, loadMailbox, rememberLocalSent, unreadCounts } from "@/lib/mailbox-read"
+import { loadMailAddressHints } from "@/lib/mail-address-hints-load"
+import { loadConversation, loadOpenedLetter, openedMailboxView, unreadCounts } from "@/lib/mailbox-read"
 
 import { MailIconBadge } from "@/components/mail-icon-badge"
 import { MailPane } from "@/components/mail-pane"
@@ -88,12 +89,24 @@ async function MailBoard({
   const composing = firstValue(params.compose) === "1"
   const forwarding = firstValue(params.forward) === "1"
   const letterId = mailUid(firstValue(params.letter))
-  if (list === "sent") await rememberLocalSent(user, process.env)
-  const [view, counts, letters] = await Promise.all([
-    loadMailbox(user, process.env, list),
+  const [counts, conversation, hints] = await Promise.all([
     unreadCounts(),
     loadConversation(user, process.env, list),
+    composing ? loadMailAddressHints() : Promise.resolve([]),
   ])
+  const view = await openedMailboxView(user, conversation, process.env)
+  let letters = conversation ?? []
+  const letter = letters.find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
+  if (composing && letter) {
+    const openedLetter = await loadOpenedLetter(user, letter.uid, process.env, letter.folder ?? list)
+    if (openedLetter.ok) {
+      letters = letters.map((item) =>
+        item.uid === letter.uid && (item.folder ?? list) === (letter.folder ?? list)
+          ? { ...item, body: openedLetter.body, attachments: openedLetter.attachments, attachmentsPending: false }
+          : item,
+      )
+    }
+  }
   return (
     <MailList
       view={view}
@@ -102,8 +115,9 @@ async function MailBoard({
       counts={counts}
       composing={composing}
       forwarding={forwarding}
-      letters={letters ?? []}
+      letters={letters}
       letterId={letterId}
+      hints={hints}
     />
   )
 }
@@ -185,6 +199,7 @@ function MailList({
   forwarding,
   letters,
   letterId,
+  hints,
 }: {
   view: MailView
   user: MailboxUser
@@ -194,6 +209,7 @@ function MailList({
   forwarding: boolean
   letters: ListedLetter[]
   letterId: string | null
+  hints: Awaited<ReturnType<typeof loadMailAddressHints>>
 }) {
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   const letter = letters.find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
@@ -244,6 +260,7 @@ function MailList({
                   : replyBody(letter.body)
                 : ""
             }
+            hints={hints}
           />
         ) : null}
       </MailPane>

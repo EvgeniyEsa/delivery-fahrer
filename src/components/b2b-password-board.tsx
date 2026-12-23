@@ -1,11 +1,11 @@
 "use client"
 
-import { useActionState, useState, useTransition } from "react"
+import { useActionState, useEffect, useState, useTransition } from "react"
 
 import { removeB2bAccess, saveB2bAccess, type PasswordState } from "@/app/(dashboard)/b2b-access/actions"
 import { saveCabinetBakery } from "@/app/(dashboard)/b2c-access/actions"
-import { nameLoginAllowed } from "@/lib/b2b-name-login"
 import { clientMatchesQuery } from "@/lib/b2c-client-search"
+import { portalAccessCopy } from "@/lib/portal-access-copy"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
@@ -21,6 +21,8 @@ export type B2bAccessClient = {
   guide?: string
   ready?: boolean
   bakery?: "" | "Heidbüchel" | "Moss" | "Kockartz"
+  needsPortal?: boolean
+  portalBakery?: "" | "Heidbüchel" | "Moss" | "Kockartz"
   note?: string
   lookupOnly?: boolean
 }
@@ -30,11 +32,13 @@ export function B2bPasswordBoard({
   directory,
   saveAccess = saveB2bAccess,
   removeAccess = removeB2bAccess,
+  removeFromAbo,
 }: {
   clients: B2bAccessClient[]
   directory?: B2bAccessClient[]
   saveAccess?: typeof saveB2bAccess
   removeAccess?: typeof removeB2bAccess
+  removeFromAbo?: typeof removeB2bAccess
 }) {
   const [query, setQuery] = useState("")
   const needle = query.trim()
@@ -65,7 +69,13 @@ export function B2bPasswordBoard({
         client.lookupOnly ? (
           <LookupCard key={client.id} client={client} />
         ) : (
-          <PasswordCard key={client.id} client={client} saveAccess={saveAccess} removeAccess={removeAccess} />
+          <PasswordCard
+            key={client.id}
+            client={client}
+            saveAccess={saveAccess}
+            removeAccess={removeAccess}
+            removeFromAbo={removeFromAbo}
+          />
         ),
       )}
     </div>
@@ -86,18 +96,25 @@ function PasswordCard({
   client,
   saveAccess,
   removeAccess,
+  removeFromAbo,
 }: {
   client: B2bAccessClient
   saveAccess: typeof saveB2bAccess
   removeAccess: typeof removeB2bAccess
+  removeFromAbo?: typeof removeB2bAccess
 }) {
   const [state, save, pending] = useActionState(saveAccess, null)
   const [login, setLogin] = useState(client.login)
   const [password, setPassword] = useState(client.password)
   const [copied, setCopied] = useState<"link" | "card" | "no" | "">("")
   const [guide, setGuide] = useState(client.guide ?? "")
-  const nameLogin = nameLoginAllowed(client.id)
-
+  const [portalBakery, setPortalBakery] = useState(client.portalBakery ?? "")
+  useEffect(() => {
+    setLogin(client.login)
+    setPassword(client.password)
+    setGuide(client.guide ?? "")
+    setCopied("")
+  }, [client.id])
   return (
     <div
       className={`flex flex-col gap-3 rounded-xl border p-4 ${
@@ -126,11 +143,14 @@ function PasswordCard({
           <div className="text-sm">{client.hasPassword ? "Пароль задан" : "Пароля ещё нет"}</div>
         </div>
         {client.bakery !== undefined ? <CabinetBakeryPicker subscriberId={client.id} bakery={client.bakery} /> : null}
+        {client.needsPortal ? (
+          <PortalBakeryChoice bakery={portalBakery} onChoose={setPortalBakery} />
+        ) : null}
         <label className="flex flex-col gap-1.5 text-sm">
-          {nameLogin ? "Имя для входа" : "Почта для входа"}
+          Почта или имя для входа
           <Input
             name="login"
-            type={nameLogin ? "text" : "email"}
+            type="text"
             autoComplete="off"
             value={login}
             onChange={(event) => setLogin(event.target.value)}
@@ -162,14 +182,19 @@ function PasswordCard({
         >
           {client.href}
         </a>
-        {client.href.endsWith("/order/login") ? (
+        {client.needsPortal ? (
+          <p className="text-sm text-muted-foreground">
+            Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего. Нажмите «Сохранить», и страница заказа создастся.
+          </p>
+        ) : client.href.endsWith("/order/login") ? (
           <p className="text-sm text-muted-foreground">
             Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего.
           </p>
         ) : null}
-        <details className="text-sm">
+        <details key={`guide-${client.id}`} className="text-sm">
           <summary className="cursor-pointer">Как пользоваться</summary>
           <textarea
+            name="guide"
             value={guide}
             onChange={(event) => setGuide(event.target.value)}
             rows={4}
@@ -183,7 +208,18 @@ function PasswordCard({
           <Button
             type="button"
             variant="outline"
-            onClick={() => copyText(client.href, "link", setCopied)}
+            onClick={() =>
+              copyText(
+                portalAccessCopy({
+                  href: client.href,
+                  login,
+                  password: password || client.password,
+                  guide,
+                }),
+                "link",
+                setCopied,
+              )
+            }
           >
             {copied === "link" ? "Ссылка скопирована" : "Копировать ссылку"}
           </Button>
@@ -192,7 +228,12 @@ function PasswordCard({
             variant="outline"
             onClick={() =>
               copyText(
-                accessMessage(login, password || client.password, client.href, guide),
+                portalAccessCopy({
+                  href: client.href,
+                  login,
+                  password: password || client.password,
+                  guide,
+                }),
                 "card",
                 setCopied,
               )
@@ -208,11 +249,41 @@ function PasswordCard({
         <Status state={state} />
       </form>
       {client.hasPassword ? <RemoveButton subscriberId={client.id} removeAccess={removeAccess} /> : null}
+      {removeFromAbo ? (
+        <RemoveFromAboButton subscriberId={client.id} name={client.name} removeFromAbo={removeFromAbo} />
+      ) : null}
     </div>
   )
 }
 
 const CABINET_BAKERIES = ["Heidbüchel", "Moss", "Kockartz"] as const
+
+function PortalBakeryChoice({
+  bakery,
+  onChoose,
+}: {
+  bakery: string
+  onChoose: (bakery: (typeof CABINET_BAKERIES)[number]) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-sm">Пекарня для страницы заказа</p>
+      <input type="hidden" name="bakery" value={bakery} />
+      <div className="flex flex-wrap gap-2">
+        {CABINET_BAKERIES.map((name) => (
+          <Button
+            key={name}
+            type="button"
+            variant={bakery === name ? "default" : "outline"}
+            onClick={() => onChoose(name)}
+          >
+            {name}
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function CabinetBakeryPicker({ subscriberId, bakery }: { subscriberId: string; bakery: string }) {
   const [current, setCurrent] = useState(bakery)
@@ -272,21 +343,39 @@ function RemoveButton({
   )
 }
 
+function RemoveFromAboButton({
+  subscriberId,
+  name,
+  removeFromAbo,
+}: {
+  subscriberId: string
+  name: string
+  removeFromAbo: typeof removeB2bAccess
+}) {
+  const [state, remove, pending] = useActionState(removeFromAbo, null)
+
+  return (
+    <form
+      action={remove}
+      onSubmit={(event) => {
+        if (!window.confirm(`Убрать ${name} из або? С маршрута пропадёт, корзина и даты останутся.`)) {
+          event.preventDefault()
+        }
+      }}
+    >
+      <input type="hidden" name="subscriberId" value={subscriberId} />
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending ? "Убираю…" : "Убрать из або"}
+      </Button>
+      <Status state={state} />
+    </form>
+  )
+}
+
 function Status({ state }: { state: PasswordState }) {
   if (!state) return null
   if (state.ok) return <p className="text-sm text-green-700">{state.message}</p>
   return <p className="text-sm text-destructive">{state.error}</p>
-}
-
-function accessMessage(login: string, password: string, href: string, guide: string) {
-  return [
-    href ? `Link\n${href}` : "",
-    login ? `Anmeldung\n${login}` : "",
-    password ? `Passwort\n${password}` : "",
-    guide.trim(),
-  ]
-    .filter(Boolean)
-    .join("\n\n")
 }
 
 function copyText(value: string, kind: "link" | "card", setCopied: (value: "link" | "card" | "no" | "") => void) {

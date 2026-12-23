@@ -55,7 +55,7 @@ export function TourSync({ day }: { day: string }) {
       const queued = readDeliveries(day)
       for (const [stopId, row] of Object.entries(queued)) {
         try {
-          const result = await saveStopDelivered(stopId, row.shopify, day, row.at)
+          const result = await saveStopDelivered(stopId, row.shopify, day, row.at, row.reason ?? "")
           if (result.ok) forgetDelivery(day, stopId)
         } catch {
           failed = true
@@ -132,7 +132,7 @@ export function TourSync({ day }: { day: string }) {
         }
         location.reload()
       })
-      navigator.serviceWorker.register("/driver-sw.js").catch(() => {})
+      navigator.serviceWorker.register("/driver-sw.js", { scope: "/driver" }).catch(() => {})
     }
     window.addEventListener("online", online)
     window.addEventListener("offline", offline)

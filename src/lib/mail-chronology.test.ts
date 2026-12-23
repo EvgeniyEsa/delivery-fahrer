@@ -8,6 +8,8 @@ import {
   groupLettersByCorrespondent,
   groupLettersByDay,
   threadsForFolder,
+  threadHasHiddenLetters,
+  visibleThreadLetters,
   letterClock,
   letterDayLabel,
   letterNeedsExpand,
@@ -130,10 +132,35 @@ describe("letter chronology", () => {
     )
   })
 
+  it("hides the older letters of a chain until the latest one is opened", () => {
+    const letters = [
+      { at: evening, date: "", subject: "Amazon has shipped the item you sold", uid: "3" },
+      { at: morning, date: "", subject: "Amazon has shipped the item you sold", uid: "2" },
+      { at: previous, date: "", subject: "Your e-mail to Krakow", uid: "1" },
+    ]
+    assert.deepEqual(
+      visibleThreadLetters(letters, false).map((letter) => letter.uid),
+      ["3"],
+    )
+    assert.deepEqual(
+      visibleThreadLetters(letters, true).map((letter) => letter.uid),
+      ["3", "2", "1"],
+    )
+    assert.deepEqual(
+      visibleThreadLetters([letters[0]!], false).map((letter) => letter.uid),
+      ["3"],
+    )
+    assert.equal(threadHasHiddenLetters(letters, false), true)
+    assert.equal(threadHasHiddenLetters(letters, true), false)
+    assert.equal(threadHasHiddenLetters([letters[0]!], false), false)
+  })
+
   it("draws each correspondent as a thread that can open and close a long letter", () => {
     const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
     assert.match(pane, /groupConversation/)
     assert.match(pane, /threadsForFolder/)
+    assert.match(pane, /visibleThreadLetters/)
+    assert.match(pane, /openThreads/)
     assert.match(pane, /groupLettersByDay/)
     assert.match(pane, /Ответ/)
     assert.match(pane, /letterNeedsExpand/)
@@ -141,7 +168,20 @@ describe("letter chronology", () => {
     assert.match(pane, /Раскрыть/)
     assert.match(pane, /select-text/)
     assert.equal(pane.includes("<button"), true)
-    assert.equal(/<button[\s\S]*row\.subject/.test(pane), false)
+    assert.match(pane, /\{row\.subject \|\| "без темы"\}/)
+    assert.equal(/<button[^>]*>[\s\S]*?<\/button>/.test(pane) && [...pane.matchAll(/<button[\s\S]*?<\/button>/g)].some((match) => match[0].includes("row.subject")), false)
+  })
+
+  it("keeps the reply button above the long letter text", () => {
+    const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
+    const replyAt = pane.indexOf("Ответить")
+    const bodyAt = pane.indexOf("{body}")
+    const openActions = pane.indexOf("{open ? (")
+    assert.equal(replyAt > 0, true)
+    assert.equal(bodyAt > 0, true)
+    assert.equal(replyAt < bodyAt, true)
+    assert.equal(openActions > 0 && replyAt < openActions, true)
+    assert.match(pane, /replyLink/)
   })
 
   it("paints neighboring correspondent threads with different accents", () => {
@@ -155,6 +195,17 @@ describe("letter chronology", () => {
     assert.ok(colors.length >= 4)
     assert.equal(new Set(colors).size, colors.length)
     assert.equal(colors[0] === colors[1], false)
+  })
+
+  it("shows only the newest letter of a chain until that chain is opened", () => {
+    const pane = readFileSync(new URL("../components/mail-pane.tsx", import.meta.url), "utf8")
+    assert.match(pane, /visibleThreadLetters\(thread\.letters/)
+    assert.match(pane, /openThreads/)
+    assert.match(pane, /revealThread/)
+    assert.match(pane, /openLetter\(row, thread\.key\)/)
+    assert.match(pane, /Скрыть цепочку|Свернуть цепочку/)
+    assert.match(pane, /data-mail-thread/)
+    assert.match(pane, /data-mail-thread-open/)
   })
 
   it("loads sent replies together with the inbox chain", () => {

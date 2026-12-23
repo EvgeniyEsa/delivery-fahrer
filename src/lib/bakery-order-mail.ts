@@ -1,42 +1,43 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-import { readClosureStore, subscriberClosedOn } from "@/lib/bakery-closures"
-import { kockartzHotelIds, listB2bPortals } from "@/lib/b2b-portals"
 import { addDays, formatDeliveryDay } from "@/lib/delivery-date"
+import { listBakeryNotes, readBakeryNote } from "@/lib/bakery-notes"
 import { listDriverStops } from "@/lib/driver-stops"
 import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
 import { applyPrintenNames, printenDisplayName, readPrintenNames } from "@/lib/printen-names"
 import { printenLinesKnownAt, readPrintenDayOrder } from "@/lib/printen-day-orders"
 import { printenBakeryDelta } from "@/lib/printen-pickup"
-import { listEveningOrderRecords } from "@/lib/evening-orders"
+import { combineDayOrderLetter, dayMailTargets } from "@/lib/bakery-day-mail"
+import { bakeryMailLinesForLetter } from "@/lib/bakery-mail-lines"
+import {
+  kockartzNachbestellungLines,
+  kockartzNachbestellungReady,
+  kockartzNotePath,
+  tourFullyDelivered,
+} from "@/lib/kockartz-nachbestellung"
+import { bakeryOrderTableHtml } from "@/lib/bakery-mail-table"
+import { bakerySlackCopyNeeded } from "@/lib/bakery-slack"
 import { deliverBakeryLetter } from "@/lib/bakery-sent"
 import { MAILBOX_MISSING } from "@/lib/mail"
 import { mossDeliveriesOrderedOn } from "@/lib/moss-orders"
-import { listShopifyOrdersSince } from "@/lib/orders"
 import { omitFromBakerOrder } from "@/lib/delivery-bakeries"
-import { bakeryForArticle, isEggName, normalizeArticle } from "@/lib/product-article"
 import type { DriverBakery } from "@/lib/product-photos"
-import { getShopifyDeliveryDates, getShopifyOrderItems } from "@/lib/shopify"
-import { readCancelledOrders } from "@/lib/cancelled-orders"
-import { readSkippedTourOrders } from "@/lib/skipped-tour-orders"
 import { postSlackText } from "@/lib/slack"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
-import { dayIsPaused } from "@/lib/subscription-pause"
-import { listSubscribers } from "@/lib/subscribers"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export const BAKERY_MAIL_ORDER = ["Heidbüchel", "Kockartz", "Moss"] as const satisfies readonly DriverBakery[]
 
-const FILE = path.join(process.cwd(), "data", "bakery-mail.json")
+const FILE = localDataPath("bakery-mail.json")
 const OBJECT = "bakery-mail.json"
 const RETRY_MS = 10 * 60 * 1000
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAIL_HOUR = 17
 const MAIL_MINUTE = 1
 const MAIL_CLOCK = `${String(MAIL_HOUR).padStart(2, "0")}:${String(MAIL_MINUTE).padStart(2, "0")}`
-const NACH_HOUR = 21
-const NACH_MINUTE = 1
 const PRINTEN_CUTOFF_HOUR = 21
+const KOCKARTZ_NOTE_FILE = "kockartz-lieferschein.jpg"
 const MAIL_PREVIEW_TO = ""
 
 type MailKind = "order" | "nachbestellung"
@@ -122,7 +123,6 @@ export async function saveOneBakeryEmail(bakery: DriverBakery, email: string) {
 
 export async function runDueBakeryMails(now = new Date()) {
   if (ticking) return
-  if (!mailDue(now) && !nachbestellungDue(now)) return
   ticking = true
   try {
     const sendDay = berlinDate(now)
@@ -130,314 +130,153 @@ export async function runDueBakeryMails(now = new Date()) {
     let changed = false
     const preview = MAIL_PREVIEW_TO
     if (mailDue(now)) {
-    for (const bakery of BAKERY_MAIL_ORDER) {
-      const deliveries = deliveryDays(bakery, sendDay)
-      if (deliveries.length === 0) continue
-      const email = preview || (store.emails[bakery]?.trim() ?? "")
-      const history = preview ? store.previews : store.runs
-      const previous = history.find((run) => run.day === sendDay && run.bakery === bakery && run.kind !== "nachbestellung")
-      const emailSettled = Boolean(previous?.at)
-      const slackSettled = Boolean(previous?.copied)
-      if (emailSettled && (preview || slackSettled)) continue
-      if (!email && slackSettled) continue
-      const emailWaiting =
-        !preview && !emailSettled && previous != null && Date.now() - Date.parse(previous.attemptedAt) < RETRY_MS
-      if (emailWaiting && slackSettled) continue
-      const sections = []
-      for (const day of deliveries) {
-        sections.push({ day, lines: await linesFor(day, bakery, sendDay) })
-      }
-      const filled = sections.filter((section) => section.lines.length > 0)
-      const pieces = filled.reduce(
-        (sum, section) => sum + section.lines.reduce((inner, line) => inner + line.quantity, 0),
-        0,
-      )
-      const attemptedAt = new Date().toISOString()
-      if (pieces === 0 && !preview) {
-        remember(store, {
-          day: sendDay,
+      const pending: Array<{
+        bakery: DriverBakery
+        deliveries: string[]
+        email: string
+        previous: MailRun | undefined
+        filled: Array<{ day: string; lines: Array<{ name: string; article: string; quantity: number }> }>
+        pieces: number
+        copied: boolean
+        emailSettled: boolean
+        emailWaiting: boolean
+      }> = []
+      for (const bakery of BAKERY_MAIL_ORDER) {
+        const deliveries = deliveryDays(bakery, sendDay)
+        if (deliveries.length === 0) continue
+        const email = preview || (store.emails[bakery]?.trim() ?? "")
+        const history = preview ? store.previews : store.runs
+        const previous = history.find((run) => run.day === sendDay && run.bakery === bakery && run.kind !== "nachbestellung")
+        const emailSettled = Boolean(previous?.at)
+        const slackSettled = !bakerySlackCopyNeeded(previous)
+        if (emailSettled && (preview || slackSettled)) continue
+        if (!email && slackSettled) continue
+        const emailWaiting =
+          !preview && !emailSettled && previous != null && Date.now() - Date.parse(previous.attemptedAt) < RETRY_MS
+        if (emailWaiting && slackSettled) continue
+        const sections = []
+        for (const day of deliveries) {
+          sections.push({ day, lines: await linesFor(day, bakery, sendDay) })
+        }
+        const filled = sections.filter((section) => section.lines.length > 0)
+        const pieces = filled.reduce(
+          (sum, section) => sum + section.lines.reduce((inner, line) => inner + line.quantity, 0),
+          0,
+        )
+        const attemptedAt = new Date().toISOString()
+        if (pieces === 0 && !preview) {
+          remember(store, {
+            day: sendDay,
+            bakery,
+            deliveries,
+            at: attemptedAt,
+            error: null,
+            pieces: 0,
+            attemptedAt,
+            copied: true,
+            kind: "order",
+          })
+          changed = true
+          continue
+        }
+        const bakeryLetter = orderLetter(bakery, pieces > 0 ? filled : sections, addDays(sendDay, 1), sendDay)
+        let copied = slackSettled
+        if (!preview && bakerySlackCopyNeeded({ copied })) {
+          const fresh = await readStore()
+          const already = fresh.runs.find(
+            (run) => run.day === sendDay && run.bakery === bakery && run.kind !== "nachbestellung",
+          )
+          if (!bakerySlackCopyNeeded(already)) {
+            copied = true
+          } else {
+            try {
+              await postSlackText([bakeryLetter.subject, "", bakeryLetter.text].join("\n"))
+              copied = true
+              await rememberBakerySlackCopy(store, {
+                day: sendDay,
+                bakery,
+                deliveries,
+                previous,
+                pieces,
+                attemptedAt,
+              })
+            } catch (error) {
+              console.error("[bakery mail] slack", bakery, error instanceof Error ? error.message : "failed")
+            }
+          }
+        }
+        pending.push({
           bakery,
           deliveries,
-          at: attemptedAt,
-          error: null,
-          pieces: 0,
-          attemptedAt,
-          copied: true,
-          kind: "order",
+          email,
+          previous,
+          filled: pieces > 0 ? filled : sections,
+          pieces,
+          copied,
+          emailSettled,
+          emailWaiting,
         })
-        changed = true
-        continue
       }
-      const letter = orderLetter(bakery, pieces > 0 ? filled : sections, addDays(sendDay, 1), sendDay)
-      let copied = slackSettled
-      if (!preview && !copied) {
-        try {
-          await postSlackText([letter.subject, "", letter.text].join("\n"))
-          copied = true
-        } catch (error) {
-          console.error("[bakery mail] slack", bakery, error instanceof Error ? error.message : "failed")
+      const ready = pending.filter((item) => !item.emailSettled && !item.emailWaiting && item.email)
+      const attemptedAt = new Date().toISOString()
+      let sent: { ok: true } | { ok: false; error: string } | null = null
+      if (ready.length > 0) {
+        const letter = combineDayOrderLetter(
+          ready.map((item) => ({ bakery: item.bakery, sections: item.filled })),
+          sendDay,
+          addDays(sendDay, 1),
+        )
+        const targets = preview ? { to: preview, bcc: [] as string[] } : dayMailTargets(ready.map((item) => item.email))
+        if (targets) {
+          const subject = preview ? `Test: ${letter.subject}` : letter.subject
+          sent = await deliverBakeryLetter(
+            targets.to,
+            subject,
+            letter.text,
+            letter.html,
+            targets.bcc.length > 0 ? { bcc: targets.bcc } : undefined,
+          )
+          if (!sent.ok) {
+            console.error("[bakery mail] send", sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
+          }
         }
       }
-      if (emailSettled || emailWaiting || !email) {
-        remember(store, {
+      for (const item of pending) {
+        const included = ready.includes(item)
+        const run = {
           day: sendDay,
-          bakery,
-          deliveries,
-          at: previous?.at ?? null,
-          error: email ? (previous?.error ?? null) : "Почта не указана, письмо не уйдёт.",
-          pieces,
-          attemptedAt: emailWaiting || emailSettled ? (previous?.attemptedAt || attemptedAt) : attemptedAt,
-          copied,
+          bakery: item.bakery,
+          deliveries: item.deliveries,
+          at: included ? (sent?.ok ? attemptedAt : null) : (item.previous?.at ?? null),
+          error: included
+            ? sent?.ok
+              ? null
+              : sent?.error === MAILBOX_MISSING
+                ? MAILBOX_MISSING
+                : "Письмо не ушло."
+            : item.email
+              ? (item.previous?.error ?? null)
+              : "Почта не указана, письмо не уйдёт.",
+          pieces: item.pieces,
+          attemptedAt: included || !(item.emailWaiting || item.emailSettled) ? attemptedAt : (item.previous?.attemptedAt || attemptedAt),
+          copied: item.copied,
           kind: "order",
-        })
+        } satisfies MailRun
+        if (preview) {
+          store.previews = [run, ...store.previews.filter((row) => !(row.day === run.day && row.bakery === run.bakery))].slice(0, 90)
+          const detail = sent?.ok ? "sent" : (sent && !sent.ok ? sent.error : "skipped").replace(/\s+/g, " ").slice(0, 240)
+          console.log("[bakery mail] preview", item.bakery, sent?.ok ? "sent" : "failed", item.pieces, detail)
+        } else {
+          remember(store, run)
+        }
         changed = true
-        continue
       }
-      const subject = preview ? `Test: ${letter.subject}` : letter.subject
-      const sent = await deliverBakeryLetter(email, subject, letter.text, letter.html)
-      if (!sent.ok) {
-        console.error("[bakery mail] send", bakery, sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
-      }
-      const run = {
-        day: sendDay,
-        bakery,
-        deliveries,
-        at: sent.ok ? attemptedAt : null,
-        error: sent.ok ? null : sent.error === MAILBOX_MISSING ? MAILBOX_MISSING : "Письмо не ушло.",
-        pieces,
-        attemptedAt,
-        copied,
-        kind: "order",
-      } satisfies MailRun
-      if (preview) {
-        store.previews = [run, ...store.previews.filter((item) => !(item.day === run.day && item.bakery === run.bakery))].slice(0, 90)
-        const detail = sent.ok ? "sent" : sent.error.replace(/\s+/g, " ").slice(0, 240)
-        console.log("[bakery mail] preview", bakery, sent.ok ? "sent" : "failed", pieces, detail)
-      } else {
-        remember(store, run)
-      }
-      changed = true
     }
-    }
-    if (await sendNachbestellungen(store, now)) changed = true
+    if (await sendKockartzNachbestellungAfterTour(store, now)) changed = true
     if (changed) await writeStore(store)
   } finally {
     ticking = false
   }
-}
-
-function mailDue(now: Date) {
-  const clock = berlinClock(now)
-  const hour = MAIL_PREVIEW_TO ? 14 : MAIL_HOUR
-  const minute = MAIL_PREVIEW_TO ? 15 : MAIL_MINUTE
-  return clock.hour > hour || (clock.hour === hour && clock.minute >= minute)
-}
-
-function nachbestellungDue(now: Date) {
-  const clock = berlinClock(now)
-  return clock.hour > NACH_HOUR || (clock.hour === NACH_HOUR && clock.minute >= NACH_MINUTE)
-}
-
-async function sendNachbestellungen(store: MailStore, now: Date) {
-  if (!nachbestellungDue(now)) return false
-  const sendDay = berlinDate(now)
-  const deliveryDay = addDays(sendDay, 1)
-  const stillOpen = BAKERY_MAIL_ORDER.some((bakery) => {
-    const previous = store.runs.find((run) => run.day === sendDay && run.bakery === bakery && run.kind === "nachbestellung")
-    const email = store.emails[bakery]?.trim() ?? ""
-    if (previous?.at && previous.copied) return false
-    if (!email && previous?.copied) return false
-    const waiting = previous != null && !previous.at && Date.now() - Date.parse(previous.attemptedAt) < RETRY_MS
-    return !(waiting && previous?.copied)
-  })
-  if (!stillOpen) return false
-  const grouped = await collectNachbestellung(deliveryDay, sendDay)
-  let changed = false
-  for (const bakery of BAKERY_MAIL_ORDER) {
-    const lines = grouped.get(bakery) ?? []
-    const extraDays = deliveryDays(bakery, sendDay).filter((day) => day !== deliveryDay)
-    const extra = []
-    for (const day of extraDays) {
-      const printen = await printenNachLines(day, bakery, sendDay)
-      if (printen.length > 0) extra.push({ day, lines: printen })
-    }
-    const sections = [...(lines.length > 0 ? [{ day: deliveryDay, lines }] : []), ...extra]
-    const previous = store.runs.find((run) => run.day === sendDay && run.bakery === bakery && run.kind === "nachbestellung")
-    const email = store.emails[bakery]?.trim() ?? ""
-    if (previous?.at && previous.copied) continue
-    if (!email && previous?.copied) continue
-    const emailWaiting = previous != null && !previous.at && Date.now() - Date.parse(previous.attemptedAt) < RETRY_MS
-    if (emailWaiting && previous?.copied) continue
-    const pieces = sections.reduce((sum, section) => sum + section.lines.reduce((inner, line) => inner + line.quantity, 0), 0)
-    const attemptedAt = new Date().toISOString()
-    const deliveries = sections.length > 0 ? sections.map((section) => section.day) : [deliveryDay]
-    if (pieces === 0) {
-      if (previous?.at) continue
-      remember(store, {
-        day: sendDay,
-        bakery,
-        deliveries,
-        at: attemptedAt,
-        error: null,
-        pieces: 0,
-        attemptedAt,
-        copied: true,
-        kind: "nachbestellung",
-      })
-      changed = true
-      continue
-    }
-    const letter = nachbestellungLetter(bakery, sections, sendDay)
-    let copied = Boolean(previous?.copied)
-    if (!copied) {
-      try {
-        await postSlackText([letter.subject, bakery, "", letter.text].join("\n"))
-        copied = true
-      } catch (error) {
-        console.error("[bakery mail] slack", bakery, error instanceof Error ? error.message : "failed")
-      }
-    }
-    if (previous?.at || !email) {
-      remember(store, {
-        day: sendDay,
-        bakery,
-        deliveries,
-        at: previous?.at ?? null,
-        error: email ? (previous?.error ?? null) : "Почта не указана, письмо не уйдёт.",
-        pieces,
-        attemptedAt: previous?.at || emailWaiting ? (previous?.attemptedAt || attemptedAt) : attemptedAt,
-        copied,
-        kind: "nachbestellung",
-      })
-      changed = true
-      continue
-    }
-    const sent = await deliverBakeryLetter(email, letter.subject, letter.text, letter.html)
-    remember(store, {
-      day: sendDay,
-      bakery,
-      deliveries,
-      at: sent.ok ? attemptedAt : null,
-      error: sent.ok ? null : sent.error === MAILBOX_MISSING ? MAILBOX_MISSING : "Письмо не ушло.",
-      pieces,
-      attemptedAt,
-      copied,
-      kind: "nachbestellung",
-    })
-    changed = true
-  }
-  return changed
-}
-
-type NachLine = { name: string; article: string; quantity: number }
-
-async function collectNachbestellung(deliveryDay: string, sendDay: string) {
-  const grouped = new Map<DriverBakery, Map<string, NachLine>>()
-  const [subscribers, records, portals, closures] = await Promise.all([
-    listSubscribers(),
-    listEveningOrderRecords(),
-    listB2bPortals(),
-    readClosureStore(),
-  ])
-  const hotels = kockartzHotelIds(portals)
-  const portalBakery = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
-  for (const subscriber of subscribers) {
-    if (subscriber.archivedAt || (subscriber.segment !== "b2b" && subscriber.segment !== "b2c")) continue
-    if (dayIsPaused(subscriber.pauses, deliveryDay) || subscriberClosedOn(subscriber, deliveryDay, closures)) continue
-    const record = records.get(`${subscriber.id}|${deliveryDay}`)
-    const versions = record?.versions ?? []
-    const baselineVersion = [...versions].reverse().find((version) => version.at && !arrivedAfterMainMail(version.at, sendDay))
-    const latest = versions.at(-1)?.lines ?? []
-    const standing = subscriber.deliveryDates.includes(deliveryDay) ? subscriber.products : []
-    const hotel = hotels.has(subscriber.id)
-    const baseline = baselineVersion ? baselineVersion.lines : hotel ? [] : standing
-    const current = record && latest.length === 0 ? [] : latest.length > 0 ? latest : hotel ? [] : standing
-    addDelta(
-      grouped,
-      current,
-      higherQuantities(baseline, record?.mainMailCover?.lines ?? []),
-      portalBakery.get(subscriber.id) ?? "",
-      deliveryDay,
-    )
-  }
-  for (const line of await shopifyNachbestellung(deliveryDay, sendDay)) {
-    addLine(grouped, line, "", deliveryDay)
-  }
-  for (const bakery of BAKERY_MAIL_ORDER) {
-    for (const line of await printenNachLines(deliveryDay, bakery, sendDay)) addLine(grouped, line, bakery, deliveryDay)
-  }
-  return new Map(
-    [...grouped].map(([bakery, lines]) => [bakery, [...lines.values()].sort((left, right) => left.name.localeCompare(right.name, "de"))]),
-  )
-}
-
-function addDelta(
-  grouped: Map<DriverBakery, Map<string, NachLine>>,
-  current: NachLine[],
-  baseline: NachLine[],
-  fallbackBakery: string,
-  deliveryDay: string,
-) {
-  const before = quantities(baseline)
-  for (const line of current) {
-    const key = lineKey(line)
-    const extra = line.quantity - (before.get(key) ?? 0)
-    if (extra <= 0) continue
-    addLine(grouped, { ...line, quantity: extra }, fallbackBakery, deliveryDay)
-    before.set(key, (before.get(key) ?? 0) + extra)
-  }
-}
-
-function addLine(
-  grouped: Map<DriverBakery, Map<string, NachLine>>,
-  line: NachLine,
-  fallbackBakery: string,
-  deliveryDay: string,
-) {
-  const name = line.name.trim()
-  if (!name || line.quantity <= 0 || /^(lieferung|delivery|tip|trinkgeld)$/i.test(name)) return
-  const article = normalizeArticle(line.article ?? "")
-  const fromArticle = bakeryForArticle(article)
-  const bakery = isDriverBakery(fromArticle)
-    ? fromArticle
-    : isEggName(name) && !article
-      ? "Heidbüchel"
-      : isDriverBakery(fallbackBakery)
-        ? fallbackBakery
-        : ""
-  if (!bakery || omitFromBakerOrder({ name, article }, bakery, deliveryDay)) return
-  const rows = grouped.get(bakery) ?? new Map<string, NachLine>()
-  const key = lineKey({ name, article })
-  const existing = rows.get(key)
-  if (existing) existing.quantity += line.quantity
-  else rows.set(key, { name, article, quantity: line.quantity })
-  grouped.set(bakery, rows)
-}
-
-function higherQuantities(left: NachLine[], right: NachLine[]) {
-  const map = new Map<string, NachLine>()
-  for (const line of [...left, ...right]) {
-    const key = lineKey(line)
-    const existing = map.get(key)
-    if (!existing || line.quantity > existing.quantity) {
-      map.set(key, { name: line.name, article: normalizeArticle(line.article ?? ""), quantity: line.quantity })
-    }
-  }
-  return [...map.values()]
-}
-
-function quantities(lines: NachLine[]) {
-  const map = new Map<string, number>()
-  for (const line of lines) map.set(lineKey(line), (map.get(lineKey(line)) ?? 0) + line.quantity)
-  return map
-}
-
-function lineKey(line: { name: string; article?: string }) {
-  return `${normalizeArticle(line.article ?? "")}|${line.name.trim().toLocaleLowerCase("de-DE")}`
-}
-
-function isDriverBakery(value: string): value is DriverBakery {
-  return value === "Heidbüchel" || value === "Moss" || value === "Kockartz"
 }
 
 export function arrivedAfterMainMail(atIso: string, sendDay: string) {
@@ -459,49 +298,109 @@ export function arrivedAtOrAfterPrintenCutoff(atIso: string, sendDay: string) {
   return berlinClock(date).hour >= PRINTEN_CUTOFF_HOUR
 }
 
-async function shopifyNachbestellung(deliveryDay: string, sendDay: string): Promise<NachLine[]> {
-  try {
-    const since = berlinWallToUtc(sendDay, MAIL_HOUR, MAIL_MINUTE)
-    const placed = await listShopifyOrdersSince(since)
-    const late = placed.filter((order) => arrivedAfterMainMail(order.createdAt, sendDay))
-    if (late.length === 0) return []
-    const [dates, skipped, cancelled] = await Promise.all([
-      getShopifyDeliveryDates(late.map((order) => order.id)),
-      readSkippedTourOrders(),
-      readCancelledOrders(),
-    ])
-    const skippedShopify = new Set([...skipped.shopifyIds, ...cancelled.shopifyIds])
-    const ids = late.flatMap((order) =>
-      dates.get(order.id) === deliveryDay && !skippedShopify.has(order.id) ? [order.id] : [],
-    )
-    if (ids.length === 0) return []
-    const items = await getShopifyOrderItems(ids)
-    return ids.flatMap((id) =>
-      (items.get(id) ?? []).flatMap((item) => {
-        const quantity = item.quantity
-        if (!Number.isFinite(quantity) || quantity <= 0) return []
-        return [{ name: item.name, article: item.sku ?? "", quantity }]
-      }),
-    )
-  } catch (error) {
-    console.error("[bakery mail] shopify", error instanceof Error ? error.message : "failed")
-    return []
+async function sendKockartzNachbestellungAfterTour(store: MailStore, now: Date) {
+  const deliveryDay = berlinDate(now)
+  const sendDay = addDays(deliveryDay, -1)
+  const previous = store.runs.find(
+    (run) => run.day === deliveryDay && run.bakery === "Kockartz" && run.kind === "nachbestellung",
+  )
+  if (previous?.at) return false
+  const emailWaiting =
+    previous != null && !previous.at && Date.now() - Date.parse(previous.attemptedAt) < RETRY_MS
+  if (emailWaiting) return false
+
+  const stops = await listDriverStops(deliveryDay)
+  const tourClosed = tourFullyDelivered(stops)
+  if (!tourClosed) return false
+
+  const pickup = stops.find((stop) => stop.id.startsWith("pick:") && stop.bakery === "Kockartz")
+  const extras = kockartzNachbestellungLines(
+    (pickup?.items ?? []).filter((item) => !omitFromBakerOrder(item, "Kockartz", deliveryDay)),
+  )
+  const printen = await printenMailLines(deliveryDay, "Kockartz", sendDay, "nach")
+  const lines = mergeMailLines([...extras, ...printen])
+  const pieces = lines.reduce((sum, line) => sum + line.quantity, 0)
+  const attemptedAt = new Date().toISOString()
+  if (pieces === 0) {
+    remember(store, {
+      day: deliveryDay,
+      bakery: "Kockartz",
+      deliveries: [deliveryDay],
+      at: attemptedAt,
+      error: null,
+      pieces: 0,
+      attemptedAt,
+      copied: true,
+      kind: "nachbestellung",
+    })
+    return true
   }
+
+  const notes = (await listBakeryNotes(deliveryDay)).filter((note) => note.bakery === "Kockartz")
+  const last = notes.at(-1)
+  const notePath = last ? kockartzNotePath(deliveryDay, last.src) : ""
+  const photo = notePath ? await readBakeryNote(notePath) : null
+  const ready = kockartzNachbestellungReady({
+    tourClosed,
+    hasPhoto: Boolean(photo && photo.byteLength > 0),
+    lineCount: lines.length,
+    alreadySent: Boolean(previous?.at),
+  })
+  if (!ready || !photo) return false
+
+  const email = store.emails.Kockartz?.trim() ?? ""
+  if (!email) {
+    remember(store, {
+      day: deliveryDay,
+      bakery: "Kockartz",
+      deliveries: [deliveryDay],
+      at: null,
+      error: "Почта не указана, письмо не уйдёт.",
+      pieces,
+      attemptedAt,
+      copied: true,
+      kind: "nachbestellung",
+    })
+    return true
+  }
+
+  const letter = nachbestellungLetter("Kockartz", [{ day: deliveryDay, lines }], sendDay)
+  const sent = await deliverBakeryLetter(
+    email,
+    letter.subject,
+    letter.text,
+    letter.html,
+    undefined,
+    [
+      {
+        filename: KOCKARTZ_NOTE_FILE,
+        contentType: "image/jpeg",
+        bytes: photo,
+      },
+    ],
+  )
+  if (!sent.ok) {
+    console.error("[bakery mail] kockartz nach", sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
+  }
+  remember(store, {
+    day: deliveryDay,
+    bakery: "Kockartz",
+    deliveries: [deliveryDay],
+    at: sent.ok ? attemptedAt : null,
+    error: sent.ok ? null : sent.error === MAILBOX_MISSING ? MAILBOX_MISSING : "Письмо не ушло.",
+    pieces,
+    attemptedAt,
+    copied: true,
+    kind: "nachbestellung",
+  })
+  return true
 }
 
-function berlinWallToUtc(day: string, hour: number, minute: number) {
-  const [year, month, date] = day.split("-").map(Number)
-  let utc = Date.UTC(year, month - 1, date, hour, minute)
-  for (let step = 0; step < 3; step += 1) {
-    const clock = berlinClock(new Date(utc))
-    const shownDay = berlinDate(new Date(utc))
-    const [shownYear, shownMonth, shownDate] = shownDay.split("-").map(Number)
-    const shown = Date.UTC(shownYear, shownMonth - 1, shownDate, clock.hour, clock.minute)
-    const wanted = Date.UTC(year, month - 1, date, hour, minute)
-    if (shown === wanted) break
-    utc += wanted - shown
-  }
-  return new Date(utc).toISOString()
+function mailDue(now: Date) {
+  const clock = berlinClock(now)
+  const hour = MAIL_PREVIEW_TO ? 14 : MAIL_HOUR
+  const minute = MAIL_PREVIEW_TO ? 15 : MAIL_MINUTE
+  return clock.hour > hour || (clock.hour === hour && clock.minute >= minute)
 }
 
 function deliveryDays(bakery: DriverBakery, sendDay: string) {
@@ -512,10 +411,10 @@ function deliveryDays(bakery: DriverBakery, sendDay: string) {
 async function linesFor(day: string, bakery: DriverBakery, sendDay: string) {
   const stops = await listDriverStops(day)
   const pickup = stops.find((stop) => stop.id.startsWith("pick:") && stop.bakery === bakery)
-  const rolls = (pickup?.items ?? []).flatMap((item) => {
-    if (item.quantity <= 0 || item.name === "Trinkgeld" || omitFromBakerOrder(item, bakery, day)) return []
-    return [{ name: item.name, article: item.article, quantity: item.quantity }]
-  })
+  const rolls = bakeryMailLinesForLetter(
+    bakery,
+    (pickup?.items ?? []).filter((item) => !omitFromBakerOrder(item, bakery, day)),
+  )
   const printen = await printenMailLines(day, bakery, sendDay, "main")
   return mergeMailLines([...rolls, ...printen])
 }
@@ -533,10 +432,6 @@ async function printenMailLines(day: string, bakery: DriverBakery, sendDay: stri
   if (kind === "main") return printenBakeryDelta(stock, [], before, bakery)
   const untilNine = named(printenLinesKnownAt(order, (at) => !arrivedAtOrAfterPrintenCutoff(at, sendDay)))
   return printenBakeryDelta(stock, before, untilNine, bakery)
-}
-
-async function printenNachLines(day: string, bakery: DriverBakery, sendDay: string) {
-  return printenMailLines(day, bakery, sendDay, "nach")
 }
 
 function mergeMailLines(lines: Array<{ name: string; article: string; quantity: number }>) {
@@ -572,12 +467,7 @@ function orderLetter(
     .map(
       (section) => `<p>Bestelldatum: ${escapeHtml(orderedOn)}<br>Lieferdatum: ${escapeHtml(dottedDate(section.day))}</p>
 <p><strong>${escapeHtml(bakery)}</strong></p>
-<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse">
-<thead><tr><th align="left">Produkt</th><th align="right">Menge</th></tr></thead>
-<tbody>
-${section.lines.map((line) => `<tr><td>${escapeHtml(line.name)}</td><td align="right">${line.quantity}</td></tr>`).join("\n")}
-</tbody>
-</table>`,
+${bakeryOrderTableHtml(section.lines)}`,
     )
     .join("")
   return {
@@ -593,11 +483,11 @@ function nachbestellungLetter(
   orderDay: string,
 ) {
   const letter = orderLetter(bakery, sections, sections[0]?.day ?? "", orderDay)
-  const intro = "Nachbestellung für morgen."
+  const intro = "Nachbestellung für morgen. Im Anhang der Lieferschein Kockartz."
   return {
     subject: `Nachbestellung für morgen ${dottedDate(sections[0]?.day ?? "")}`,
     text: letter.text.replace("anbei unsere Bestellung.", intro),
-    html: letter.html.replace("anbei unsere Bestellung.", intro),
+    html: `${letter.html.replace("anbei unsere Bestellung.", intro)}<p>Lieferschein Kockartz: ${KOCKARTZ_NOTE_FILE}</p>`,
   }
 }
 
@@ -617,9 +507,12 @@ function escapeHtml(value: string) {
 
 function scheduleText(bakery: DriverBakery) {
   if (bakery === "Moss") {
-    return `В ${MAIL_CLOCK} уходит заказ за два дня до доставки. В четверг — на субботу и воскресенье, в пятницу — на понедельник и вторник. В субботу и воскресенье письма нет. В 21:01 уходит Nachbestellung für morgen, если после ${MAIL_CLOCK} пришёл заказ на завтра. Printen после 21:00 пекарям не отправляем. Bio Eier и Weissbrot Хайдбюхелю не отправляем. Цветы не отправляем ни одному пекарю.`
+    return `В ${MAIL_CLOCK} уходит одно письмо с bestellungen@ за два дня до доставки. В четверг — на субботу и воскресенье, в пятницу — на понедельник и вторник. В субботу и воскресенье письма нет. Вечернее письмо Nachbestellung пекарне не уходит. Дозаказ остаётся в системе. Printen после 21:00 пекарям не отправляем. Bio Eier и Weissbrot Хайдбюхелю не отправляем. Цветы не отправляем ни одному пекарю.`
   }
-  return `Каждый день в ${MAIL_CLOCK} уходит заказ на следующий день. В 21:01 уходит Nachbestellung für morgen. Printen после 21:00 пекарям не отправляем. Bio Eier и Weissbrot Хайдбюхелю не отправляем. Цветы не отправляем ни одному пекарю.`
+  if (bakery === "Kockartz") {
+    return `Каждый день в ${MAIL_CLOCK} уходит одно письмо с bestellungen@ на следующий день. Nachbestellung в Kockartz уходит после закрытия тура, с фото накладной Kockartz. Printen после 21:00 пекарям не отправляем.`
+  }
+  return `Каждый день в ${MAIL_CLOCK} уходит одно письмо с bestellungen@ на следующий день. Вечернее письмо Nachbestellung пекарне не уходит. Дозаказ остаётся в системе. Printen после 21:00 пекарям не отправляем. Bio Eier и Weissbrot Хайдбюхелю не отправляем. Цветы не отправляем ни одному пекарю.`
 }
 
 function statusText(bakery: DriverBakery, store: MailStore, sendDay: string, now: Date) {
@@ -627,8 +520,14 @@ function statusText(bakery: DriverBakery, store: MailStore, sendDay: string, now
   const when = deliveries.map((day) => formatDeliveryDay(day)).join(" и ")
   const run = store.runs.find((item) => item.day === sendDay && item.bakery === bakery && item.kind !== "nachbestellung")
   const main = mainStatus(bakery, store, when, run, now)
-  const extra = store.runs.find((item) => item.day === sendDay && item.bakery === bakery && item.kind === "nachbestellung")
-  return `${main} ${nachbestellungStatus(extra, now)}`.trim()
+  if (bakery !== "Kockartz") return `${main} Вечернее письмо Nachbestellung пекарне не уходит.`.trim()
+  const nach = store.runs.find((item) => item.day === sendDay && item.bakery === "Kockartz" && item.kind === "nachbestellung")
+  if (nach?.at && !nach.error) {
+    if (nach.pieces === 0) return `${main} Nachbestellung в Kockartz сегодня нет.`.trim()
+    return `${main} ${formatClock(nach.at)} ушла Nachbestellung в Kockartz с фото накладной, ${nach.pieces} шт.`.trim()
+  }
+  if (nach?.error) return `${main} ${nach.error}`.trim()
+  return `${main} Nachbestellung в Kockartz уйдёт после закрытия тура, с фото накладной.`.trim()
 }
 
 function mainStatus(
@@ -651,18 +550,33 @@ function mainStatus(
   return due ? `Письмо на ${when} ещё отправляется.` : `В ${MAIL_CLOCK} уйдёт заказ на ${when}.`
 }
 
-function nachbestellungStatus(run: MailRun | undefined, now: Date) {
-  const copy = run?.copied && run.pieces > 0 ? " Копия в Slack отправлена." : ""
-  if (run?.at && !run.error) {
-    if (run.pieces === 0) return "В 21:01 дозаказа на завтра не было."
-    return `В 21:01 ушло Nachbestellung für morgen, ${run.pieces} шт.${copy}`
-  }
-  if (run?.error) return `${run.error}${copy}`
-  return nachbestellungDue(now) ? "Дозаказ на завтра ещё отправляется." : "В 21:01 уйдёт Nachbestellung für morgen."
-}
-
 function remember(store: MailStore, run: MailRun) {
   store.runs = [run, ...store.runs.filter((item) => !(item.day === run.day && item.bakery === run.bakery && item.kind === run.kind))].slice(0, 90)
+}
+
+async function rememberBakerySlackCopy(
+  store: MailStore,
+  input: {
+    day: string
+    bakery: DriverBakery
+    deliveries: string[]
+    previous: MailRun | undefined
+    pieces: number
+    attemptedAt: string
+  },
+) {
+  remember(store, {
+    day: input.day,
+    bakery: input.bakery,
+    deliveries: input.deliveries,
+    at: input.previous?.at ?? null,
+    error: input.previous?.error ?? null,
+    pieces: input.pieces,
+    attemptedAt: input.attemptedAt,
+    copied: true,
+    kind: "order",
+  })
+  await writeStore(store)
 }
 
 function formatClock(iso: string) {

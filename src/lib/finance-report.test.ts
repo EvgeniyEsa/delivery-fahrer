@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import { GARTEN_DATEV } from "./garten-datev.ts"
-import { combinedFinance, FINANCE_LABELS, FINANCE_YEARS, financeReport, periodYear, selectedFinanceYear, type FinanceEntry } from "./finance-report.ts"
+import { combinedFinance, FINANCE_LABELS, FINANCE_YEAR_COOKIE, FINANCE_YEARS, financeReport, financeYearCookie, periodYear, rememberedFinanceYear, selectedFinanceYear, type FinanceEntry } from "./finance-report.ts"
 
 const year = periodYear(2025)
 
@@ -76,6 +77,38 @@ describe("ELSTER figures", () => {
     assert.equal(report.profit, 900)
   })
 
+  it("keeps Lieferung sales and bakery purchases at 7 percent in the EÜR", () => {
+    const report = financeReport(
+      [
+        entry({ kind: "sale", sort: "2025-06-01", party: "Brötli", amount: 107 }),
+        entry({ kind: "purchase", sort: "2025-06-02", party: "Heidbüchel", amount: 53.5 }),
+      ],
+      year,
+    )
+    assert.equal(report.revenue7, 100)
+    assert.equal(report.revenueVat7, 7)
+    assert.equal(report.revenue19, 0)
+    assert.equal(report.revenueVat19, 0)
+    assert.deepEqual(
+      report.expenses.map((line) => [line.category, line.net, line.vat]),
+      [["Wareneinkauf Heidbüchel", 50, 3.5]],
+    )
+    assert.equal(report.inputVat, 3.5)
+  })
+
+  it("keeps Printen purchases at 7 percent in the EÜR", () => {
+    const report = financeReport(
+      [entry({ kind: "purchase", sort: "2025-06-02", party: "Kockartz", amount: 107 })],
+      year,
+    )
+    assert.deepEqual(
+      report.expenses.map((line) => [line.category, line.net, line.vat]),
+      [["Wareneinkauf Kockartz", 100, 7]],
+    )
+    assert.equal(report.inputVat, 7)
+    assert.equal(report.revenueVat19, 0)
+  })
+
   it("taxes only the sum of Brötli and Printen", () => {
     const broetli = financeReport(
       [entry({ kind: "sale", sort: "2025-06-01", party: "Brötli", amount: 1070 })],
@@ -120,14 +153,28 @@ describe("ELSTER figures", () => {
     assert.equal(FINANCE_LABELS.amount, "Betrag (€)")
   })
 
-  it("opens 2025 and keeps only that year's document dates", () => {
+  it("opens 2026 and keeps only that year's document dates", () => {
     assert.deepEqual(FINANCE_YEARS, [2023, 2024, 2025, 2026])
-    assert.equal(selectedFinanceYear(undefined), 2025)
-    assert.equal(selectedFinanceYear(""), 2025)
+    assert.equal(selectedFinanceYear(undefined), 2026)
+    assert.equal(selectedFinanceYear(""), 2026)
     assert.equal(selectedFinanceYear("2023"), 2023)
     assert.equal(selectedFinanceYear("2026"), 2026)
-    assert.equal(selectedFinanceYear("2022"), 2025)
-    assert.equal(selectedFinanceYear("2027"), 2025)
+    assert.equal(selectedFinanceYear("2022"), 2026)
+    assert.equal(selectedFinanceYear("2027"), 2026)
+    assert.equal(rememberedFinanceYear(undefined, undefined), 2026)
+    assert.equal(rememberedFinanceYear("", ""), 2026)
+    assert.equal(rememberedFinanceYear(undefined, "2026"), 2026)
+    assert.equal(rememberedFinanceYear("2024", "2026"), 2024)
+    assert.equal(rememberedFinanceYear("2027", "2023"), 2023)
+    assert.equal(rememberedFinanceYear(undefined, "1999"), 2026)
+    assert.equal(rememberedFinanceYear(undefined, "2025"), 2025)
+    assert.match(financeYearCookie(2026), new RegExp(`${FINANCE_YEAR_COOKIE}=2026`))
+    const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
+    const picker = readFileSync(new URL("../components/finance-year.tsx", import.meta.url), "utf8")
+    assert.match(page, /rememberedFinanceYear/)
+    assert.match(page, /FINANCE_YEAR_COOKIE/)
+    assert.match(picker, /financeYearCookie/)
+    assert.match(picker, /document\.cookie/)
     const report = financeReport(
       [
         entry({ kind: "sale", sort: "2025-01-01", party: "Brötli", amount: 107 }),
@@ -138,7 +185,7 @@ describe("ELSTER figures", () => {
       ],
       periodYear(selectedFinanceYear(undefined)),
     )
-    assert.equal(report.revenue7, 110)
+    assert.equal(report.revenue7, 300)
     assert.equal(financeReport(
       [entry({ kind: "expense", sort: "2026-03-01", party: "DHL", amount: 119 })],
       periodYear(selectedFinanceYear("2026")),

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { stopToOpen, type LegStop } from "./tour-leg.ts"
+import { stopToOpen, stopToRestore, type LegStop } from "./tour-leg.ts"
 
 const bismarck = stop("bismarck", "", 50.74795, 6.102609)
 const wolfgang = stop("wolfgang", "", 50.741721, 6.125841)
@@ -103,6 +103,76 @@ describe("stopToOpen", () => {
       hold: true,
     })
     assert.equal(opened, wolfgang.id)
+  })
+})
+
+describe("stopToRestore", () => {
+  const taras = stop("taras:2026-12-22", "", 50.7513619, 6.1669031)
+  const deliveryRoute: LegStop[] = [
+    { ...kockartz, done: true },
+    { ...bismarck, done: true },
+    wolfgang,
+    sabine,
+    juergen,
+    taras,
+  ]
+
+  it("opens the first unfinished stop after reload even if Taras was saved last", () => {
+    assert.equal(stopToRestore({ stops: deliveryRoute, savedId: taras.id }), wolfgang.id)
+  })
+
+  it("restores the saved current stop when every earlier stop is already delivered", () => {
+    assert.equal(stopToRestore({ stops: deliveryRoute, savedId: wolfgang.id }), wolfgang.id)
+  })
+
+  it("opens the first unfinished stop when the saved card is already delivered", () => {
+    assert.equal(
+      stopToRestore({
+        stops: deliveryRoute.map((item) => (item.id === wolfgang.id ? { ...item, done: true } : item)),
+        savedId: wolfgang.id,
+      }),
+      sabine.id,
+    )
+  })
+
+  it("opens Taras only after every earlier customer is delivered", () => {
+    assert.equal(
+      stopToRestore({
+        stops: deliveryRoute.map((item) => (item.id === taras.id ? item : { ...item, done: true })),
+        savedId: taras.id,
+      }),
+      taras.id,
+    )
+  })
+
+  it("returns to a skipped earlier B2C stop after reload and keeps B2B order", () => {
+    assert.equal(
+      stopToRestore({
+        stops: deliveryRoute.map((item) => (item.id === wolfgang.id ? { ...item, done: false } : item)),
+        savedId: juergen.id,
+      }),
+      wolfgang.id,
+    )
+  })
+
+  it("opens the unfinished bakery pickup before later customers", () => {
+    assert.equal(
+      stopToRestore({
+        stops: [{ ...kockartz, done: false }, wolfgang, taras],
+        savedId: taras.id,
+      }),
+      kockartz.id,
+    )
+  })
+
+  it("opens nothing when every stop including Taras is delivered", () => {
+    assert.equal(
+      stopToRestore({
+        stops: deliveryRoute.map((item) => ({ ...item, done: true })),
+        savedId: taras.id,
+      }),
+      null,
+    )
   })
 })
 

@@ -221,7 +221,7 @@ describe("invoice mailbox", () => {
   it("lists every broetli mailbox and keeps the rechnungen tab as the default", () => {
     assert.deepEqual(
       [...MAILBOX_USERS],
-      ["rechnungen", "info", "evgenii.esaulko", "tarasbulba"],
+      ["rechnungen", "info", "evgenii.esaulko", "tarasbulba", "bestellungen"],
     )
     assert.equal(selectedMailbox(undefined), "rechnungen")
     assert.equal(selectedMailbox("nope"), "rechnungen")
@@ -239,6 +239,8 @@ describe("invoice mailbox", () => {
     assert.equal(mailboxTabHref("rechnungen", "sent"), "/mail?folder=sent")
     assert.equal(mailboxTabHref("info", "sent"), "/mail?box=info&folder=sent")
     assert.equal(mailboxTabHref("tarasbulba", "inbox"), "/mail?box=tarasbulba")
+    assert.equal(mailboxAddress("bestellungen"), "bestellungen@broetli.com")
+    assert.equal(mailboxTabHref("bestellungen", "sent"), "/mail?box=bestellungen&folder=sent")
     assert.equal(letterHref("info", "15", "sent"), "/mail?box=info&folder=sent&letter=15")
     assert.equal(composeHref("rechnungen", "sent"), "/mail?folder=sent&compose=1")
     const copy = sentRfc822("info@broetli.com", "a@b.c", "Счёт", "Добрый день", new Date("2026-12-17T16:00:00Z"))
@@ -249,7 +251,7 @@ describe("invoice mailbox", () => {
     assert.equal(composeHref("info"), "/mail?box=info&compose=1")
   })
 
-  it("accepts a letter from one of the four mailboxes and rejects a bad one", () => {
+  it("accepts a letter from one of the mailboxes and rejects a bad one", () => {
     const ok = parseCompose({
       from: "evgenii.esaulko",
       to: " baker@example.com ",
@@ -603,6 +605,7 @@ describe("invoice mailbox", () => {
       mailboxPassword("evgenii.esaulko", { MAIL_PASSWORD_EVGENII_ESAULKO: "box" }),
       "box",
     )
+    assert.equal(mailboxPassword("bestellungen", { MAIL_PASSWORD_BESTELLUNGEN: "box" }), "box")
   })
 
   it("names the selected mailbox on the view", () => {

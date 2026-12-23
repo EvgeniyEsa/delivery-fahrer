@@ -2,17 +2,22 @@ import { createClient } from "@supabase/supabase-js"
 import { connection } from "next/server"
 
 import { listDeliveryTimes } from "@/lib/delivery-log"
+import { ordersCacheFresh, shopifySyncDue } from "@/lib/orders-cache"
 import type { Order, OrderStatus } from "@/lib/mock-orders"
 import { notifyNewOrders } from "@/lib/slack"
 import {
   formatShopifyAddress,
-  getShopifyDeliveryDates,
   getShopifyOrderFacts,
   getShopifyOrders,
   updateShopifyDeliveryDate,
   updateShopifyOrderEmail,
   type ShopifyOrder,
 } from "@/lib/shopify"
+import {
+  readStoredShopifyFacts,
+  storedFactsFor,
+  writeStoredShopifyFacts,
+} from "@/lib/shopify-facts-store"
 
 type StoredOrderRow = {
   id: string | number
@@ -149,10 +154,22 @@ function toPlannableOrder(
   }
 }
 
+async function shopifyFactsFor(shopifyOrderIds: string[]) {
+  const ids = shopifyOrderIds.filter(Boolean)
+  try {
+    const facts = await getShopifyOrderFacts(ids)
+    void writeStoredShopifyFacts(facts)
+    return facts
+  } catch (error) {
+    console.error("[shopify facts]", error instanceof Error ? error.message : error)
+    return storedFactsFor(await readStoredShopifyFacts(), ids)
+  }
+}
+
 async function withDeliveryDates(
   rows: Parameters<typeof toPlannableOrder>[0][],
 ): Promise<PlannableOrder[]> {
-  const dates = await getShopifyDeliveryDates(
+  const facts = await shopifyFactsFor(
     rows.flatMap((row) =>
       row.shopify_order_id == null ? [] : [String(row.shopify_order_id)],
     ),
@@ -163,7 +180,7 @@ async function withDeliveryDates(
       row,
       row.shopify_order_id == null
         ? null
-        : (dates.get(String(row.shopify_order_id)) ?? null),
+        : (facts.get(String(row.shopify_order_id))?.deliveryDate ?? null),
     ),
   )
 }
@@ -182,19 +199,34 @@ export async function listShopifyOrdersSince(sinceIso: string) {
 }
 
 let shopifySync: Promise<void> | null = null
+let shopifySyncedAt: number | null = null
+let ordersCache: { at: number; orders: Order[] } | null = null
+let ordersLoad: Promise<Order[]> | null = null
 
-function syncNewShopifyOrders() {
+export function clearStoredOrdersCache() {
+  ordersCache = null
+  ordersLoad = null
+}
+
+async function runtimeNow() {
+  try {
+    await connection()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : ""
+    if (!message.includes("outside a request scope")) throw error
+  }
+  return Date.now()
+}
+
+async function syncNewShopifyOrders() {
+  const now = await runtimeNow()
+  if (!shopifySync && !shopifySyncDue(shopifySyncedAt, now)) return
   if (!shopifySync) {
     shopifySync = (async () => {
       try {
-        try {
-          await connection()
-        } catch (error) {
-          const message = error instanceof Error ? error.message : ""
-          if (!message.includes("outside a request scope")) throw error
-        }
         const result = await importShopifyOrders()
         if (!result.ok) console.error("[shopify sync]", result.error)
+        else shopifySyncedAt = await runtimeNow()
       } finally {
         shopifySync = null
       }
@@ -210,6 +242,23 @@ export async function listPlannableOrders(): Promise<PlannableOrder[]> {
     .from("orders")
     .select(PLANNABLE_COLUMNS)
     .neq("status", "delivered")
+    .order("created_at", { ascending: false })
+
+  if (error) {
+    throw new Error(readableDatabaseError(error.message, error.code))
+  }
+
+  return withDeliveryDates(
+    (data ?? []) as Parameters<typeof toPlannableOrder>[0][],
+  )
+}
+
+export async function listDeliveredOrders(): Promise<PlannableOrder[]> {
+  const supabase = createOrdersClient()
+  const { data, error } = await supabase
+    .from("orders")
+    .select(PLANNABLE_COLUMNS)
+    .eq("status", "delivered")
     .order("created_at", { ascending: false })
 
   if (error) {
@@ -240,6 +289,22 @@ export async function listOrdersByIds(ids: string[]): Promise<PlannableOrder[]> 
 }
 
 export async function listStoredOrders(): Promise<Order[]> {
+  const now = await runtimeNow()
+  if (ordersCache && ordersCacheFresh(ordersCache.at, now)) return ordersCache.orders
+  if (!ordersLoad) {
+    ordersLoad = loadStoredOrders()
+      .then(async (orders) => {
+        ordersCache = { at: await runtimeNow(), orders }
+        return orders
+      })
+      .finally(() => {
+        ordersLoad = null
+      })
+  }
+  return ordersLoad
+}
+
+async function loadStoredOrders(): Promise<Order[]> {
   await syncNewShopifyOrders()
   const supabase = createOrdersClient()
   const { data, error } = await supabase
@@ -253,7 +318,7 @@ export async function listStoredOrders(): Promise<Order[]> {
 
   const rows = (data ?? []) as StoredOrderRow[]
   const [facts, deliveredAt] = await Promise.all([
-    getShopifyOrderFacts(
+    shopifyFactsFor(
       rows.flatMap((row) =>
         row.shopify_order_id == null ? [] : [String(row.shopify_order_id)],
       ),
@@ -302,6 +367,7 @@ export async function markOrderDelivered(
     return { ok: false, error: "Заказ не найден" }
   }
 
+  clearStoredOrdersCache()
   return { ok: true }
 }
 
@@ -330,6 +396,7 @@ export async function changeDeliveryDate(
 
   try {
     await updateShopifyDeliveryDate(String(data.shopify_order_id), deliveryDate)
+    clearStoredOrdersCache()
     return { ok: true }
   } catch (caught) {
     return {
@@ -447,6 +514,7 @@ export async function importShopifyOrders(): Promise<ImportOrdersResult> {
     const { error: insertError } = await supabase.from("orders").insert(fresh.map(toInsert))
 
     if (!insertError) {
+      clearStoredOrdersCache()
       return finishImport(fresh, fresh.length, skipped)
     }
 
@@ -479,6 +547,7 @@ export async function importShopifyOrders(): Promise<ImportOrdersResult> {
       }
     }
 
+    if (saved.length > 0) clearStoredOrdersCache()
     return finishImport(saved, saved.length, duplicates)
   } catch (error) {
     return {

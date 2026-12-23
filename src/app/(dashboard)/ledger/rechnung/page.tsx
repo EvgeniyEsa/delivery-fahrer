@@ -24,10 +24,10 @@ export default async function SlipRechnungPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Rechnung generieren</h1>
         <p className="text-sm text-muted-foreground">
           Загрузите PDF накладной Amazon. Система покажет покупателя, адрес и позиции. Счёт
-          создаётся тем же шаблоном Rechnung, номер {nextNumber} ставится в момент создания.
+          создаётся тем же шаблоном Rechnung, номер вписывается в момент создания.
         </p>
       </div>
-      <SlipRechnung from={from} to={to} nextNumber={nextNumber} />
+      <SlipRechnung from={from} to={to} nextNumber={nextNumber} manualNumber />
     </div>
   )
 }

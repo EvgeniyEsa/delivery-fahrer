@@ -29,6 +29,8 @@ import {
   type CatalogProduct,
   type ProductUpdate,
 } from "@/lib/product-types"
+import { KOCKARTZ_PRICES_FROM, kockartzUpcomingCost } from "@/lib/kockartz-purchase-cost"
+import { productSearchKey } from "@/lib/product-search"
 
 function moneyOrNull(value: string) {
   const trimmed = value.trim()
@@ -275,6 +277,7 @@ function SectionRows({
             </TableCell>
             <TableCell className="whitespace-nowrap tabular-nums">
               {product.cost == null ? "—" : formatPrice(product.cost)}
+              <UpcomingCost product={product} />
             </TableCell>
             <TableCell className="pr-2">
               <Button
@@ -328,14 +331,12 @@ export function ProductCatalog({ products }: { products: CatalogProduct[] }) {
     )
   }, [products])
   const shown = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase("ru")
+    const needle = productSearchKey(query)
     return items.filter((product) => {
       if (vendor && product.vendor !== vendor) return false
       if (status && product.status !== status) return false
       if (!needle) return true
-      const haystack = [product.name, product.sku, product.type, vendorLabel(product.vendor)]
-        .join(" ")
-        .toLocaleLowerCase("ru")
+      const haystack = productSearchKey([product.name, product.sku, product.type, vendorLabel(product.vendor)].join(" "))
       return haystack.includes(needle)
     })
   }, [items, query, status, vendor])
@@ -474,4 +475,12 @@ export function ProductCatalog({ products }: { products: CatalogProduct[] }) {
       </CardContent>
     </Card>
   )
+}
+
+function UpcomingCost({ product }: { product: CatalogProduct }) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date())
+  if (today >= KOCKARTZ_PRICES_FROM) return null
+  const next = kockartzUpcomingCost(product)
+  if (next == null || next === product.cost) return null
+  return <div className="text-xs font-normal text-muted-foreground">с 02.01.2027: {formatPrice(next)}</div>
 }

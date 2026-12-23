@@ -40,4 +40,10 @@ describe("Heidbüchel assortment", () => {
     assert.ok(portalGroupOrder("Brot", "Moss") < portalGroupOrder("Kuchen", "Moss"))
     assert.ok(portalGroupOrder("Brötchen", "Kockartz") < portalGroupOrder("Fladen", "Kockartz"))
   })
+
+  it("keeps Heidbüchel Nußschlingen with the pastries, before eggs and flowers", () => {
+    assert.ok(portalGroupOrder("Süß", "Heidbüchel") < portalGroupOrder("Gebäck", "Heidbüchel"))
+    assert.ok(portalGroupOrder("Gebäck", "Heidbüchel") < portalGroupOrder("Eier", "Heidbüchel"))
+    assert.ok(portalGroupOrder("Gebäck", "Heidbüchel") < portalGroupOrder("Blumen", "Heidbüchel"))
+  })
 })

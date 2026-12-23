@@ -34,7 +34,7 @@ import { formatDeliveryDay, formatDriverClock, todayInBerlin } from "@/lib/deliv
 import { BAKERY_FILL, closedBakeryCardFill, routeCardLateFill } from "@/lib/bakery-card-fill"
 import { BAKERY_COLOR, bakeryFromName, type DriverBakery } from "@/lib/product-photos"
 import type { PlannableOrder } from "@/lib/orders"
-import { insertAfterNearest, type SavedRoute } from "@/lib/route-plan"
+import { insertAfterNearest, routeNeedsRoadMeasure, type SavedRoute } from "@/lib/route-plan"
 import { groupDragIds, moveGroup } from "@/lib/route-group"
 import { pinnedAfterDrop, pinnedAfterSave } from "@/lib/route-moved"
 
@@ -278,6 +278,7 @@ function withMeasuredOrder(plan: ReadyPlan, stops: DeliveryStop[]): ReadyPlan {
 
 export function DeliveryPlanner({
   orders,
+  days: listedDays,
   mapboxToken,
   savedPlans,
   postalIds,
@@ -285,17 +286,22 @@ export function DeliveryPlanner({
   initialDay = "",
 }: {
   orders: PlannableOrder[]
+  days?: Array<[string, number]>
   mapboxToken: string
   savedPlans: Record<string, SavedRoute>
   postalIds: string[]
   refundedIds?: string[]
   initialDay?: string
 }) {
+  const router = useRouter()
   const openingDay = requestedDeliveryDay(orders, savedPlans, initialDay)
   const openingPostal = new Set(postalIds)
   const refunded = new Set(refundedIds)
   const openingPlan = planFromSaved(orders, openingDay, savedPlans[openingDay], openingPostal, refunded)
   const [day, setDay] = useState(openingDay)
+  useEffect(() => {
+    if (initialDay) setDay(initialDay)
+  }, [initialDay])
   const [storedPlans, setStoredPlans] = useState(savedPlans)
   const [postal, setPostal] = useState(openingPostal)
   const [selected, setSelected] = useState(() =>
@@ -463,6 +469,7 @@ export function DeliveryPlanner({
     (order) => order.latitude !== null && order.longitude !== null,
   )
   const days = useMemo(() => {
+    if (listedDays) return listedDays
     const counts = new Map<string, number>()
     for (const order of orders) {
       if (order.source === "pickup" || postal.has(order.id)) continue
@@ -475,11 +482,15 @@ export function DeliveryPlanner({
       if (!right) return -1
       return left.localeCompare(right)
     })
-  }, [orders, postal])
+  }, [listedDays, orders, postal])
 
   function chooseDay(nextDay: string) {
     writeDayMemory(day, { plan, draftStops, selected, moved: pinned })
     setDay(nextDay)
+    if (listedDays) {
+      router.push(`/routes?day=${encodeURIComponent(nextDay)}`)
+      return
+    }
     setError(null)
     const kept = readDayMemory(nextDay)
     const nextPlan =
@@ -616,7 +627,7 @@ export function DeliveryPlanner({
   }, [plan, day, draftStops, visibleOrders, postal])
   const measuredWithoutMail = useRef("")
   useEffect(() => {
-    if (!plan || plan.geometry.length > 1 || !mapboxToken) return
+    if (!plan || !routeNeedsRoadMeasure(plan.geometry.length, plan.roadRoute) || !mapboxToken) return
     const stops = plan.stops.filter((stop) => !postal.has(stop.id))
     if (stops.length === 0 || stops.every((stop) => stop.id.startsWith("pick:"))) return
     const orderKey = stops.map((stop) => stop.id).join("|")
@@ -637,8 +648,31 @@ export function DeliveryPlanner({
           roadRoute: result.roadRoute,
         }
       })
+      const dayKey = plan.deliveryDate ?? ""
+      const saved = storedPlans[dayKey]
+      if (result.roadRoute && storedPlans[plan.deliveryDate ?? ""] && saved?.stopIds.join("|") === orderKey) {
+        const stored = await saveDeliveryRoute({
+          deliveryDate: plan.deliveryDate,
+          stops,
+          distanceMeters: result.distanceMeters,
+          durationSeconds: result.durationSeconds,
+          geometry: result.geometry,
+          roadRoute: true,
+        })
+        if (!stored.ok) return
+        setStoredPlans((current) => ({
+          ...current,
+          [dayKey]: {
+            stopIds: stops.map((stop) => stop.id),
+            distanceMeters: result.distanceMeters,
+            durationSeconds: result.durationSeconds,
+            geometry: result.geometry,
+            roadRoute: true,
+          },
+        }))
+      }
     })
-  }, [plan, postal, mapboxToken])
+  }, [plan, postal, mapboxToken, storedPlans])
 
   const mapPath = useMemo(
     () =>

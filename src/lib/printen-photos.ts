@@ -2,10 +2,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { readStoredBytes, readStoredText, writeDataText, writeStoredBytes } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const OBJECT = "printen-photos.json"
-const FILE = path.join(process.cwd(), "data", "printen-photos.json")
-const DIR = path.join(process.cwd(), "data", "printen-photos")
+const FILE = localDataPath("printen-photos.json")
+const DIR = localDataPath("printen-photos")
 const MAX_BYTES = 8_000_000
 
 export type PrintenPhotoType = "image/jpeg" | "image/png" | "image/webp"

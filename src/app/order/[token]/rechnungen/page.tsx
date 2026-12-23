@@ -10,8 +10,9 @@ import { blockedOrderDays, closureRows, readClosureStore } from "@/lib/bakery-cl
 import { portalSessionMatches } from "@/lib/b2b-passwords"
 import { customerOrderPrintShell } from "@/lib/customer-order-layout"
 import { portalByToken, portalSubscriber } from "@/lib/b2b-portals"
+import { invoiceBelongsToClient, readClientBilling } from "@/lib/client-billing"
 import { addDays } from "@/lib/invoice-math"
-import { ensureDueInvoices, listInvoices, sameInvoiceClient } from "@/lib/invoices"
+import { ensureDueInvoices, listInvoices } from "@/lib/invoices"
 
 export const metadata: Metadata = {
   title: "Rechnungen",
@@ -43,8 +44,9 @@ async function RechnungenBody({ params }: { params: Promise<{ token: string }> }
 
   const closures = await readClosureStore()
   await ensureDueInvoices()
+  const billing = await readClientBilling(subscriber.id)
   const invoices = (await listInvoices()).filter((invoice) =>
-    sameInvoiceClient(invoice.customerName, subscriber.name),
+    invoiceBelongsToClient(invoice, subscriber, billing),
   )
   const marked = [...new Set(invoices.flatMap((invoice) => periodDays(invoice.periodFrom, invoice.periodTo)))]
 

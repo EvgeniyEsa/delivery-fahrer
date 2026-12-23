@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react"
 import { Folder } from "lucide-react"
 
-import { createInvoice, deleteInvoice, prepareInvoiceDraft, reviseInvoice, sendMonthlyInvoices } from "@/app/(dashboard)/invoices/actions"
+import { createInvoice, deleteInvoice, prepareInvoiceDraft, reviseInvoice, sendMonthlyInvoices, setInvoiceSentMark } from "@/app/(dashboard)/invoices/actions"
 import { AmazonInvoiceUpload } from "@/components/amazon-invoice-upload"
 import { InvoiceDocument } from "@/components/invoice-document"
 import { MonthOrderTable } from "@/components/month-order-table"
@@ -17,6 +17,7 @@ import {
   lineFromGross,
   invoiceTotals,
   parseGross,
+  storedInvoiceDraftFits,
   type Invoice,
   type InvoiceDraft,
 } from "@/lib/invoice-math"
@@ -63,6 +64,7 @@ export function InvoiceBoard({
   const [discount, setDiscount] = useState("")
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [customerName, setCustomerName] = useState("")
+  const [invoiceNumber, setInvoiceNumber] = useState("")
   const [extras, setExtras] = useState<ExtraLine[]>([])
   const [editing, setEditing] = useState<InvoiceEdit | null>(null)
   const [selected, setSelected] = useState("")
@@ -72,6 +74,7 @@ export function InvoiceBoard({
   const [newestFirst, setNewestFirst] = useState(true)
   const [pending, startTransition] = useTransition()
   const [ready, setReady] = useState(false)
+  const [reveal, setReveal] = useState(0)
 
   useEffect(() => {
     const saved = readInvoiceWork()
@@ -80,23 +83,50 @@ export function InvoiceBoard({
       setClientKey(saved.clientKey)
       setFrom(saved.from)
       setTo(saved.to)
-      setDraft(saved.draft)
+      setDraft(
+        saved.draft &&
+          storedInvoiceDraftFits(saved.draft, {
+            clientKey: saved.clientKey,
+            from: saved.from,
+            to: saved.to,
+          })
+          ? saved.draft
+          : null,
+      )
       setDiscount(saved.discount)
       setPrices(saved.prices)
       setCustomerName(saved.customerName)
       setExtras(saved.extras)
       const editingLeft = saved.editing && invoices.some((invoice) => invoice.id === saved.editing?.id) ? saved.editing : null
+      const keptDraft =
+        saved.draft &&
+        storedInvoiceDraftFits(saved.draft, {
+          clientKey: saved.clientKey,
+          from: saved.from,
+          to: saved.to,
+        })
+          ? saved.draft
+          : null
       const selectedLeft =
-        saved.selected === "draft" || invoices.some((invoice) => invoice.id === saved.selected)
-          ? saved.selected
-          : saved.draft
+        saved.selected === "draft"
+          ? keptDraft
             ? "draft"
             : ""
+          : invoices.some((invoice) => invoice.id === saved.selected)
+            ? saved.selected
+            : keptDraft
+              ? "draft"
+              : ""
       setEditing(editingLeft)
       setSelected(selectedLeft)
     }
     setReady(true)
   }, [])
+
+  useEffect(() => {
+    if (!reveal) return
+    document.getElementById("rechnung")?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [reveal, selected])
 
   useEffect(() => {
     if (!ready) return
@@ -179,6 +209,7 @@ export function InvoiceBoard({
       setExtras([])
       setDiscount(result.draft.discountPercent > 0 ? String(result.draft.discountPercent).replace(".", ",") : "")
       setSelected("draft")
+      setReveal((current) => current + 1)
     })
   }
 
@@ -200,7 +231,12 @@ export function InvoiceBoard({
 
   function save() {
     if (!draft) return
-    if (!window.confirm(`Сохранить счёт? Номер ${nextNumber} присвоится только сейчас.`)) return
+    const number = invoiceNumber.trim()
+    if (!number) {
+      setError("Укажите номер счёта.")
+      return
+    }
+    if (!window.confirm(`Сохранить счёт? Номер ${number} присвоится только сейчас.`)) return
     setError("")
     startTransition(async () => {
       const result = await createInvoice({
@@ -211,6 +247,7 @@ export function InvoiceBoard({
         discountPercent: draft.discountPercent,
         customerName: draft.customerName,
         extras: [],
+        number,
       })
       if (!result.ok) {
         setError(result.error)
@@ -218,6 +255,7 @@ export function InvoiceBoard({
       }
       setExtra((current) => [result.invoice, ...current])
       setDraft(null)
+      setInvoiceNumber("")
       setSelected(result.invoice.id)
     })
   }
@@ -267,6 +305,11 @@ export function InvoiceBoard({
       setEditing(null)
       setSelected(result.invoice.id)
     })
+  }
+
+  function openInvoice(id: string) {
+    setSelected(id)
+    setReveal((current) => current + 1)
   }
 
   function remove(id: string) {
@@ -319,7 +362,11 @@ export function InvoiceBoard({
         <ClientPicker
           clients={segmentClients}
           value={clientKey}
-          onChange={setClientKey}
+          onChange={(next) => {
+            setClientKey(next)
+            setDraft(null)
+            setSelected("")
+          }}
         />
         <InvoicePeriodPicker
           from={from}
@@ -327,6 +374,8 @@ export function InvoiceBoard({
           onChange={(nextFrom, nextTo) => {
             setFrom(nextFrom)
             setTo(nextTo)
+            setDraft(null)
+            setSelected("")
           }}
         />
         <Button type="submit" disabled={pending || !segmentClients.some((client) => client.key === clientKey)}>
@@ -336,17 +385,18 @@ export function InvoiceBoard({
           Печать
         </Button>
       </form>
+      {error ? <p className="text-sm text-destructive print:hidden">{error}</p> : null}
       <AmazonInvoiceUpload
         segment={segment}
         from={from}
         to={to}
         nextNumber={nextNumber}
+        manualNumber
         onCreated={(invoice) => {
           setExtra((current) => [invoice, ...current.filter((item) => item.id !== invoice.id)])
           setSelected(invoice.id)
         }}
       />
-      {error ? <p className="text-sm text-destructive print:hidden">{error}</p> : null}
       {segmentWaiting.length > 0 ? (
         <div className="flex flex-col gap-2 rounded-xl border bg-card p-4 text-sm print:hidden">
           <p className="font-medium">Ждут цену</p>
@@ -361,7 +411,7 @@ export function InvoiceBoard({
           </ul>
         </div>
       ) : null}
-      <InvoiceMailing mailing={segmentMailing} journal={segment === "b2b"} />
+      <InvoiceMailing mailing={segmentMailing} journal={segment === "b2b"} onOpen={openInvoice} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-3 print:hidden">
@@ -388,17 +438,24 @@ export function InvoiceBoard({
           <InvoiceFolder
             years={invoiceYears(segmentInvoices, currentYear, currentMonth, newestFirst)}
             activeId={shown?.id ?? ""}
-            onSelect={setSelected}
+            onSelect={openInvoice}
           />
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
           <MonthOrderTable
             clientKey={clientKey}
+            customer={segmentClients.find((client) => client.key === clientKey)?.name ?? ""}
             from={from}
             to={to}
             enabled={ready}
             onSaved={refreshDraft}
+            onPeriodChange={(nextFrom, nextTo) => {
+              setFrom(nextFrom)
+              setTo(nextTo)
+              setDraft(null)
+              setSelected("")
+            }}
           />
           {selected === "draft" && draft ? (
             <div className="flex flex-col gap-3 print:hidden">
@@ -407,6 +464,11 @@ export function InvoiceBoard({
                   {warning}
                 </p>
               ))}
+              {draft.deliveryDays?.length ? (
+                <p className="text-sm text-muted-foreground">
+                  Доставки в счёте: {draft.deliveryDays.map((day) => formatInvoiceDay(day)).join(", ")}
+                </p>
+              ) : null}
               {draft.lines
                 .filter((line) => line.note)
                 .map((line) => (
@@ -414,12 +476,22 @@ export function InvoiceBoard({
                     {line.name}: {line.note}
                   </p>
                 ))}
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="grid gap-1">
+                  <Label htmlFor="invoice-number">Номер счёта</Label>
+                  <Input
+                    id="invoice-number"
+                    value={invoiceNumber}
+                    onChange={(event) => setInvoiceNumber(event.target.value)}
+                    placeholder="R26-1824"
+                    className="w-36"
+                  />
+                </div>
                 <Button type="button" disabled={pending || missingPrice > 0 || !draft.customerName.trim()} onClick={save}>
                   Сохранить счёт
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Цены из прайса пекарни. После сохранения счёт получит {nextNumber}. Скидка берётся с карточки и не касается доставки.
+                  Цены из прайса пекарни. Номер впишите сами. Скидка берётся с карточки и не касается доставки.
                 </p>
               </div>
             </div>
@@ -740,6 +812,7 @@ function sentMark(item: { email: string; sentAt: string | null }) {
 function InvoiceMailing({
   mailing,
   journal = false,
+  onOpen,
 }: {
   mailing: {
     year: number
@@ -758,10 +831,11 @@ function InvoiceMailing({
     }>
   }
   journal?: boolean
+  onOpen: (id: string) => void
 }) {
   const [pending, startTransition] = useTransition()
   const [notice, setNotice] = useState("")
-  const ready = mailing.items.filter((item) => item.email && !item.sentAt).length
+  const ready = mailing.items.filter((item) => Boolean(item.email) && !item.sentAt).length
   const missing = mailing.items.filter((item) => !item.email).length
 
   function send() {
@@ -807,7 +881,14 @@ function InvoiceMailing({
                 item.paid && "bg-green-100 text-green-950",
               )}
             >
-              <span className="font-medium">{item.number}</span>
+              <button
+                type="button"
+                className="font-medium underline-offset-2 hover:underline"
+                aria-label={`Открыть счёт ${item.number}`}
+                onClick={() => onOpen(item.id)}
+              >
+                {item.number}
+              </button>
               {journal ? <span>{compactDay(item.issuedOn ?? "")}</span> : null}
               <span>{item.customerName}</span>
               {journal && item.periodLabel ? (
@@ -816,6 +897,19 @@ function InvoiceMailing({
               <span className={cn("text-muted-foreground", item.paid && "text-green-950")}>
                 {sentMark(item)}
               </span>
+              <button
+                type="button"
+                className="underline"
+                disabled={pending}
+                onClick={() => {
+                  startTransition(async () => {
+                    const result = await setInvoiceSentMark(item.id, !item.sentAt)
+                    if (!result.ok) setNotice(result.error)
+                  })
+                }}
+              >
+                {item.sentAt ? "Снять отметку" : "Отметить отправленным"}
+              </button>
             </li>
           ))}
         </ul>
@@ -932,7 +1026,7 @@ function invoiceSegment(
   clients: Array<{ key: string; segment: "b2c" | "b2b" }>,
 ) {
   if (invoice.segment === "b2b" || invoice.segment === "b2c") return invoice.segment
-  const key = invoice.customerName.trim().toLocaleLowerCase("ru")
+  const key = (invoice.accountName || invoice.customerName).trim().toLocaleLowerCase("ru")
   return clients.find((client) => client.key === key)?.segment ?? "b2c"
 }
 

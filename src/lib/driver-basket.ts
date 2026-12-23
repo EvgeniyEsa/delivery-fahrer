@@ -10,8 +10,9 @@ import {
 import { listProducts } from "@/lib/products"
 import type { CatalogProduct } from "@/lib/product-types"
 import { readDataText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "driver-basket.json")
+const FILE = localDataPath("driver-basket.json")
 const NAME = "driver-basket.json"
 const SKIP = new Set(["", "Blumen", "Sets", "Printen", "Vify Gift Card", "Kaffee", "Tütte", "Lieferung"])
 

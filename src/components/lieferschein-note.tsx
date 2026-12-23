@@ -191,20 +191,25 @@ function SlipRow({
     return (
       <tr className="border-t">
         <td className="py-2 pr-3">{product}</td>
-        <td className="py-2 text-right tabular-nums">{quantity}</td>
+        <td className={`py-2 text-right tabular-nums ${quantity === 0 ? "font-semibold text-red-700" : ""}`}>
+          {quantity}
+        </td>
       </tr>
     )
   }
   const quantityChanged = change.from !== quantity
   return (
     <tr className="border-t">
-      <td className="py-2 pr-3">
-        {product}
-        <div className="mt-1 text-sm leading-5 text-zinc-700">Korrektur vom Fahrer</div>
-      </td>
+      <td className="py-2 pr-3">{product}</td>
       <td className="py-2 text-right align-top tabular-nums">
         <span className="mr-2 text-zinc-400 line-through decoration-2">{change.from}</span>
-        <span className={quantityChanged ? "text-base font-semibold text-orange-600" : "text-base font-semibold"}>
+        <span
+          className={
+            quantityChanged || quantity === 0
+              ? "text-base font-semibold text-red-700"
+              : "text-base font-semibold"
+          }
+        >
           {quantity}
         </span>
       </td>

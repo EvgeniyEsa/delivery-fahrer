@@ -11,7 +11,7 @@ export function PrintenProfitView({ profit }: { profit: PrintenProfit }) {
         <p className="text-sm text-muted-foreground">Чистая прибыль Printen</p>
         <p className={`mt-1 text-3xl font-semibold tabular-nums ${MONEY_IN}`}>{formatPrice(profit.profit)}</p>
         <p className="mt-2 text-sm text-muted-foreground">
-          Доходы <span className={MONEY_IN}>{formatPrice(profit.income)}</span> − затраты{" "}
+          Заказы Amazon <span className={MONEY_IN}>{formatPrice(profit.income)}</span> − затраты колонки Brötli Printen{" "}
           <span className={MONEY_OUT}>{formatPrice(profit.costs)}</span>
         </p>
       </section>

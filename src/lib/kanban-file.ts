@@ -3,9 +3,10 @@ import path from "node:path"
 
 import { createKanbanPersistence, type KanbanChange } from "@/lib/kanban"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const NAME = "kanban.json"
-const FILE = path.join(process.cwd(), "data", NAME)
+const FILE = localDataPath(NAME)
 
 const persistence = createKanbanPersistence({
   async read() {

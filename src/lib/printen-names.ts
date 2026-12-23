@@ -12,11 +12,12 @@ import {
 } from "@/lib/printen-name-map"
 import { renamePrintenPhoto } from "@/lib/printen-photos"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type { PrintenName }
 export { applyPrintenNames, printenDisplayName }
 
-const FILE = path.join(process.cwd(), "data", "printen-names.json")
+const FILE = localDataPath("printen-names.json")
 const OBJECT = "printen-names.json"
 
 type Store = {

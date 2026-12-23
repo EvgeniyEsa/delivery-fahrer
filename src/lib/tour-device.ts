@@ -1,6 +1,7 @@
+import { ARRIVED_METERS } from "./arrived.ts"
 import type { DriverBakery } from "@/lib/product-photos"
 
-export type LocalDelivery = { at: string; shopify: boolean }
+export type LocalDelivery = { at: string; shopify: boolean; reason?: string }
 
 export type TourPicks = {
   packing: DriverBakery | null
@@ -82,7 +83,8 @@ export function readDeliveries(day: string): Record<string, LocalDelivery> {
       if (!row || typeof row !== "object") continue
       const at = "at" in row && typeof row.at === "string" ? row.at : ""
       const shopify = "shopify" in row && row.shopify === true
-      if (at) deliveries[stopId] = { at, shopify }
+      const reason = "reason" in row && typeof row.reason === "string" ? row.reason : ""
+      if (at) deliveries[stopId] = reason ? { at, shopify, reason } : { at, shopify }
     }
     return deliveries
   } catch {
@@ -96,6 +98,40 @@ export function rememberDelivery(day: string, stopId: string, row: LocalDelivery
   localStorage.setItem(deliveriesKey(day), JSON.stringify(deliveries))
 }
 
+function radiusKey(day: string) {
+  return `tour-radius:${day}`
+}
+
+export function readStopRadius(day: string, stopId: string) {
+  try {
+    const raw = localStorage.getItem(radiusKey(day))
+    const parsed = raw ? JSON.parse(raw) : null
+    if (!parsed || typeof parsed !== "object") return ARRIVED_METERS
+    const value = (parsed as Record<string, unknown>)[stopId]
+    return typeof value === "number" ? ARRIVED_METERS : ARRIVED_METERS
+  } catch {
+    return ARRIVED_METERS
+  }
+}
+
+export function writeStopRadius(day: string, stopId: string, radius: number) {
+  const current: Record<string, number> = {}
+  try {
+    const raw = localStorage.getItem(radiusKey(day))
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && typeof parsed === "object") {
+      for (const [id, value] of Object.entries(parsed)) {
+        if (typeof value === "number") current[id] = value
+      }
+    }
+  } catch {
+    // A broken radius record is replaced by the new choice.
+  }
+  current[stopId] = ARRIVED_METERS
+  void radius
+  localStorage.setItem(radiusKey(day), JSON.stringify(current))
+}
+
 export function forgetPastTourDays(today: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) return
   const keys: string[] = []
@@ -107,7 +143,7 @@ export function forgetPastTourDays(today: string) {
   } catch {
     return
   }
-  const prefixes = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:"]
+  const prefixes = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "driver-scroll:", "tour-radius:"]
   for (const key of keys) {
     const prefix = prefixes.find((item) => key.startsWith(item))
     if (!prefix) continue
@@ -137,6 +173,30 @@ export function rememberScreen(day: string, stopId: string) {
     localStorage.setItem(screenKey(day), stopId)
   } catch {
     // The open card stays on the page that is already showing.
+  }
+}
+
+function scrollKey(day: string) {
+  return `driver-scroll:${day}`
+}
+
+export function rememberTourPlace(day: string, stopId: string, scrollY = 0) {
+  rememberScreen(day, stopId)
+  if (!day) return
+  try {
+    localStorage.setItem(scrollKey(day), String(Math.max(0, Math.round(scrollY))))
+  } catch {
+    // The next load still opens the saved stop.
+  }
+}
+
+export function readTourScroll(day: string) {
+  try {
+    const raw = localStorage.getItem(scrollKey(day))
+    const value = raw == null ? Number.NaN : Number(raw)
+    return Number.isFinite(value) && value >= 0 ? value : 0
+  } catch {
+    return 0
   }
 }
 
@@ -177,15 +237,16 @@ export function releaseScreen() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("driver-live"))
 }
 
-const OFFLINE_PREFIXES = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "tour-acked:"]
-const TOUR_CACHE = "driver-tour-v6"
-const KEPT_STORES = ["driver-fuel", "driver-day-settle", "driver-pay.json", "driver-days.json"]
+const OFFLINE_PREFIXES = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "driver-scroll:", "tour-acked:", "tour-radius:"]
+const TOUR_CACHE = "driver-tour-v41"
+const KEPT_STORES = ["driver-fuel", "driver-day-settle", "driver-pay.json", "driver-days.json", "delivery-proofs"]
 
 export function shiftEndKeeps(store: string) {
   return (
     KEPT_STORES.includes(store) ||
     store.startsWith("driver-day-settled:") ||
-    store.startsWith("driver-day-settle")
+    store.startsWith("driver-day-settle") ||
+    store.startsWith("delivery-proofs")
   )
 }
 

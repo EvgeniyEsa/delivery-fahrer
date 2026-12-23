@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const BUCKET = "driver-fuel"
-const LOCAL_DIR = path.join(process.cwd(), "data", "driver-fuel")
+const LOCAL_DIR = localDataPath("driver-fuel")
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 export async function storeMeterPhoto(day: string, which: "start" | "end", bytes: Uint8Array) {

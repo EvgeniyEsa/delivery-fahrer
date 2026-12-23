@@ -3,13 +3,14 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { listBakeryNotes } from "@/lib/bakery-notes"
+import { listDeliveryProofs } from "@/lib/delivery-proof"
 import { listPostalTickets } from "@/lib/postal-ticket-store"
 import { readDriverHome } from "@/lib/driver-home"
 import { DriverDays } from "@/components/driver-days"
 import { DriverHeader } from "@/components/driver-header"
 import { DriverMorning, RememberDriverStart } from "@/components/driver-morning"
 import { DriverList, formatEuro, tipTotal } from "@/components/driver-list"
-import { DriverSplash } from "@/components/driver-splash"
+import { DriverShell } from "@/components/driver-shell"
 import { DriverDaySwitch } from "@/components/driver-day-switch"
 import {
   addDays,
@@ -24,7 +25,7 @@ import { holdDayForHome } from "@/lib/home-leg"
 import { driverWorksOn, readDriverDays } from "@/lib/driver-days"
 import { listDriverStops, type DriverItem, type DriverStop } from "@/lib/driver-stops"
 import { readDriverCorrections } from "@/lib/driver-corrections"
-import { readDriverPay } from "@/lib/driver-pay"
+import { readDriverPay, readDriverPayWithFuel } from "@/lib/driver-pay"
 import { driverDayPay, driverHistory, driveMinutes, moneyBonusTotal, wageFor, type DriverDayStat } from "@/lib/driver-pay-math"
 import { spanStamps } from "@/lib/driver-time"
 import { driverPhrase } from "@/lib/driver-phrases"
@@ -50,7 +51,7 @@ export default function DriverPage({
 }) {
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 py-5">
-      <Suspense fallback={<DriverFallback />}>
+      <Suspense fallback={<DriverShell />}>
         <DriverToday searchParams={searchParams} />
       </Suspense>
     </main>
@@ -82,17 +83,20 @@ async function DriverToday({
       : await visibleDriverDay(picked, max, true, works)
     const day = visible.day
     const [stops, notes, tickets, home, printenMissing, corrections, pay, savedBasket, basketCharge] = await Promise.all([
-      stay && visible.working ? listDriverStops(day, { includePostal: true }) : Promise.resolve(visible.stops),
+      stay && visible.working
+        ? listDriverStops(day, { includePostal: true })
+        : Promise.resolve(visible.stops),
       listBakeryNotes(day),
       listPostalTickets(day),
       readDriverHome(),
       printenToCollect(day),
       readDriverCorrections(day),
-      readDriverPay(),
+      readDriverPayWithFuel(),
       readBasketLines(day),
       readBasketCharge(day),
     ])
     visible.stops = stops
+    const proofs = await listDeliveryProofs(stops.map((stop) => stop.id))
     const workedDays = [...Object.keys(pay.days), ...Object.keys(pay.starts)]
     const bonusesOpen = driverBonusesOpen(availability, workedDays, today)
     const dayPay = driverDayPay(pay, day, bonusesOpen)
@@ -138,7 +142,7 @@ async function DriverToday({
         />
         {visible.working ? null : (
           <>
-            <div className="flex items-center gap-2">
+            <div data-driver-chrome="" className="flex items-center gap-2">
               <DriverDaySwitch
                 href={day > min ? `/driver?day=${addDays(day, -1)}&look=1` : null}
                 label={driverPhrase(lang, "back")}
@@ -153,7 +157,7 @@ async function DriverToday({
                 direction="forward"
               />
             </div>
-            <p className="rounded-2xl bg-card px-4 py-6 text-center text-base ring-1 ring-foreground/10">
+            <p data-driver-chrome="" className="rounded-2xl bg-card px-4 py-6 text-center text-base ring-1 ring-foreground/10">
               {driverPhrase(lang, "workDaysOff")}
             </p>
           </>
@@ -175,6 +179,7 @@ async function DriverToday({
             ),
           )}
           notes={notes}
+          proofs={proofs}
           tickets={tickets}
           home={home}
           previousHref={day > min ? `/driver?day=${addDays(day, -1)}&look=1` : null}
@@ -361,6 +366,3 @@ function withSelfStop(stops: DriverStop[], mine: DriverStop | null) {
   return [mine, ...stops.filter((stop) => !stop.id.startsWith("self:"))]
 }
 
-function DriverFallback() {
-  return <DriverSplash />
-}

@@ -38,6 +38,17 @@ export function stopToOpen(input: {
   return input.stops.find((stop) => !stop.done)?.id ?? null
 }
 
+export function stopToRestore(input: { stops: readonly LegStop[]; savedId: string | null }) {
+  const first = input.stops.find((stop) => !stop.done)?.id ?? null
+  if (!input.savedId) return first
+  const index = input.stops.findIndex((stop) => stop.id === input.savedId)
+  if (index < 0) return first
+  const saved = input.stops[index]
+  if (!saved || saved.done) return first
+  if (input.stops.slice(0, index).some((stop) => !stop.done)) return first
+  return saved.id
+}
+
 export function nextLeg(stops: readonly LegStop[], bakery: LegBakery): LegStop | null {
   const index = stops.findIndex((stop) => stop.pickup === bakery)
   if (index < 0) return null

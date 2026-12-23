@@ -64,7 +64,7 @@ export function DriverHeader({
   const minutes = driveMinutes(times)
 
   return (
-    <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+    <header data-driver-chrome="" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
       <p className="text-sm font-medium text-muted-foreground">Delivery Manager</p>
       <div className="flex items-center justify-self-end gap-3">
         <button

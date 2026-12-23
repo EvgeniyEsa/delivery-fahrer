@@ -2,8 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { readDataText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "driver-days.json")
+const FILE = localDataPath("driver-days.json")
 const NAME = "driver-days.json"
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 

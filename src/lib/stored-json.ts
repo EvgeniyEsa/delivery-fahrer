@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
-import path from "node:path"
 
 import { createClient } from "@supabase/supabase-js"
+import { localDataPath } from "./local-data-dir.ts"
 
 const BUCKET = "app-data"
 
@@ -16,7 +16,7 @@ function client() {
 
 export async function readDataText(name: string) {
   try {
-    return await readFile(path.join(process.cwd(), "data", name), "utf8")
+    return await readFile(localDataPath(name), "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
   }
@@ -35,6 +35,16 @@ export async function readDataText(name: string) {
     throw missing
   }
   return data.text()
+}
+
+export async function listStoredNames(prefix: string) {
+  const supabase = client()
+  if (!supabase) return []
+  const { data } = await supabase.storage.from(BUCKET).list(prefix, {
+    limit: 100,
+    sortBy: { column: "name", order: "desc" },
+  })
+  return (data ?? []).flatMap((item) => (item.name ? [item.name] : []))
 }
 
 export async function readStoredBytes(name: string) {

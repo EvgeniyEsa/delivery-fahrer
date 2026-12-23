@@ -3,7 +3,12 @@ import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import {
+  AMAZON_ORDERS_REFRESH_MS,
+  amazonOrderMonthGroups,
+  amazonOrderMonthLabel,
+  amazonOrderMonthProducts,
   amazonOrderStatusLabel,
+  amazonOrdersTotal,
   formatAmazonOrderDate,
   formatAmazonSalesTotal,
   sortAmazonOrdersNewestFirst,
@@ -62,31 +67,91 @@ describe("amazon order list labels", () => {
     assert.equal(formatAmazonSalesTotal(orders), "84,29\u00a0€")
     assert.equal(formatAmazonSalesTotal([]), "")
     assert.equal(formatAmazonSalesTotal([{ status: "Canceled", amount: "8.50", currency: "EUR" }]), "")
+    assert.equal(amazonOrdersTotal(orders), 84.29)
+    assert.equal(amazonOrdersTotal([]), 0)
+  })
+
+  it("keeps December apart from November and names the month", () => {
+    const orders = [
+      { orderId: "nov", date: "2026-11-30T10:00:00Z", status: "Shipped", amount: "10.00", currency: "EUR" },
+      { orderId: "dec-old", date: "2026-12-01T10:00:00Z", status: "Shipped", amount: "20.00", currency: "EUR" },
+      { orderId: "dec-new", date: "2026-12-20T10:00:00Z", status: "Unshipped", amount: "5.50", currency: "EUR" },
+      { orderId: "blank", date: "", status: "Pending", amount: null, currency: "EUR" },
+    ]
+    const groups = amazonOrderMonthGroups(orders)
+    assert.deepEqual(groups.map((group) => group.month), ["2026-12", "2026-11", ""])
+    assert.deepEqual(groups[0]?.orders.map((order) => order.orderId), ["dec-new", "dec-old"])
+    assert.equal(amazonOrderMonthLabel("2026-12"), "Декабрь 2026")
+    assert.equal(amazonOrdersTotal(groups[0]?.orders ?? []), 25.5)
+    assert.equal(amazonOrdersTotal(groups[1]?.orders ?? []), 10)
+  })
+
+  it("counts what was sold in a month and leaves a canceled order out of the sale", () => {
+    const orders = [
+      { orderId: "a", date: "2026-12-02T10:00:00Z", status: "Shipped", amount: "20.00", currency: "EUR" },
+      { orderId: "b", date: "2026-12-03T10:00:00Z", status: "Canceled", amount: "8.00", currency: "EUR" },
+      { orderId: "c", date: "2026-12-04T10:00:00Z", status: "Unshipped", amount: "12.00", currency: "EUR" },
+    ]
+    const items = {
+      a: [{ title: "Kräuter-Printen", quantity: 2 }],
+      b: [{ title: "Kräuter-Printen", quantity: 1 }],
+      c: [{ title: "Spekulatius", quantity: 3 }],
+    }
+    assert.deepEqual(amazonOrderMonthProducts(orders, items), [
+      { title: "Spekulatius", quantity: 3 },
+      { title: "Kräuter-Printen", quantity: 2 },
+    ])
   })
 
   it("uses the Russian date and status on the Amazon orders page", () => {
     const page = readFileSync(new URL("../app/(dashboard)/amazon/orders/page.tsx", import.meta.url), "utf8")
-    assert.match(page, /sortAmazonOrdersNewestFirst\(orders\)/)
-    assert.match(page, /formatAmazonOrderDate\(order\.date\)/)
-    assert.match(page, /amazonOrderStatusLabel\(order\.status\)/)
-    assert.equal(page.includes("order.date.slice(0, 10)"), false)
-    assert.match(page, /summary-zebra/)
-    assert.match(page, /formatAmazonSalesTotal\(orders\)/)
+    const table = readFileSync(new URL("../components/amazon-order-table.tsx", import.meta.url), "utf8")
+    assert.match(page, /AmazonOrderTable/)
+    assert.match(table, /amazonOrderMonthGroups\(orders\)/)
+    assert.match(table, /formatAmazonOrderDate\(order\.date\)/)
+    assert.match(table, /amazonOrderStatusLabel\(order\.status\)/)
+    assert.equal(table.includes("order.date.slice(0, 10)"), false)
+    assert.match(table, /summary-zebra/)
+    assert.match(table, /formatAmazonSalesTotal/)
+    assert.match(table, /data-amazon-month/)
+    const dateAt = table.indexOf(">Дата<")
+    const numberAt = table.indexOf(">Номер<")
+    const itemAt = table.indexOf(">Товар<")
+    const statusAt = table.indexOf(">Статус<")
+    const amountAt = table.indexOf(">Сумма<")
+    assert.equal(dateAt > 0, true)
+    assert.equal(numberAt > dateAt, true)
+    assert.equal(itemAt > numberAt, true)
+    assert.equal(statusAt > itemAt, true)
+    assert.equal(amountAt > statusAt, true)
   })
 
   it("shows the same Amazon orders on the Printen ledger", () => {
     const ledger = readFileSync(new URL("../components/amazon-order-ledger.tsx", import.meta.url), "utf8")
+    const table = readFileSync(new URL("../components/amazon-order-table.tsx", import.meta.url), "utf8")
     const office = readFileSync(new URL("../app/(dashboard)/ledger/page.tsx", import.meta.url), "utf8")
     const printen = readFileSync(new URL("../app/printen/page.tsx", import.meta.url), "utf8")
     assert.match(ledger, /loadAmazonSpOrders/)
     assert.match(ledger, /loadOrderItems/)
     assert.match(ledger, /AmazonItemsFill/)
-    assert.match(ledger, /formatAmazonOrderItems/)
-    assert.match(ledger, /sortAmazonOrdersNewestFirst/)
-    assert.match(ledger, /summary-zebra/)
-    assert.match(ledger, /formatAmazonSalesTotal\(orders\)/)
+    assert.match(ledger, /AmazonOrderTable/)
+    assert.match(table, /formatAmazonOrderItems/)
+    assert.match(table, /amazonOrderMonthGroups/)
+    assert.match(table, /summary-zebra/)
+    assert.match(table, /formatAmazonSalesTotal/)
+    assert.match(ledger, /Данные обновляются здесь автоматически\./)
+    assert.match(ledger, /AmazonOrdersRefresh/)
     assert.match(office, /AmazonOrderLedger/)
     assert.match(printen, /AmazonOrderLedger/)
+  })
+
+  it("refreshes the Amazon order list while the page stays open", () => {
+    const refresh = readFileSync(new URL("../components/amazon-orders-refresh.tsx", import.meta.url), "utf8")
+    assert.equal(AMAZON_ORDERS_REFRESH_MS, 60_000)
+    assert.match(refresh, /AMAZON_ORDERS_REFRESH_MS/)
+    assert.match(refresh, /router\.refresh\(\)/)
+    assert.match(refresh, /visibilitychange/)
+    assert.match(refresh, /document\.visibilityState === "visible"/)
   })
 
   it("keeps the Amazon order list off the Printen portal until the left tab is opened", () => {
@@ -97,5 +162,20 @@ describe("amazon order list labels", () => {
     assert.match(printen, /tab === "amazon"/)
     assert.match(printen, /PrintenPortalNav active="amazon"/)
     assert.equal(printen.includes("<AmazonOrderLedger />\n      <PrintenLedgerBoard"), false)
+  })
+
+  it("shows the Amazon order total in Выручка", () => {
+    const printen = readFileSync(new URL("../app/printen/page.tsx", import.meta.url), "utf8")
+    const office = readFileSync(new URL("../app/(dashboard)/ledger/page.tsx", import.meta.url), "utf8")
+    const board = readFileSync(new URL("../components/printen-ledger-board.tsx", import.meta.url), "utf8")
+    assert.match(board, /label="Выручка"/)
+    assert.match(printen, /loadAmazonSpOrders/)
+    assert.match(printen, /amazonOrdersTotal/)
+    assert.match(printen, /sales=\{amazonSales\}/)
+    assert.equal(printen.includes("sales={profit.amazonTurnover}"), false)
+    assert.match(office, /loadAmazonSpOrders/)
+    assert.match(office, /amazonOrdersTotal/)
+    assert.match(office, /sales=\{amazonSales\}/)
+    assert.equal(office.includes("sales={profit.amazonTurnover}"), false)
   })
 })

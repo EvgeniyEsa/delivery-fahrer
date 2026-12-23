@@ -25,7 +25,9 @@ export default function PrintenRechnungPage() {
 
 async function PrintenRechnungBody() {
   await connection()
-  if (!(await hasPrintenSession()) && !(await hasOfficeSession())) redirect("/printen")
+  const printen = await hasPrintenSession()
+  const office = await hasOfficeSession()
+  if (!printen && !office) redirect("/printen")
   const today = todayInBerlin()
   const [year, month] = today.split("-")
   const from = `${year}-${month}-01`
@@ -53,10 +55,10 @@ async function PrintenRechnungBody() {
             <h2 className="text-2xl font-semibold tracking-tight">Rechnung generieren</h2>
             <p className="text-sm text-muted-foreground">
               Загрузите PDF накладной Amazon. Система покажет покупателя, адрес и позиции. Счёт
-              создаётся тем же шаблоном Rechnung, номер {nextNumber} ставится в момент создания.
+              создаётся тем же шаблоном Rechnung, номер {office ? "вписывается" : `${nextNumber} ставится`} в момент создания.
             </p>
           </div>
-          <SlipRechnung from={from} to={to} nextNumber={nextNumber} />
+          <SlipRechnung from={from} to={to} nextNumber={nextNumber} manualNumber={office} />
         </div>
       </div>
     </main>

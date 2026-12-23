@@ -17,7 +17,7 @@ export async function loginB2b(_previous: string | null, formData: FormData) {
     String(formData.get("login") ?? ""),
     String(formData.get("password") ?? ""),
   )
-  if (!record) return "E-Mail oder Passwort ist falsch."
+  if (!record) return "E-Mail, Name oder Passwort ist falsch."
 
   const opened = await openB2bSession(record.subscriberId)
   if (!opened) return "Anmeldung ist vorübergehend nicht möglich."

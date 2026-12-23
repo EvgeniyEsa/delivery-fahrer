@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache"
 
+import { chosenPortalBakery, ensureB2bPortal } from "@/lib/b2b-portal-create"
 import { clearB2bPassword, saveB2bPassword } from "@/lib/b2b-passwords"
+import { writeCabinetGuide } from "@/lib/cabinet-guide"
+import { listB2bPortals } from "@/lib/b2b-portals"
 import { listSubscribers } from "@/lib/subscribers"
 import { requireOfficeSession } from "@/lib/office-session"
 
@@ -24,13 +27,37 @@ export async function saveB2bAccess(
     password: String(formData.get("password") ?? ""),
   })
   if (!result.ok) return result
+  const guideSaved = await writeCabinetGuide([subscriberId], String(formData.get("guide") ?? ""))
+  if (!guideSaved) return { ok: false, error: "Не удалось сохранить текст «Как пользоваться»." }
+
+  const portals = await listB2bPortals()
+  const existing = portals.find((portal) => portal.subscriberId === subscriberId)
+  let created = false
+  if (!existing) {
+    const bakery = chosenPortalBakery(String(formData.get("bakery") ?? "").trim(), subscriber)
+    if (!bakery) return { ok: false, error: "Выберите пекарню." }
+    const portal = await ensureB2bPortal(subscriberId, bakery)
+    if (!portal.ok) return portal
+    created = portal.created
+  }
 
   revalidatePath("/b2b-access")
+  revalidatePath("/subscriptions")
+  revalidatePath("/order", "layout")
+  const passwordSaved = Boolean(String(formData.get("password") ?? "").trim())
+  if (created) {
+    return {
+      ok: true,
+      message: passwordSaved
+        ? `Пароль для ${subscriber.name} сохранён. Страница заказа создана. Передайте ссылку клиенту.`
+        : `Страница заказа для ${subscriber.name} создана.`,
+    }
+  }
   return {
     ok: true,
-    message: String(formData.get("password") ?? "").trim()
+    message: passwordSaved
       ? `Пароль для ${subscriber.name} сохранён. Передайте его клиенту.`
-      : `Почта для ${subscriber.name} обновлена.`,
+      : `Вход для ${subscriber.name} обновлён.`,
   }
 }
 

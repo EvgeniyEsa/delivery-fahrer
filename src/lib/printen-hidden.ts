@@ -4,13 +4,14 @@ import path from "node:path"
 import { samePrintenItem } from "@/lib/printen-ledger"
 import { LEDGER_PARTIES } from "@/lib/printen-ledger-types"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type HiddenPrinten = {
   party: string
   item: string
 }
 
-const FILE = path.join(process.cwd(), "data", "printen-hidden.json")
+const FILE = localDataPath("printen-hidden.json")
 const OBJECT = "printen-hidden.json"
 
 type Store = {

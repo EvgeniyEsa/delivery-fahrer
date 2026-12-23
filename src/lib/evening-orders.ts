@@ -4,6 +4,7 @@ import path from "node:path"
 import { mergeEveningLogs, newerEveningRecord } from "@/lib/evening-order-merge"
 import { keptEveningVersion, parseEveningLines, type EveningLine } from "@/lib/evening-order-lines"
 import { archiveEveningOrder } from "@/lib/purchase-archive"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type { EveningLine }
 
@@ -22,7 +23,7 @@ export type EveningOrderRecord = {
   mainMailCover?: MainMailCover
 }
 
-const FILE = path.join(process.cwd(), "data", "evening-orders.json")
+const FILE = localDataPath("evening-orders.json")
 const BUCKET = "evening-orders"
 const OBJECT = "orders.json"
 

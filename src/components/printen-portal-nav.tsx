@@ -1,5 +1,7 @@
 import Link from "next/link"
 
+import { PrintenMailBadge } from "@/components/printen-mail-badge"
+
 const FILTERS = [
   { id: "all", label: "Всё" },
   { id: "driver", label: "Водитель" },
@@ -17,8 +19,9 @@ export function PrintenPortalNav({ active }: { active: string }) {
       <Link href="/printen" className={tabClass(active === "bestellungen")}>
         Bestellungen
       </Link>
-      <Link href="/printen/mail" className={tabClass(active === "mail")}>
+      <Link href="/printen/mail" className={`${tabClass(active === "mail")} gap-2`}>
         Почта
+        <PrintenMailBadge />
       </Link>
       {FILTERS.map((item) => (
         <Link key={item.id} href={`/printen?tab=${item.id}`} className={tabClass(active === item.id)}>

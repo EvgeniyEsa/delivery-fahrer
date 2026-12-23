@@ -2,38 +2,43 @@
 
 import { createContext, useContext, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 
-import { deliveredStopIds, notifyDeliveredCustomer } from "@/app/driver/actions"
+import { deliveredStopIds } from "@/app/driver/actions"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"
 import { ConfirmStopButton } from "@/components/confirm-stop-button"
 import { LineCorrectDialog, LineCorrectText, useLineHold } from "@/components/driver-line-correct"
-import { goButtonClass } from "@/components/map-go"
 import { revealStop } from "@/components/stable-details"
 import { buttonVariants } from "@/components/ui/button"
-import { hasArrived } from "@/lib/arrived"
+import { ARRIVED_METERS, confirmAllowed } from "@/lib/arrived"
 import {
   activePickupBakery,
   bakeryKeysTaken,
   bakeryPickupReady,
   eggKeysTaken,
   stopFullyCollected,
+  stopReadyForGo,
 } from "@/lib/bakery-pickup"
 import { isEggName } from "@/lib/product-article"
-import { stopButton } from "@/lib/driver-action"
+import { confirmArrivalLabel } from "@/lib/confirm-arrival"
+import { collectBakeryStart } from "@/lib/driver-collect-start"
+import { customerStopButton } from "@/lib/driver-action"
+import { osrmDrivingRoutes } from "@/lib/osrm"
+import { rankRoutesByDistance } from "@/lib/route-choice"
+import { formatRouteArrival } from "@/lib/route-eta"
+import { driverCustomerDeliveryStarted } from "@/lib/driver-stop-map-visible"
 import { BAKERY_COLOR, type DriverBakery } from "@/lib/product-photos"
-import { readAcknowledged, readDeliveries, readPicks, readScreen, rememberScreen, screenHeld, writePicks } from "@/lib/tour-device"
+import { readAcknowledged, readDeliveries, readPicks, readScreen, readTourScroll, rememberScreen, screenHeld, writePicks } from "@/lib/tour-device"
 import {
   customerOnTheWay,
   earlierCustomerDelivered,
-  mapsDirection,
   nextLeg,
-  openMaps,
   stopToOpen,
+  stopToRestore,
   type LegStop,
 } from "@/lib/tour-leg"
 import { cn } from "cn"
 import { useDriverPhrase } from "@/components/driver-prefs"
+import { useStopGoodsOpen } from "@/components/driver-stop-goods"
 import { driverDayStarted } from "@/components/driver-morning"
-
 type Pending = Record<DriverBakery, string[]>
 
 const BAKERIES: DriverBakery[] = ["Heidbüchel", "Moss", "Kockartz"]
@@ -51,9 +56,12 @@ const CollectedGoodsContext = createContext<{
   isTaken: (stopId: string, itemKey: string) => boolean
   toggleItem: (stopId: string, itemKey: string) => void
   onRoad: boolean
+  collecting: boolean
+  delivering: boolean
   handedOffBefore: (stopId: string) => boolean
   near: (latitude: number | null, longitude: number | null) => boolean
   metersTo: (latitude: number | null, longitude: number | null) => number | null
+  here: { latitude: number; longitude: number } | null
   onPhotographed: (bakery: DriverBakery) => void
   isPhotographed: (bakery: DriverBakery) => boolean
   legId: string | null
@@ -100,7 +108,20 @@ export function CollectedGoods({
   routeRef.current = route
   pendingRef.current = pending
 
-  const onRoad = roadOpen(pending, packed, photos)
+  const packedOnRoad = roadOpen(pending, packed, photos)
+  void deliveryTick
+  const localDone = typeof window === "undefined" ? {} : readDeliveries(day)
+  const delivering = driverCustomerDeliveryStarted(
+    route.map((stop) => ({
+      pickup: stop.pickup,
+      done:
+        stop.done ||
+        marked.has(stop.id) ||
+        Boolean(localDone[stop.id]) ||
+        (typeof document !== "undefined" && stopDelivered(stop.id)),
+    })),
+  )
+  const onRoad = packedOnRoad || delivering
 
   useEffect(() => {
     const picks = readPicks(day)
@@ -141,7 +162,7 @@ export function CollectedGoods({
       setLocationBlocked(true)
       return
     }
-    const options: PositionOptions = { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    const options: PositionOptions = { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
     const apply = (position: GeolocationPosition) => {
       setHere({ latitude: position.coords.latitude, longitude: position.coords.longitude })
     }
@@ -243,7 +264,7 @@ export function CollectedGoods({
         if (stop) return
         for (const row of rows) {
           const card = document.querySelector(`details[data-stop-id="${CSS.escape(row.id)}"]`)
-          if (card instanceof HTMLDetailsElement && !card.classList.contains("opacity-60")) {
+          if (card instanceof HTMLDetailsElement && !stopCardDone(card)) {
             paintLocalDelivery(card, row.at)
           }
         }
@@ -272,13 +293,15 @@ export function CollectedGoods({
     if (!stay && !driverDayStarted(day)) return
     const openNow = document.querySelector("details[data-stop-id][open]")
     const openFromDom = openNow instanceof HTMLDetailsElement ? openNow.dataset.stopId || null : null
-    const openId = openFromDom || readScreen(day)
     const localDone = new Set([...Object.keys(readDeliveries(day)), ...readAcknowledged(day)])
     const stops = route.map((stop) => ({
       ...stop,
       done: stop.done || marked.has(stop.id) || localDone.has(stop.id) || stopDelivered(stop.id),
     }))
-    const targetId = stopToOpen({ stops, openId, here, hold: stay })
+    const savedId = readScreen(day)
+    const targetId = openFromDom
+      ? stopToOpen({ stops, openId: openFromDom, here, hold: stay })
+      : stopToRestore({ stops, savedId })
     openedAt.current = stay ? "offline" : "live"
     if (!targetId) {
       if (openNow instanceof HTMLDetailsElement) openNow.open = false
@@ -290,6 +313,10 @@ export function CollectedGoods({
     const opened = target.pickup ? openPickup(target.pickup) : openStop(target.id)
     if (!opened) return
     rememberLeg(target.pickup ? null : target.id)
+    if (!openFromDom && savedId === targetId) {
+      const savedScroll = readTourScroll(day)
+      if (savedScroll > 0) window.scrollTo(0, savedScroll)
+    }
   }, [here, offline, packed, route, day, marked])
 
   return (
@@ -304,6 +331,8 @@ export function CollectedGoods({
         nextId,
         isTaken: (stopId, itemKey) => (taken[stopId] ?? []).includes(itemKey),
         onRoad,
+        collecting: packed !== null && !onRoad,
+        delivering,
         handedOffBefore(stopId) {
           void deliveryTick
           const local = new Set(Object.keys(readDeliveries(day)))
@@ -315,14 +344,14 @@ export function CollectedGoods({
         isPhotographed: (bakery) => photos.has(bakery),
         legId,
         metersTo(latitude, longitude) {
-          if (locationBlocked) return 0
+          if (locationBlocked) return null
           if (latitude == null || longitude == null || !here) return null
           return distanceMeters(here.latitude, here.longitude, latitude, longitude)
         },
+        here,
         near(latitude, longitude) {
           const meters = this.metersTo(latitude, longitude)
-          if (latitude == null || longitude == null) return true
-          return meters != null && hasArrived(meters)
+          return confirmAllowed({ meters, radius: ARRIVED_METERS, located: meters != null })
         },
         onPhotographed(bakery) {
           const pictured = new Set(photosRef.current)
@@ -437,7 +466,14 @@ export function PackingStart() {
                 active && "ring-2 ring-neutral-950",
                 !available && "opacity-40",
               )}
-              onClick={() => setChoice(bakery)}
+              onClick={() => {
+                setChoice(bakery)
+                if (collected.left(bakery) === 0) return
+                collected.begin(bakery)
+                const plan = collectBakeryStart({ bakery, firstCustomerId: collected.nextId(bakery) })
+                if (plan.openId) openStop(plan.openId)
+                else if (isBakery(plan.openBakery)) openPickup(plan.openBakery)
+              }}
             >
               {bakery}
             </button>
@@ -452,9 +488,9 @@ export function PackingStart() {
           onClick={() => {
             if (!selected || collected.left(selected) === 0) return
             collected.begin(selected)
-            const id = collected.nextId(selected)
-            if (id) openStop(id)
-            else openPickup(selected)
+            const plan = collectBakeryStart({ bakery: selected, firstCustomerId: collected.nextId(selected) })
+            if (plan.openId) openStop(plan.openId)
+            else if (isBakery(plan.openBakery)) openPickup(plan.openBakery)
           }}
         >
           {t("startPacking")}
@@ -485,7 +521,7 @@ function openFirstCustomer() {
   for (const card of cards) {
     if (!(card instanceof HTMLDetailsElement)) continue
     if (card.dataset.pickup) continue
-    if (card.classList.contains("opacity-60")) continue
+    if (stopCardDone(card)) continue
     revealStop(card)
     return
   }
@@ -498,7 +534,7 @@ function stopGoodsCollected(
   isPacked: (stopId: string, bakery: DriverBakery) => boolean,
   isTaken: (stopId: string, itemKey: string) => boolean,
 ) {
-  return stopFullyCollected(
+  return stopReadyForGo(
     bakeries,
     bakeries.filter((bakery) => isPacked(stopId, bakery)),
     itemKeys,
@@ -519,9 +555,17 @@ function nextOpenLeg(stops: readonly LegStop[], bakery: DriverBakery) {
   return nextLeg(open, bakery)
 }
 
+function stopCardDone(card: HTMLDetailsElement) {
+  return (
+    card.dataset.localDelivered === "true" ||
+    card.classList.contains("stop-done") ||
+    card.classList.contains("opacity-60")
+  )
+}
+
 function stopDelivered(id: string) {
   const card = document.querySelector(`details[data-stop-id="${CSS.escape(id)}"]`)
-  return card instanceof HTMLDetailsElement && (card.dataset.localDelivered === "true" || card.classList.contains("opacity-60"))
+  return card instanceof HTMLDetailsElement && stopCardDone(card)
 }
 
 function distanceMeters(fromLat: number, fromLng: number, toLat: number, toLng: number) {
@@ -557,7 +601,28 @@ export function CustomerStopActions({
   confirmLabel: string
 }) {
   const collected = useContext(CollectedGoodsContext)
-  const { t } = useDriverPhrase()
+  const { t, locale } = useDriverPhrase()
+  const [arrivalClock, setArrivalClock] = useState("")
+  const here = collected?.here ?? null
+  useEffect(() => {
+    if (!here || latitude == null || longitude == null) {
+      setArrivalClock("")
+      return
+    }
+    let cancelled = false
+    void osrmDrivingRoutes([
+      [here.latitude, here.longitude],
+      [latitude, longitude],
+    ]).then((routes) => {
+      if (cancelled) return
+      const ranked = rankRoutesByDistance(routes)
+      setArrivalClock(formatRouteArrival(ranked[0]?.seconds ?? 0, Date.now(), locale))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [here, latitude, longitude, locale])
+  const arrival = confirmArrivalLabel(arrivalClock, t("routeEta", { time: "{time}" }))
   if (!collected) return null
   const collectedDone = stopGoodsCollected(
     stopId,
@@ -569,53 +634,47 @@ export function CustomerStopActions({
   const photographed =
     bakeries.length > 0 && bakeries.every((bakery) => collected.isPhotographed(bakery))
   const driving = customerOnTheWay({ activeLeg: collected.legId === stopId })
+  const meters = collected.metersTo(latitude, longitude)
+  const distance = (
+    <p data-stop-distance="" className="text-sm font-medium">
+      {meters == null ? t("stopDistanceUnknown") : t("stopDistance", { meters: Math.round(meters) })}
+    </p>
+  )
   if (
-    stopButton({
+    customerStopButton({
       driving,
       collected: collectedDone,
       photographed,
-      meters: collected.metersTo(latitude, longitude),
+      meters,
+      located: meters != null,
     }) === "collect"
   ) {
-    if (bakeries.length === 0) return null
+    if (bakeries.length === 0) {
+      return (
+        <div className="mt-3">
+          {distance}
+        </div>
+      )
+    }
     return (
-      <div className="mt-3">
+      <div className="mt-3 flex flex-col gap-2">
+        {distance}
         <CollectGoodsButton stopId={stopId} bakeries={bakeries} itemKeys={itemKeys} />
       </div>
     )
   }
-  const arrived = latitude != null && longitude != null && collected.near(latitude, longitude)
+  const arrived = confirmAllowed({ meters, radius: ARRIVED_METERS, located: meters != null })
   return (
     <div className="mt-3 flex flex-col gap-2">
-      {arrived ? (
-        <ConfirmStopButton
-          stopId={stopId}
-          shopify={shopify}
-          day={day}
-          label={confirmLabel}
-          arrived
-        />
-      ) : destination ? (
-        <a
-          data-go=""
-          className={goButtonClass}
-          href={mapsDirection(destination)}
-          onClick={(event) => {
-            event.preventDefault()
-            try {
-              sessionStorage.setItem(`tour-leg:${day}`, stopId)
-            } catch {
-              // The phone can still open the next stop from the route order.
-            }
-            void notifyDeliveredCustomer(day, stopId)
-            openMaps(destination)
-          }}
-        >
-          Go
-        </a>
-      ) : (
-        <p className="text-xs text-muted-foreground">{t("noMap")}</p>
-      )}
+      <ConfirmStopButton
+        stopId={stopId}
+        shopify={shopify}
+        day={day}
+        label={confirmLabel}
+        arrived={arrived}
+        meters={meters}
+        arrival={arrival}
+      />
     </div>
   )
 }
@@ -642,6 +701,17 @@ function openNextCard(details: HTMLDetailsElement) {
   const next = details.closest("li")?.nextElementSibling?.querySelector("details")
   if (!(next instanceof HTMLDetailsElement)) return
   revealStop(next)
+}
+
+export function useCollectedOnRoad() {
+  const collected = useContext(CollectedGoodsContext)
+  if (!collected) return true
+  return !collected.collecting
+}
+
+export function useDriverDelivering() {
+  const collected = useContext(CollectedGoodsContext)
+  return Boolean(collected?.delivering)
 }
 
 export function useBakeryPickupReady(bakery: DriverBakery) {

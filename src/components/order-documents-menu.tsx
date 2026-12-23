@@ -6,6 +6,7 @@ import { customerOrderMenu } from "@/lib/customer-order-layout"
 const LINKS = [
   ["lieferscheine", "Alle Lieferscheine"],
   ["rechnungen", "Alle Rechnungen"],
+  ["einstellungen", "Einstellungen"],
 ] as const
 
 export function OrderDocumentsMenu({

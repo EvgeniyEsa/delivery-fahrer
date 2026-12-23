@@ -19,6 +19,8 @@ export type Invoice = {
   periodLabel: string
   customerName: string
   customerLines: string[]
+  accountName?: string
+  subscriberId?: string
   lines: InvoiceLine[]
   comment: string
   source: "example" | "subscription" | "amazon"
@@ -43,11 +45,14 @@ export type InvoiceDraft = {
   to: string
   customerName: string
   customerLines: string[]
+  accountName?: string
+  subscriberId?: string
   issuedOn: string
   dueOn: string
   periodFrom: string
   periodTo: string
   periodLabel: string
+  deliveryDays?: string[]
   lines: InvoiceDraftLine[]
   warnings: string[]
   discountPercent: number
@@ -79,6 +84,51 @@ export function formatInvoiceDate(iso: string) {
   }).format(new Date(Date.UTC(year, month - 1, day)))
 }
 
+export function invoiceDraftPeriod(
+  segment: "b2b" | "b2c",
+  from: string,
+  to: string,
+  deliveryDays: string[],
+) {
+  if (segment === "b2c" && from.slice(0, 7) === to.slice(0, 7)) {
+    const [year, month] = from.split("-")
+    const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+    return {
+      periodFrom: `${year}-${month}-01`,
+      periodTo: `${year}-${month}-${String(last).padStart(2, "0")}`,
+    }
+  }
+  if (segment === "b2c") return { periodFrom: from, periodTo: to }
+  const days = [...deliveryDays].sort()
+  return { periodFrom: days[0] ?? from, periodTo: days[days.length - 1] ?? to }
+}
+
+export function invoiceCoversPeriod(
+  invoice: { periodFrom: string; periodTo: string },
+  period: { from: string; to: string },
+) {
+  return invoice.periodFrom <= period.from && invoice.periodTo >= period.to
+}
+
+export function storedInvoiceDraftFits(
+  draft: {
+    clientKey: string
+    from: string
+    to: string
+    periodFrom: string
+    periodTo: string
+    segment: "b2c" | "b2b"
+  },
+  chosen: { clientKey: string; from: string; to: string },
+) {
+  if (draft.clientKey !== chosen.clientKey) return false
+  if (draft.from !== chosen.from || draft.to !== chosen.to) return false
+  if (draft.segment === "b2c" && chosen.from.slice(0, 7) !== chosen.to.slice(0, 7)) {
+    return draft.periodFrom === chosen.from && draft.periodTo === chosen.to
+  }
+  return true
+}
+
 export function formatPeriod(from: string, to: string) {
   if (from === to) return formatShort(to, true)
   const [fromYear, fromMonth, fromDay] = from.split("-")
@@ -92,9 +142,64 @@ export function invoiceNumber(year: number, serial: number) {
   return `R${suffix}-${String(serial).padStart(4, "0")}`
 }
 
+export function parseManualInvoiceNumber(
+  raw: string,
+  year: number,
+): { ok: true; number: string; serial: number } | { ok: false; error: string } {
+  const text = raw.trim().toUpperCase().replaceAll(" ", "")
+  if (!text) return { ok: false, error: "Укажите номер счёта." }
+  const suffix = String(year).slice(-2).padStart(2, "0")
+  const full = /^R(\d{2})-(\d{1,4})$/.exec(text)
+  const plain = /^(\d{1,4})$/.exec(text)
+  let serial = 0
+  if (full) {
+    if (full[1] !== suffix) return { ok: false, error: `Номер должен быть за ${year} год.` }
+    serial = Number(full[2])
+  } else if (plain) {
+    serial = Number(plain[1])
+  } else {
+    return { ok: false, error: "Номер пишите как R26-1824." }
+  }
+  if (!Number.isInteger(serial) || serial < 1) return { ok: false, error: "Укажите номер счёта." }
+  return { ok: true, number: invoiceNumber(year, serial), serial }
+}
+
 export function firstInvoiceSerial(year: number) {
   if (year === 2026) return 1765
   return 1
+}
+
+const HUBSPOT_LAST_SERIAL_2026 = 1798
+const GAP_LAST_SERIAL_2026 = 1887
+
+export function nextInvoiceSerial(year: number, sequence: Record<number, number>, numbers: string[]) {
+  const used = new Set<number>()
+  let highest = 0
+  for (const number of numbers) {
+    const match = /^R(\d+)-(\d+)$/.exec(number)
+    if (!match?.[1] || !match[2]) continue
+    const serial = Number(match[2])
+    if (year === 2026) {
+      used.add(serial)
+      highest = Math.max(highest, serial)
+      continue
+    }
+    const invoiceYear = 2000 + Number(match[1])
+    if (invoiceYear !== year) continue
+    used.add(serial)
+    highest = Math.max(highest, serial)
+  }
+  if (year === 2026) {
+    for (let serial = HUBSPOT_LAST_SERIAL_2026 + 1; serial <= GAP_LAST_SERIAL_2026; serial += 1) {
+      if (!used.has(serial)) return serial
+    }
+    let serial = Math.max(sequence[year] ?? 0, highest + 1, GAP_LAST_SERIAL_2026 + 1)
+    while (used.has(serial)) serial += 1
+    return serial
+  }
+  let serial = Math.max(sequence[year] ?? 0, firstInvoiceSerial(year), highest + 1)
+  while (used.has(serial)) serial += 1
+  return serial
 }
 
 export function closedBillingPeriods(segment: "b2b" | "b2c", today: string, start = "2026-11-01") {

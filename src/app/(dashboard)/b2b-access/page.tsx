@@ -5,9 +5,11 @@ import { Suspense } from "react"
 import { B2bPasswordBoard } from "@/components/b2b-password-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { portalBakeryFromCard } from "@/lib/b2b-portal-create"
 import { listB2bPortals, portalOrderHint, type PortalBakery } from "@/lib/b2b-portals"
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import { listB2bPasswords } from "@/lib/b2b-passwords"
+import { guideFromStore, readCabinetGuides } from "@/lib/cabinet-guide"
 import { customerOrigin } from "@/lib/public-origin"
 import { listSubscribers } from "@/lib/subscribers"
 
@@ -21,7 +23,7 @@ export default function B2bAccessPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-2xl font-semibold tracking-tight">Пароли B2B</h1>
         <p className="text-sm text-muted-foreground">
-          Почта и пароль, с которыми клиент входит в заказ. Пока пароль не задан, секретная ссылка открывается как раньше.
+          Почта или имя и пароль, с которыми клиент входит в заказ. Если страницы заказа ещё нет, выберите пекарню и нажмите «Сохранить». Пока пароль не задан, секретная ссылка открывается как раньше.
         </p>
       </div>
       <Suspense fallback={<BoardFallback />}>
@@ -33,15 +35,17 @@ export default function B2bAccessPage() {
 
 async function AccessBoard() {
   await connection()
-  const [subscribers, passwords, portals] = await Promise.all([
+  const [subscribers, passwords, portals, guides] = await Promise.all([
     listSubscribers(),
     listB2bPasswords(),
     listB2bPortals(),
+    readCabinetGuides(),
   ])
   const origin = await customerOrigin()
   const pathById = new Map(portals.map((portal) => [portal.subscriberId, `/order/${portal.token}`]))
   const bakeryById = new Map(portals.map((portal) => [portal.subscriberId, portal.bakery]))
   const hintDay = addDays(todayInBerlin(), 1)
+  const subscriberById = new Map(subscribers.map((subscriber) => [subscriber.id, subscriber]))
   const nameById = new Map(
     subscribers.map((subscriber) => [subscriber.id, subscriber.name.trim().toLocaleLowerCase("ru")]),
   )
@@ -95,17 +99,28 @@ async function AccessBoard() {
     [...emailCount].flatMap(([email, count]) => (count > 1 ? [email] : [])),
   )
   const rows = organizations
-    .map((client) => ({
-      id: client.id,
-      name: client.name,
-      address: client.addresses[0] ?? client.address,
-      addresses: client.addresses,
-      login: passwords[client.id]?.login || (sharedEmail.has(client.email) ? "" : client.email),
-      password: passwords[client.id]?.password ?? "",
-      hasPassword: Boolean(passwords[client.id]),
-      href: `${origin}${pathById.get(client.id) ?? pathByName.get(client.name.trim().toLocaleLowerCase("ru")) ?? "/order/login"}`,
-      guide: portalOrderHint((bakeryById.get(client.id) ?? "Kockartz") as PortalBakery, hintDay, client.id),
-    }))
+    .map((client) => {
+      const subscriber = subscriberById.get(client.id)
+      const needsPortal = !pathById.has(client.id)
+      const bakery = bakeryById.get(client.id) ?? (subscriber ? portalBakeryFromCard(subscriber) : "")
+      return {
+        id: client.id,
+        name: client.name,
+        address: client.addresses[0] ?? client.address,
+        addresses: client.addresses,
+        login: passwords[client.id]?.login || (sharedEmail.has(client.email) ? "" : client.email),
+        password: passwords[client.id]?.password ?? "",
+        hasPassword: Boolean(passwords[client.id]),
+        href: `${origin}${pathById.get(client.id) ?? pathByName.get(client.name.trim().toLocaleLowerCase("ru")) ?? "/order/login"}`,
+        guide: guideFromStore(
+          guides,
+          [client.id],
+          portalOrderHint((bakery || "Kockartz") as PortalBakery, hintDay, client.id),
+        ),
+        needsPortal,
+        portalBakery: bakery,
+      }
+    })
     .sort((left, right) => left.name.localeCompare(right.name, "ru"))
 
   if (rows.length === 0) {

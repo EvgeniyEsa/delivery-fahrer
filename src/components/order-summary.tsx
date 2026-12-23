@@ -23,7 +23,9 @@ import { readAllDriverCorrections, slipChanges, type SlipChange } from "@/lib/dr
 import { addDays, formatEuro, roundMoney } from "@/lib/invoice-math"
 import { deliveryUnits, lineBakery, lineMatchesRoll } from "@/lib/delivery-bakeries"
 import { normalizeArticle } from "@/lib/product-article"
-import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
+import { LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate, splitPrintedOrder } from "@/lib/order-changes"
+import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
+import { listSubscribers } from "@/lib/subscribers"
 import { subscriptionStopId } from "@/lib/route-stops"
 import type { SubscriberSegment } from "@/lib/subscriber-types"
 
@@ -52,13 +54,17 @@ export async function OrderSummary({
   const subscriber = await portalSubscriber(subscriberId)
   if (!subscriber) notFound()
 
-  const [rolls, notes, driverCorrections, closures, savedEdits] = await Promise.all([
+  const [rolls, notes, driverCorrections, closures, savedEdits, cards, portals] = await Promise.all([
     rollPortal ? portalRolls(rollPortal.bakery, subscriberId) : catalogRolls(subscriberId),
     portalLieferscheine(subscriberId),
     readAllDriverCorrections(),
     readClosureStore(),
     readSummaryCorrection(subscriberId),
+    listSubscribers(),
+    listB2bPortals(),
   ])
+  const cardById = new Map(cards.map((card) => [card.id, card]))
+  const portalIds = new Set(portals.map((portal) => portal.subscriberId))
   const today = todayInBerlin()
   const requested = from
   const anchor = requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) ? requested : today
@@ -115,9 +121,10 @@ export async function OrderSummary({
         else column.money = roundMoney((column.money ?? 0) + amount)
         if (column.unitPrice !== product.unitPrice) column.unitPrice = null
       }
-      if (deliveryPrice != null && !deliveryDays.has(note.day)) {
+      const billable = products.filter((product) => product.quantity > 0)
+      if (deliveryPrice != null && billable.length > 0 && !deliveryDays.has(note.day)) {
         deliveryDays.add(note.day)
-        const units = deliveryUnits(products)
+        const units = deliveryUnits(billable)
         const column = rememberColumn(columns, {
           name: "Lieferung",
           article: "",
@@ -126,6 +133,24 @@ export async function OrderSummary({
         })
         cells.set(column.key, (cells.get(column.key) ?? 0) + units)
         column.money = roundMoney((column.money ?? 0) + deliveryPrice * units)
+      }
+      const card = cardById.get(note.subscriberId) ?? subscriber
+      const gebuehr = nachbestellungGebuehr({
+        hasLines: note.lines.some((line) => line.quantity > 0),
+        late: note.versions.some((version) => Boolean(version.at && orderChangeIsLate(note.day, version.at))),
+        extraDay: !card.deliveryDates.includes(note.day),
+        portalOrder: portalIds.has(card.id),
+      })
+      if (gebuehr > 0 && !deliveryDays.has(`gebuehr:${note.day}`)) {
+        deliveryDays.add(`gebuehr:${note.day}`)
+        const column = rememberColumn(columns, {
+          name: "Gebühr",
+          article: "",
+          quantity: 1,
+          unitPrice: gebuehr,
+        })
+        cells.set(column.key, (cells.get(column.key) ?? 0) + 1)
+        column.money = roundMoney((column.money ?? 0) + gebuehr)
       }
       byDay.set(note.day, cells)
     }
@@ -582,8 +607,10 @@ function articleFor(rolls: PortalProduct[], name: string, article: string) {
 }
 
 function byArticle(left: Column, right: Column) {
-  if (left.name === "Lieferung") return 1
-  if (right.name === "Lieferung") return -1
+  if (left.name === "Gebühr") return 1
+  if (right.name === "Gebühr") return -1
+  if (left.name === "Lieferung") return right.name === "Gebühr" ? -1 : 1
+  if (right.name === "Lieferung") return left.name === "Gebühr" ? 1 : -1
   const leftKey = articleSortKey(left.article)
   const rightKey = articleSortKey(right.article)
   if (leftKey.group !== rightKey.group) return leftKey.group - rightKey.group

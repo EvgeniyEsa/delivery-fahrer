@@ -11,6 +11,11 @@ import {
 } from "@/app/office/actions"
 import { PasswordField } from "@/components/password-field"
 import { buttonVariants } from "@/components/ui/button"
+import {
+  OFFICE_LOGIN_WARN,
+  OFFICE_LOGIN_WARN_TEXT,
+  OFFICE_LOGIN_WARN_TITLE,
+} from "@/lib/office-login-guard"
 import { markOfficeTab } from "@/lib/office-tab"
 import { cn } from "cn"
 
@@ -28,11 +33,14 @@ export function OfficeLoginForm({
   const [error, action, pending] = useActionState(loginOfficeWithPassword, null)
   const [fingerprintError, setFingerprintError] = useState("")
   const [fingerprintPending, setFingerprintPending] = useState(false)
+  const [warnOpen, setWarnOpen] = useState(false)
   const signedIn = error === "signed-in" || error === "add-fingerprint"
+  const warned = error === OFFICE_LOGIN_WARN
 
   useEffect(() => {
     if (error === "signed-in") window.location.assign("/dashboard")
     if (error === "add-fingerprint") window.location.assign("/office/fingerprint")
+    if (error === OFFICE_LOGIN_WARN) setWarnOpen(true)
   }, [error])
 
   return (
@@ -89,7 +97,7 @@ export function OfficeLoginForm({
             className="h-12 w-full rounded-lg border border-input bg-transparent px-2.5 text-center text-2xl tracking-[0.3em] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
         </label>
-        {error && !signedIn ? <p className="text-sm text-destructive">{error}</p> : null}
+        {error && !signedIn && !warned ? <p className="text-sm text-destructive">{error}</p> : null}
         <button
           type="submit"
           className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
@@ -117,6 +125,31 @@ export function OfficeLoginForm({
         </button>
       ) : null}
       {fingerprintError ? <p className="text-sm text-destructive">{fingerprintError}</p> : null}
+      {warnOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="office-login-warn-title"
+            aria-describedby="office-login-warn-text"
+            className="w-full max-w-md rounded-2xl border-2 border-red-600 bg-zinc-950 p-6 text-white shadow-2xl"
+          >
+            <p id="office-login-warn-title" className="text-2xl font-semibold tracking-tight text-red-500">
+              {OFFICE_LOGIN_WARN_TITLE}
+            </p>
+            <p id="office-login-warn-text" className="mt-3 text-base leading-6 text-zinc-100">
+              {OFFICE_LOGIN_WARN_TEXT}
+            </p>
+            <button
+              type="button"
+              className={cn(buttonVariants({ size: "lg" }), "mt-6 h-12 w-full bg-red-600 text-base text-white hover:bg-red-500")}
+              onClick={() => setWarnOpen(false)}
+            >
+              Закрыть
+            </button>
+          </div>
+        </div>
+      ) : null}
       <details className="text-sm text-muted-foreground">
         <summary className="cursor-pointer">Код из Google Authenticator</summary>
         <img src={qr} alt="" className="mx-auto mt-3 size-52 rounded-xl bg-white p-2" />

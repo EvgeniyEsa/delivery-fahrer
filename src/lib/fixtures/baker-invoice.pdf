@@ -1,0 +1,95 @@
+%PDF-1.3
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+/Names 7 0 R
+>>
+endobj
+4 0 obj
+<<
+/Type /Page
+/Resources <<
+>>
+/MediaBox [ 0.0 0.0 200 200 ]
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Type /EmbeddedFile
+/Length 592
+>>
+stream
+<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice>
+  <rsm:ExchangedDocument>
+    <ram:ID>3023</ram:ID>
+    <ram:IssueDateTime>
+      <udt:DateTimeString format="102">20261123</udt:DateTimeString>
+    </ram:IssueDateTime>
+  </rsm:ExchangedDocument>
+  <ram:SellerTradeParty>
+    <ram:Name>B√§ckerei Heidb√ºchel</ram:Name>
+  </ram:SellerTradeParty>
+  <ram:BuyerTradeParty>
+    <ram:Name>Br√∂tli Lieferdienst</ram:Name>
+  </ram:BuyerTradeParty>
+  <ram:GrandTotalAmount>513.08</ram:GrandTotalAmount>
+  <ram:DuePayableAmount>513.08</ram:DuePayableAmount>
+</rsm:CrossIndustryInvoice>
+
+endstream
+endobj
+6 0 obj
+<<
+/Type /Filespec
+/F (xrechnung\056xml)
+/EF <<
+/F 5 0 R
+>>
+>>
+endobj
+7 0 obj
+<<
+/EmbeddedFiles 8 0 R
+>>
+endobj
+8 0 obj
+<<
+/Names [ (xrechnung\056xml) 6 0 R ]
+>>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000113 00000 n 
+0000000175 00000 n 
+0000000269 00000 n 
+0000000932 00000 n 
+0000001010 00000 n 
+0000001052 00000 n 
+trailer
+<<
+/Size 9
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+1109
+%%EOF

@@ -4,6 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { Fragment, useEffect, useState } from "react"
 import {
+  Calendar,
   CalendarOff,
   KeyRound,
   Kanban,
@@ -22,6 +23,7 @@ import {
   BadgeEuro,
   PieChart,
   Wheat,
+  Link2,
 } from "lucide-react"
 
 import { mailMenuUnread } from "@/app/(dashboard)/mail/actions"
@@ -49,6 +51,7 @@ const MAIL_MENU_POLL_MS = 60_000
 const navigation = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
   { title: "Доска", href: "/kanban", icon: Kanban },
+  { title: "Календарь", href: "/calendar", icon: Calendar },
   { title: "Заказы", href: "/orders", icon: Package },
   { title: "Маршруты", href: "/routes", icon: Route },
   { title: "Исключения", href: "/exceptions", icon: CalendarOff },
@@ -61,10 +64,12 @@ const navigation = [
   { title: "Amazon Заказы", href: "/amazon/orders", icon: ClipboardList },
   { title: "Учёт Printen", href: "/ledger", icon: Warehouse },
   { title: "Finanzbericht", href: "/finance", icon: PieChart },
+  { title: "Чистая прибыль", href: "/profit", icon: BadgeEuro },
   { title: "Прибыль Printen", href: "/ledger/profit", icon: BadgeEuro },
   { title: "Rechnung generieren", href: "/printen/rechnung", icon: FileText },
   { title: "Продукты", href: "/products", icon: Wheat },
   { title: "Пекарня", href: "/bakery", icon: Store },
+  { title: "Закупки", href: "/links", icon: Link2 },
 ]
 
 function MailMenuBadge() {

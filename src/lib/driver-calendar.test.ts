@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import {
@@ -100,4 +101,38 @@ describe("driver month calendar", () => {
       "2026-12-01",
     ])
   })
+
+  it("keeps the Arbeitstage calendar collapsed until the driver opens it", () => {
+    const calendar = readFileSync(new URL("../components/driver-days.tsx", import.meta.url), "utf8")
+    const page = readFileSync(new URL("../app/driver/page.tsx", import.meta.url), "utf8")
+    assert.match(page, /<DriverDays/)
+    assert.match(calendar, /useState\(false\)/)
+    assert.match(calendar, /data-driver-days-toggle/)
+    assert.match(calendar, /aria-expanded=\{open\}/)
+    assert.match(calendar, /open \?/)
+    const panelAt = calendar.indexOf("data-driver-days-panel")
+    const gridAt = calendar.indexOf("driverMonthCells(month)")
+    const confirmAt = calendar.indexOf("onClick={confirmDays}")
+    assert.equal(panelAt > 0, true)
+    assert.equal(gridAt > panelAt, true)
+    assert.equal(confirmAt > panelAt, true)
+    assert.match(calendar, /function toggle\(day: string\)/)
+    assert.match(calendar, /saveDriverDays\(picked\)/)
+    assert.match(calendar, /day < today \|\| day > bounds\.max/)
+  })
+
+  it("still saves only upcoming days after the calendar is collapsed by default", () => {
+    assert.deepEqual(mergeDriverDays(["2026-12-10"], ["2026-12-20", "2026-12-21"], today, "2027-12-16"), [
+      "2026-12-10",
+      "2026-12-20",
+      "2026-12-21",
+    ])
+    assert.equal(driverCalendarMark("2026-12-20", today, ["2026-12-20"]), "selected")
+    assert.equal(driverWorksStayOpen(), true)
+  })
 })
+
+function driverWorksStayOpen() {
+  const days = readFileSync(new URL("./driver-days.ts", import.meta.url), "utf8")
+  return days.includes("if (!days.chosen) return true") && days.includes("days.dates.includes(day)")
+}

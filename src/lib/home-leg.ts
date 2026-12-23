@@ -1,7 +1,13 @@
+import { hasArrived } from "./arrived.ts"
+
+export function homeArrived(meters: number | null) {
+  return meters != null && hasArrived(meters)
+}
+
 export function homeCardAction(input: { arrived: boolean; hasPhoto: boolean }) {
+  if (input.hasPhoto) return "readings" as const
   if (!input.arrived) return "go" as const
-  if (!input.hasPhoto) return "photo" as const
-  return "readings" as const
+  return "photo" as const
 }
 
 export function showHomeLeg(input: { address: string; settled: boolean; liveDay: boolean }) {

@@ -4,6 +4,8 @@ import { useState, useTransition } from "react"
 
 import { createAmazonInvoice, readAmazonInvoice } from "@/app/(dashboard)/invoices/actions"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { formatEuro, formatInvoiceDate, roundMoney, type Invoice } from "@/lib/invoice-math"
 
 type Draft = {
@@ -19,16 +21,19 @@ export function AmazonInvoiceUpload({
   from,
   to,
   nextNumber,
+  manualNumber = false,
   onCreated,
 }: {
   segment: "b2c" | "b2b"
   from: string
   to: string
   nextNumber: string
+  manualNumber?: boolean
   onCreated: (invoice: Invoice) => void
 }) {
   const [pending, startTransition] = useTransition()
   const [draft, setDraft] = useState<Draft | null>(null)
+  const [invoiceNumber, setInvoiceNumber] = useState("")
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
 
@@ -53,7 +58,12 @@ export function AmazonInvoiceUpload({
   function create() {
     if (!draft) return
     const who = draft.orderNumber ? draft.customerName : "Amazon"
-    if (!window.confirm(`Создать счёт для ${who}? Номер ${nextNumber} присвоится только сейчас.`)) return
+    const number = invoiceNumber.trim()
+    if (manualNumber && !number) {
+      setError("Укажите номер счёта.")
+      return
+    }
+    if (!window.confirm(`Создать счёт для ${who}? Номер ${manualNumber ? number : nextNumber} присвоится только сейчас.`)) return
     setError("")
     setNotice("")
     startTransition(async () => {
@@ -66,12 +76,14 @@ export function AmazonInvoiceUpload({
         customerLines: draft.customerLines,
         issuedOn: draft.issuedOn,
         orderNumber: draft.orderNumber,
+        number: manualNumber ? number : undefined,
       })
       if (!result.ok) {
         setError(result.error)
         return
       }
       setDraft(null)
+      setInvoiceNumber("")
       setNotice(
         result.already
           ? `${draft.orderNumber ? "Этот заказ" : "Этот отчёт"} уже в счетах: ${result.invoice.number}.`
@@ -87,7 +99,10 @@ export function AmazonInvoiceUpload({
         <h2 className="font-medium">Накладная Amazon</h2>
         <p className="text-sm text-muted-foreground">
           Загрузите отчёт Amazon или PDF заказа. В отчёте берутся штуки после возвратов и сумма продаж, комиссии Amazon в счёт не входят. Из PDF берутся покупатель, адрес, товары, доставка и дата заказа.
-          Номер {nextNumber} ставится, когда вы создаёте счёт. Для отчёта период берётся из полей выше.
+          {manualNumber
+            ? "Номер счёта впишите сами, когда создаёте счёт."
+            : `Номер ${nextNumber} ставится, когда вы создаёте счёт.`}{" "}
+          Для отчёта период берётся из полей выше.
         </p>
       </div>
       <form action={upload} className="flex flex-wrap items-end gap-3">
@@ -143,7 +158,19 @@ export function AmazonInvoiceUpload({
               </tfoot>
             </table>
           </div>
-          <div>
+          <div className="flex flex-wrap items-end gap-3">
+            {manualNumber ? (
+              <div className="grid gap-1">
+                <Label htmlFor="amazon-invoice-number">Номер счёта</Label>
+                <Input
+                  id="amazon-invoice-number"
+                  value={invoiceNumber}
+                  onChange={(event) => setInvoiceNumber(event.target.value)}
+                  placeholder="R26-1824"
+                  className="w-36"
+                />
+              </div>
+            ) : null}
             <Button type="button" disabled={pending} onClick={create}>
               {pending ? "Создаю…" : "Создать счёт"}
             </Button>

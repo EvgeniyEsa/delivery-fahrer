@@ -11,7 +11,13 @@ const MOSS_GROUPS = [
   "Kuchen",
   "Sets",
 ]
-const HEIDBUECHEL_GROUPS = [...MOSS_GROUPS, "Eier", "Blumen"]
+const HEIDBUECHEL_GROUPS = [
+  ...MOSS_GROUPS.slice(0, MOSS_GROUPS.indexOf("Süß") + 1),
+  "Gebäck",
+  ...MOSS_GROUPS.slice(MOSS_GROUPS.indexOf("Süß") + 1),
+  "Eier",
+  "Blumen",
+]
 
 export function portalGroupOrder(group: string, bakery: string) {
   const groups = bakery === "Kockartz" ? KOCKARTZ_GROUPS : bakery === "Moss" ? MOSS_GROUPS : HEIDBUECHEL_GROUPS

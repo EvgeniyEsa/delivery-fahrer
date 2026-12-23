@@ -7,6 +7,7 @@ import { printenDisplayName, type PrintenName } from "@/lib/printen-name-map"
 import { HEIDBUCHEL_PRICES } from "@/lib/printen-prices"
 import { hiddenPrintenKonfekt, type StockRow } from "@/lib/printen-ledger-types"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const PARTIES = ["Heidbüchel", "Kockartz", "Moss"]
 
@@ -157,7 +158,7 @@ export function orderPrintenRows<T extends { party: string; item: string }>(rows
 }
 
 const ORDER_OBJECT = "printen-item-order.json"
-const ORDER_FILE = path.join(process.cwd(), "data", "printen-item-order.json")
+const ORDER_FILE = localDataPath("printen-item-order.json")
 
 export async function renamePrintenOrderItem(party: string, from: string, to: string) {
   const order = await readPrintenItemOrder()
@@ -268,7 +269,7 @@ function parseItemOrder(value: unknown) {
 }
 
 const OBJECT = "printen-day-orders.json"
-const FILE = path.join(process.cwd(), "data", "printen-day-orders.json")
+const FILE = localDataPath("printen-day-orders.json")
 
 export type PrintenDayLine = {
   party: string

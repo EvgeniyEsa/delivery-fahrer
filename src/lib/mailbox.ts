@@ -1,4 +1,8 @@
-export const MAILBOX_USERS = ["rechnungen", "info", "evgenii.esaulko", "tarasbulba"] as const
+import { attachmentInfos, letterAttachments, type MailFile as OutgoingMailFile } from "./mail-attachments.ts"
+
+export { letterAttachments }
+
+export const MAILBOX_USERS = ["rechnungen", "info", "evgenii.esaulko", "tarasbulba", "bestellungen"] as const
 export type MailboxUser = (typeof MAILBOX_USERS)[number]
 
 export const MAILBOX = "rechnungen@broetli.com"
@@ -153,6 +157,7 @@ export type ComposeDraft = {
   body: string
   cc?: string[]
   bcc?: string[]
+  attachments?: OutgoingMailFile[]
 }
 
 export type ComposeFailure = { ok: false; error: string }
@@ -384,6 +389,11 @@ export type ListedLetter = {
   unread: boolean
   starred: boolean
   folder?: MailList
+  returnPath?: string
+  replyTo?: string
+  sender?: string
+  attachments?: Array<{ index: number; filename: string; contentType: string; size: number }>
+  attachmentsPending?: boolean
 }
 
 export function imapRawMessages(transcript: string): string[] {
@@ -487,6 +497,11 @@ export function parseListedLetters(transcript: string): ListedLetter[] {
         body: letterBody(raw),
         unread: !/\\Seen\b/i.test(meta),
         starred: letterFlagged(meta),
+        returnPath: headerField(raw, "Return-Path"),
+        replyTo: headerField(raw, "Reply-To"),
+        sender: headerField(raw, "Sender"),
+        attachments: attachmentInfos(raw),
+        attachmentsPending: /multipart\/mixed/i.test(headerField(raw, "Content-Type")) && attachmentInfos(raw).length === 0,
       })
     }
     cursor = start + size
@@ -724,6 +739,7 @@ export function sentRfc822(
   body: string,
   date = new Date(),
   copies?: { cc?: string[]; bcc?: string[] },
+  attachments: OutgoingMailFile[] = [],
 ): string {
   const encodedSubject = /^[\x20-\x7e]*$/.test(subject)
     ? subject
@@ -732,17 +748,32 @@ export function sentRfc822(
   const headers = [`From: ${from}`, `To: ${to}`]
   if (fields.cc) headers.push(`Cc: ${fields.cc.join(", ")}`)
   if (fields.bcc) headers.push(`Bcc: ${fields.bcc.join(", ")}`)
-  headers.push(
-    `Subject: ${encodedSubject}`,
-    `Date: ${date.toUTCString().replace("GMT", "+0000")}`,
-    "MIME-Version: 1.0",
+  headers.push(`Subject: ${encodedSubject}`, `Date: ${date.toUTCString().replace("GMT", "+0000")}`, "MIME-Version: 1.0")
+  if (attachments.length === 0) {
+    headers.push("Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: 8bit", "", body.replace(/\r?\n/g, "\r\n"), "")
+    return headers.join("\r\n")
+  }
+  const boundary = "broetli-mail"
+  headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`, "")
+  const parts = [
+    `--${boundary}`,
     "Content-Type: text/plain; charset=utf-8",
     "Content-Transfer-Encoding: 8bit",
     "",
     body.replace(/\r?\n/g, "\r\n"),
-    "",
-  )
-  return headers.join("\r\n")
+  ]
+  for (const file of attachments) {
+    parts.push(
+      `--${boundary}`,
+      `Content-Type: ${file.contentType}; name="${file.filename}"`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${file.filename}"`,
+      "",
+      Buffer.from(file.bytes).toString("base64").replace(/(.{76})/g, "$1\r\n"),
+    )
+  }
+  parts.push(`--${boundary}--`, "")
+  return `${headers.join("\r\n")}\r\n${parts.join("\r\n")}`
 }
 
 export function folderLine(folders: MailFolders): string {

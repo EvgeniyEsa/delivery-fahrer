@@ -5,10 +5,11 @@ import { commitNoteManifest } from "./bakery-note-send.ts"
 import { driverPreview, previewPath } from "@/lib/data-scope"
 import { formatDeliveredAt } from "@/lib/delivery-date"
 import type { DriverBakery } from "@/lib/product-photos"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const BUCKET = "bakery-notes"
 const MANIFEST = "manifest.json"
-const LOCAL_DIR = path.join(process.cwd(), "data", "bakery-notes")
+const LOCAL_DIR = localDataPath("bakery-notes")
 const LOCAL_MANIFEST = path.join(LOCAL_DIR, "manifest.json")
 const NOTE_PATH = /^(\d{4}-\d{2}-\d{2})\/(heidbuechel|moss|kockartz)\/(\d+)\.jpg$/
 

@@ -1,0 +1,93 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { describe, it } from "node:test"
+
+import { ordersCacheFresh, shopifySyncDue } from "./orders-cache.ts"
+
+const page = readFileSync(new URL("../app/driver/page.tsx", import.meta.url), "utf8")
+const layout = readFileSync(new URL("../app/driver/layout.tsx", import.meta.url), "utf8")
+const loading = readFileSync(new URL("../app/driver/loading.tsx", import.meta.url), "utf8")
+const shell = readFileSync(new URL("../components/driver-shell.tsx", import.meta.url), "utf8")
+const morning = readFileSync(new URL("../components/driver-morning.tsx", import.meta.url), "utf8")
+const orders = readFileSync(new URL("./orders.ts", import.meta.url), "utf8")
+const stops = readFileSync(new URL("./driver-stops.ts", import.meta.url), "utf8")
+const list = readFileSync(new URL("../components/driver-list.tsx", import.meta.url), "utf8")
+const worker = readFileSync(new URL("../../public/driver-sw.js", import.meta.url), "utf8")
+const legacyWorker = readFileSync(new URL("../../public/driver/sw.js", import.meta.url), "utf8")
+
+describe("driver first screen", () => {
+  it("renders the Fahrer shell before clients, tours and the calendar data arrive", () => {
+    const pageFn = page.slice(page.indexOf("export default function DriverPage"), page.indexOf("async function DriverToday"))
+    assert.match(pageFn, /<DriverShell/)
+    assert.doesNotMatch(pageFn, /listDriverStops/)
+    assert.doesNotMatch(pageFn, /readDriverDays/)
+    assert.doesNotMatch(pageFn, /listStoredOrders/)
+    assert.match(page, /fallback=\{<DriverShell/)
+    assert.match(shell, /data-driver-shell/)
+    assert.match(shell, /Arbeitstage|workDays/)
+    assert.match(shell, /data-driver-days-toggle/)
+    assert.match(shell, /data-driver-skeleton/)
+    assert.match(shell, /Загрузка тура/)
+    assert.doesNotMatch(shell, /listDriverStops/)
+    assert.doesNotMatch(shell, /stop\.customer/)
+    assert.doesNotMatch(shell, /bg-black/)
+    assert.doesNotMatch(shell, /DriverSplash/)
+  })
+
+  it("never leaves a blank black screen while Fahrer is opening", () => {
+    assert.match(layout, /<DriverShell/)
+    assert.match(layout, /fallback=/)
+    assert.doesNotMatch(layout, /DriverSplash/)
+    assert.match(loading, /DriverShell/)
+    assert.doesNotMatch(page, /DriverSplash/)
+    assert.doesNotMatch(morning, /phase === "check"/)
+    assert.doesNotMatch(morning, /bg-black" \/>/)
+    assert.match(morning, /driverDayStarted/)
+    assert.match(morning, /morningStart/)
+    assert.doesNotMatch(worker, /sleep\(6000\)/)
+    assert.doesNotMatch(worker, /response\.blob\(\)/)
+    assert.doesNotMatch(worker, /background:#3c3f46/)
+    assert.match(worker, /Загрузка тура/)
+    assert.doesNotMatch(legacyWorker, /sleep\(6000\)/)
+    assert.doesNotMatch(legacyWorker, /background:#3c3f46/)
+  })
+
+  it("loads the tour, calendar and order mark only after the shell", () => {
+    const todayFn = page.slice(page.indexOf("async function DriverToday"))
+    assert.match(todayFn, /listDriverStops/)
+    assert.match(todayFn, /readDriverDays/)
+    assert.match(todayFn, /<DriverDays/)
+    assert.match(todayFn, /<DriverList/)
+    assert.match(list, /data-new-customer/)
+    assert.match(list, /data-pickup/)
+    assert.match(stops, /includePostal/)
+    assert.match(stops, /skippedIds/)
+    assert.match(stops, /readCancelledOrders/)
+  })
+
+  it("does not rebuild the full order list and Shopify facts for every stop load", () => {
+    assert.equal(ordersCacheFresh(1_000, 1_000 + 30_000, 60_000), true)
+    assert.equal(ordersCacheFresh(1_000, 1_000 + 60_000, 60_000), false)
+    assert.equal(ordersCacheFresh(null, 5_000, 60_000), false)
+    assert.equal(shopifySyncDue(null, 5_000, 60_000), true)
+    assert.equal(shopifySyncDue(1_000, 1_000 + 10_000, 60_000), false)
+    assert.equal(shopifySyncDue(1_000, 1_000 + 60_000, 60_000), true)
+    assert.match(orders, /ordersCacheFresh/)
+    assert.match(orders, /shopifySyncDue/)
+    assert.match(orders, /clearStoredOrdersCache/)
+    const listFn = orders.slice(orders.indexOf("export async function listStoredOrders"))
+    assert.match(listFn, /ordersCacheFresh/)
+    assert.match(listFn, /runtimeNow/)
+    assert.doesNotMatch(listFn, /ordersCacheFresh\([^)]*Date\.now\(\)/)
+    const markFn = orders.slice(orders.indexOf("export async function markOrderDelivered"), orders.indexOf("export async function changeDeliveryDate"))
+    assert.match(markFn, /clearStoredOrdersCache/)
+  })
+
+  it("keeps a missed stop, a reopened card and the morning start on the same Fahrer page", () => {
+    assert.match(page, /requireDriverSession/)
+    assert.match(page, /DriverMorning/)
+    assert.match(page, /visibleDriverDay/)
+    assert.match(list, /delivered \?/)
+    assert.match(stops, /pick:/)
+  })
+})

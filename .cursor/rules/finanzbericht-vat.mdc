@@ -1,0 +1,14 @@
+---
+description: Finanzbericht VAT rates for Lieferung, Gartenarbeit and Printen
+alwaysApply: true
+---
+
+# Finanzbericht: ставки НДС
+
+В Finanzbericht у трёх колонок разные ставки НДС. Их нельзя смешивать.
+
+- Brötli, доставка булочек Brötli: 7 процентов. Backwaren относятся к Lebensmittel. Так сказал Steuerberater.
+- Gartenarbeit: 19 процентов.
+- Brötli Printen: 7 процентов. Чеки Brötli Printen входят в Vorsteuer.
+
+Чеки Brötli считаются по 7 процентам, чеки Gartenarbeit по 19, чеки Brötli Printen по 7. В EÜR продажи Brötli, закупка булочек и закупка Brötli Printen тоже идут по 7 процентам.

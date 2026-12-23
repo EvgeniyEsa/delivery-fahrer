@@ -1,7 +1,7 @@
 import type { NextConfig } from "next"
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["unpdf", "tesseract.js", "ssh2"],
+  serverExternalPackages: ["unpdf", "tesseract.js", "ssh2", "@napi-rs/canvas"],
   cacheComponents: true,
   partialPrefetching: true,
   devIndicators: false,

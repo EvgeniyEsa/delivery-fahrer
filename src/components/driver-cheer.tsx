@@ -24,7 +24,6 @@ import {
   rememberSettled,
 } from "@/lib/driver-day-device"
 import { summaryStaysOpen } from "@/lib/driver-summary"
-import { ARRIVED_METERS } from "@/lib/arrived"
 import { clearOfflineCache } from "@/lib/tour-device"
 import {
   METER_MAX,
@@ -48,10 +47,10 @@ import {
 } from "@/lib/driver-pay-math"
 import { spanStamps } from "@/lib/driver-time"
 import type { DriverHome } from "@/lib/driver-home"
-import { homeCardAction, homePromptOpen, showHomeLeg } from "@/lib/home-leg"
+import { homeArrived, homeCardAction, homePromptOpen, showHomeLeg } from "@/lib/home-leg"
 import { readAcknowledged, readDeliveries } from "@/lib/tour-device"
 import { goButtonClass } from "@/components/map-go"
-import { mapsDirection, openMaps } from "@/lib/tour-leg"
+import { openMaps } from "@/lib/tour-leg"
 import { cn } from "cn"
 
 type CheerStop = { id: string; done: boolean; deliveredAt: string | null }
@@ -62,8 +61,7 @@ type FinishState = {
   fireworks: ReactNode
   showHome: boolean
   scrollHome: boolean
-  canMarkHome: boolean
-  markHome: () => void
+  homeMeters: number | null
   homeAction: "go" | "photo" | "readings"
   takeMeterPhoto: () => void
   confirmHome: () => void
@@ -117,7 +115,7 @@ export function DriverFinishProvider({
   const [localAt, setLocalAt] = useState<Record<string, string>>({})
   const [settled, setSettled] = useState(pay.settled != null)
   const [fireworks, setFireworks] = useState(false)
-  const [arrived, setArrived] = useState(false)
+  const [homeMeters, setHomeMeters] = useState<number | null>(null)
   const [acked, setAcked] = useState<ReadonlySet<string>>(new Set())
   const [kept, setKept] = useState(false)
   const [startText, setStartText] = useState("")
@@ -129,7 +127,7 @@ export function DriverFinishProvider({
   const [seenDay, setSeenDay] = useState(day)
   if (seenDay !== day) {
     setSeenDay(day)
-    setArrived(false)
+    setHomeMeters(null)
     setKept(false)
     setStartText("")
     setEndText("")
@@ -247,23 +245,41 @@ export function DriverFinishProvider({
   const canClose = meterUrl != null && km != null && per100 != null
 
   useEffect(() => {
-    if (review || !finished || settled || arrived) return
-    if (home.latitude == null || home.longitude == null || !navigator.geolocation) return
+    if (review || !finished || settled) return
+    if (home.latitude == null || home.longitude == null || !navigator.geolocation) {
+      setHomeMeters(null)
+      return
+    }
     const latitude = home.latitude
     const longitude = home.longitude
-    const watch = navigator.geolocation.watchPosition(
-      (position) => {
-        if (distanceKm(position.coords.latitude, position.coords.longitude, latitude, longitude) <= ARRIVED_METERS / 1000) {
-          setArrived(true)
-        }
-      },
-      () => {
-        // The end screen does not wait for a location fix.
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-    )
-    return () => navigator.geolocation.clearWatch(watch)
-  }, [review, finished, settled, arrived, home.latitude, home.longitude])
+    const options: PositionOptions = { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+    const apply = (position: GeolocationPosition) => {
+      setHomeMeters(distanceKm(position.coords.latitude, position.coords.longitude, latitude, longitude) * 1000)
+    }
+    const fail = () => {
+      // The home card keeps Go until a location fix arrives.
+    }
+    let watch = 0
+    const start = () => {
+      if (watch) return
+      watch = navigator.geolocation.watchPosition(apply, fail, options)
+    }
+    const stop = () => {
+      if (!watch) return
+      navigator.geolocation.clearWatch(watch)
+      watch = 0
+    }
+    const onVisible = () => {
+      if (document.visibilityState === "visible") start()
+      else stop()
+    }
+    if (document.visibilityState === "visible") start()
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      stop()
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [review, finished, settled, home.latitude, home.longitude])
 
   async function onMeter(file: File) {
     const blob = await compressPhoto(file)
@@ -387,9 +403,8 @@ export function DriverFinishProvider({
         scrollHome: finished && showHome && !homePromptOpen({ showHome, finished, dismissed: homeDismissed }),
         homePrompt: homePromptOpen({ showHome, finished, dismissed: homeDismissed }),
         closeHome: closeHomePrompt,
-        canMarkHome: !arrived,
-        markHome: () => setArrived(true),
-        homeAction: homeCardAction({ arrived, hasPhoto: meterUrl != null }),
+        homeMeters,
+        homeAction: homeCardAction({ arrived: homeArrived(homeMeters), hasPhoto: meterUrl != null }),
         takeMeterPhoto: () => openMeterCamera?.(),
         confirmHome: finish,
         canConfirmHome: canClose,
@@ -447,7 +462,7 @@ export function HomeLeg({ home, place }: { home: DriverHome; place: number }) {
   }, [visible, finish?.scrollHome])
   if (!visible || !finish) return null
   return (
-    <section ref={card} data-home-leg="" className="flex gap-3 rounded-2xl bg-card px-4 py-4 ring-2 ring-blue-700">
+    <section ref={card} data-home-leg="" data-driver-chrome="" className="flex gap-3 rounded-2xl bg-card px-4 py-4 ring-2 ring-blue-700">
       <span className="w-6 shrink-0 pt-1 text-sm tabular-nums text-muted-foreground">{place}</span>
       <HomePanel home={home} />
     </section>
@@ -493,18 +508,22 @@ function HomePanel({ home, titleId }: { home: DriverHome; titleId?: string }) {
       <p id={titleId} className="text-sm text-muted-foreground">{t("homeNext")}</p>
       <p className="mt-1 text-xl font-semibold">{home.name || t("home")}</p>
       <p className="mt-1 text-base">{home.address}</p>
+      <p data-home-distance="" className="mt-2 text-sm font-medium">
+        {finish.homeMeters == null
+          ? t("stopDistanceUnknown")
+          : t("stopDistance", { meters: Math.round(finish.homeMeters) })}
+      </p>
       {action === "go" ? (
-        <a
+        <button
+          type="button"
           data-go=""
           className={cn(goButtonClass, "mt-3")}
-          href={mapsDirection(destination)}
-          onClick={(event) => {
-            event.preventDefault()
-            openMaps(destination)
-          }}
+          style={{ WebkitTouchCallout: "none", touchAction: "manipulation", userSelect: "none" }}
+          onContextMenu={(event) => event.preventDefault()}
+          onClick={() => openMaps(destination)}
         >
           Go
-        </a>
+        </button>
       ) : null}
       {action === "photo" ? (
         <button
@@ -513,7 +532,7 @@ function HomePanel({ home, titleId }: { home: DriverHome; titleId?: string }) {
           onClick={finish.takeMeterPhoto}
         >
           <Camera className="size-5" />
-          {t("meterPhoto")}
+          {t("atHome")}
         </button>
       ) : null}
       {action === "readings" ? (
@@ -560,15 +579,6 @@ function HomePanel({ home, titleId }: { home: DriverHome; titleId?: string }) {
             {t("confirmShift")}
           </button>
         </div>
-      ) : null}
-      {finish.canMarkHome ? (
-        <button
-          type="button"
-          className={cn(buttonVariants({ size: "lg" }), "mt-2 h-12 w-full text-base")}
-          onClick={finish.markHome}
-        >
-          {t("atHome")}
-        </button>
       ) : null}
     </div>
   )

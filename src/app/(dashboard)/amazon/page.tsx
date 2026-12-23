@@ -7,7 +7,13 @@ import { AmazonBoard } from "@/components/amazon-board"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { amazonConfigured, amazonInvoice, amazonStats, readAmazonStore } from "@/lib/amazon"
+import { getAmazonBalances } from "@/lib/amazon-balance"
+import { formatPrice } from "@/lib/product-types"
 import { loadAmazonSpOrders } from "./orders/actions"
+
+export async function loadAmazonBalances() {
+  return getAmazonBalances()
+}
 
 export const metadata: Metadata = {
   title: "Amazon",
@@ -36,7 +42,7 @@ export default function AmazonPage() {
 
 async function AmazonSection() {
   await connection()
-  const [store, live] = await Promise.all([readAmazonStore(), loadAmazonSpOrders()])
+  const [store, live, balances] = await Promise.all([readAmazonStore(), loadAmazonSpOrders(), loadAmazonBalances()])
   const stats = amazonStats(store.orders)
   const invoices = Object.fromEntries(
     store.orders.flatMap((order) => {
@@ -47,6 +53,15 @@ async function AmazonSection() {
   const liveCount = live.ok ? live.orders.length : 0
   return (
     <>
+      {balances.ok ? (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <p className="text-lg font-medium">Доступно: {formatPrice(balances.available)}</p>
+          <p className="text-lg font-medium">Общий баланс: {formatPrice(balances.total)}</p>
+          <p className="text-lg font-medium">Отложено: {formatPrice(balances.deferred)}</p>
+        </div>
+      ) : (
+        <p className="text-sm text-destructive">{balances.error}</p>
+      )}
       {liveCount > 0 ? (
         <p className="text-sm">
           Всего {liveCount} заказов Amazon.de.{" "}

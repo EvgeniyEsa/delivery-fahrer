@@ -148,6 +148,33 @@ table.summary-zebra tbody tr:nth-child(odd) > td {
   background-color: #ffffff;
 }
 
+table.summary-zebra tbody tr[data-auszug-flash="1"] > td {
+  animation: auszug-line-flash 0.5s ease-in-out 5;
+  box-shadow: inset 0 0 0 2px #16a34a;
+}
+
+/* Finanzbericht: колонки не шире экрана, ряд чеков остаётся внутри своей колонки. */
+[data-finance-columns],
+[data-finance-column],
+[data-receipt-carousel] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+[data-receipt-carousel] {
+  overflow: hidden;
+}
+
+@keyframes auszug-line-flash {
+  0%,
+  100% {
+    background-color: #bbf7d0;
+  }
+  50% {
+    background-color: #ffffff;
+  }
+}
+
 /* Список Bestellungen: названия и количества шрифтом Arial. */
 .printen-arial {
   font-family: Arial, Helvetica, sans-serif;
@@ -161,4 +188,45 @@ details.late-all:not([open]) {
 
 details.late-half:not([open]) {
   background-image: linear-gradient(to right, var(--card-rest, var(--card)) 50%, #fbbf24 50%);
+}
+
+/* Выполненная остановка светлее и без затемнения. Предстоящая держит свой цвет. */
+details.stop-open {
+  border: 1px solid #000;
+  box-shadow: none;
+}
+
+details.stop-done {
+  opacity: 1;
+  filter: none;
+  background-color: #fbfbfa;
+  background-image: none;
+  color: #a3a3a3;
+  box-shadow: none;
+  border: 0;
+}
+
+/* Карточка клиента только целиком открыта или целиком закрыта. */
+details[data-stop][open] {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-driver-stop-row] {
+  overflow: visible;
+}
+
+details[data-stop]:not([open]) > :not(summary) {
+  display: none;
+}
+
+/* Открытая остановка: шапка скрыта, доставленные и следующие клиенты остаются в списке. */
+body:has([data-driver-fit]) [data-driver-chrome] {
+  display: none;
+}
+
+body:has([data-driver-fit]) main {
+  gap: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: 0;
 }

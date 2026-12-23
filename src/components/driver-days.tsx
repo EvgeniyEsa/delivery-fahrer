@@ -44,6 +44,7 @@ export function DriverDays({
   const [saved, setSaved] = useState(dates)
   const [locked, setLocked] = useState(committed)
   const [month, setMonth] = useState(today.slice(0, 7))
+  const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const bounds = driverCalendarBounds(today)
   const marks = new Set(picked)
@@ -52,8 +53,20 @@ export function DriverDays({
   const dirty = !locked || !sameDayList(upcomingPicked, upcomingSaved)
   const canConfirm = !pending && dirty && (upcomingPicked.length > 0 || locked)
   const copy = locale.toLowerCase().startsWith("ru")
-    ? { previous: "Предыдущий месяц", next: "Следующий месяц", worked: "уже работал" }
-    : { previous: "Vorheriger Monat", next: "Nächster Monat", worked: "gearbeitet" }
+    ? {
+        previous: "Предыдущий месяц",
+        next: "Следующий месяц",
+        worked: "уже работал",
+        open: "Показать календарь",
+        close: "Свернуть календарь",
+      }
+    : {
+        previous: "Vorheriger Monat",
+        next: "Nächster Monat",
+        worked: "gearbeitet",
+        open: "Kalender zeigen",
+        close: "Kalender einklappen",
+      }
   const weekdays = weekdayLabels(locale)
 
   function toggle(day: string) {
@@ -80,9 +93,23 @@ export function DriverDays({
   }
 
   return (
-    <section className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
-      <h2 className="text-lg font-semibold">{title}</h2>
+    <section data-driver-chrome="" className="rounded-xl bg-card p-3 ring-1 ring-foreground/10" data-driver-days="">
+      <button
+        type="button"
+        data-driver-days-toggle=""
+        aria-expanded={open}
+        aria-label={open ? copy.close : copy.open}
+        className="flex w-full items-center justify-between gap-3 text-left"
+        onClick={() => setOpen((current) => !current)}
+      >
+        <h2 className="text-lg font-semibold">{title}</h2>
+        <span className="text-xl text-muted-foreground" aria-hidden>
+          {open ? "▴" : "▾"}
+        </span>
+      </button>
       <p className="mt-1 text-sm text-muted-foreground">{calendarHint()}</p>
+      {open ? (
+      <div data-driver-days-panel="">
       <div className="mt-3 flex items-center justify-between gap-3">
         <button
           type="button"
@@ -168,6 +195,8 @@ export function DriverDays({
       >
         {t("confirm")}
       </button>
+      </div>
+      ) : null}
     </section>
   )
 }

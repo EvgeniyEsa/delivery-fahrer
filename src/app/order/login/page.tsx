@@ -31,7 +31,7 @@ async function LoginBody({ searchParams }: { searchParams: Promise<{ next?: stri
       <header className="flex flex-col gap-1">
         <img src="/brand/brotli.png" alt="Brötli" className="h-12 w-auto self-start" />
         <h1 className="mt-4 text-3xl font-semibold tracking-tight">Anmeldung</h1>
-        <p className="text-sm text-muted-foreground">E-Mail und Passwort von Brötli.</p>
+        <p className="text-sm text-muted-foreground">E-Mail oder Name und Passwort von Brötli.</p>
       </header>
       {reset ? <p className="text-sm">Das Passwort ist neu. Bitte erneut anmelden.</p> : null}
       <B2bLoginForm next={next} />

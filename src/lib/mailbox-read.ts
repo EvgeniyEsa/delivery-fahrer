@@ -33,11 +33,18 @@ import {
   type MailSnapshot,
   type MailView,
 } from "./mailbox.ts"
+import { attachmentInfos } from "./mail-attachments.ts"
 
 const IMAP_HOST = "vmd216914.contaboserver.net"
 const IMAP_PORT = 993
+const MX_CACHE_MS = 10 * 60 * 1000
+const LIST_HEADERS =
+  "FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE RETURN-PATH REPLY-TO SENDER CONTENT-TYPE)])"
+
+let mxCache: { at: number; value: { mx: string[]; addresses: string[] } } | null = null
 
 async function lookupMx(): Promise<{ mx: string[]; addresses: string[] }> {
+  if (mxCache && Date.now() - mxCache.at < MX_CACHE_MS) return mxCache.value
   const resolver = new Resolver()
   resolver.setServers(["1.1.1.1"])
   try {
@@ -53,9 +60,13 @@ async function lookupMx(): Promise<{ mx: string[]; addresses: string[] }> {
         // This MX host has no IPv4 address.
       }
     }
-    return { mx, addresses }
+    const value = { mx, addresses }
+    mxCache = { at: Date.now(), value }
+    return value
   } catch {
-    return { mx: [], addresses: [] }
+    const value = { mx: [], addresses: [] }
+    mxCache = { at: Date.now(), value }
+    return value
   }
 }
 
@@ -354,18 +365,83 @@ export async function loadLetters(
     if (imapTaggedResult(selected, "d1") !== "OK") return list === "sent" ? [] : null
     const exists = /\* (\d+) EXISTS/i.exec(selected)
     if (!exists || Number(exists[1]) === 0) return []
-    const fetched = await imapExchangeBuffer(
-      opened,
-      "d2",
-      "FETCH 1:* (UID FLAGS INTERNALDATE BODY.PEEK[]<0.65536>)",
-      20_000,
-    )
+    const fetched = await imapExchangeBuffer(opened, "d2", LIST_HEADERS, 20_000)
     if (imapTaggedResult(fetched.toString("latin1"), "d2") !== "OK") return null
     return parseListedLetters(fetched.toString("latin1"))
   } catch {
     return null
   } finally {
     opened.end("d3 LOGOUT\r\n")
+    opened.destroy()
+  }
+}
+
+export async function loadOpenedLetter(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<
+  | { ok: true; body: string; attachments: Array<{ index: number; filename: string; contentType: string; size: number }> }
+  | { ok: false; error: string }
+> {
+  const raw = await fetchLetterRaw(user, uid, env, list)
+  if (!raw) return { ok: false, error: "Письмо не найдено." }
+  return {
+    ok: true,
+    body: letterText(raw).slice(0, 100_000),
+    attachments: attachmentInfos(raw),
+  }
+}
+
+export async function openedMailboxView(
+  user: MailboxUser,
+  letters: ListedLetter[] | null,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<MailView> {
+  const checkedAt = new Date().toISOString()
+  const dns = await lookupMx()
+  const password = mailboxPassword(user, env)
+  const sshOk = Boolean(password) && letters !== null
+  const sshError = !password
+    ? "пароль ящика не передан странице"
+    : letters === null
+      ? "сервер почты не ответил"
+      : ""
+  return buildMailView({
+    checkedAt,
+    sshOk,
+    sshError,
+    mx: dns.mx,
+    addresses: dns.addresses,
+    snapshot: sshOk ? { folders: READY_FOLDERS, files: [] } : null,
+    mailbox: mailboxAddress(user),
+    maildir: mailboxDir(user),
+  })
+}
+
+export async function fetchLetterRaw(
+  user: MailboxUser,
+  uid: string,
+  env: NodeJS.ProcessEnv = process.env,
+  list: MailList = "inbox",
+): Promise<string | null> {
+  if (!mailUid(uid)) return null
+  const password = mailboxPassword(user, env)
+  if (!password) return null
+  const opened = await openImap(user, password)
+  if (opened === "auth" || opened === "down") return null
+  try {
+    const box = list === "sent" ? SENT_FOLDER : "INBOX"
+    const selected = await imapExchange(opened, "a1", `SELECT ${box}`)
+    if (imapTaggedResult(selected, "a1") !== "OK") return null
+    const fetched = await imapExchangeBuffer(opened, "a2", `UID FETCH ${uid} (BODY.PEEK[])`)
+    if (imapTaggedResult(fetched.toString("latin1"), "a2") !== "OK") return null
+    return firstLiteral(fetched) || null
+  } catch {
+    return null
+  } finally {
+    opened.end("a3 LOGOUT\r\n")
     opened.destroy()
   }
 }
@@ -635,10 +711,15 @@ export async function saveSentCopy(draft: ComposeDraft, env: NodeJS.ProcessEnv =
   const opened = await openImap(draft.from, password)
   if (opened === "auth" || opened === "down") return
   const raw = Buffer.from(
-    sentRfc822(mailboxAddress(draft.from), draft.to, draft.subject, draft.body, new Date(), {
-      cc: draft.cc,
-      bcc: draft.bcc,
-    }),
+    sentRfc822(
+      mailboxAddress(draft.from),
+      draft.to,
+      draft.subject,
+      draft.body,
+      new Date(),
+      { cc: draft.cc, bcc: draft.bcc },
+      draft.attachments ?? [],
+    ),
     "utf8",
   )
   try {

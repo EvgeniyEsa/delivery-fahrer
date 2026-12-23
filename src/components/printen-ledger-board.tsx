@@ -8,7 +8,10 @@ import { savePrintenStockOrder } from "@/app/printen/actions"
 import { DocumentCarousel, DocumentStage } from "@/components/document-carousel"
 import { PrintenDriverList } from "@/components/printen-driver-list"
 import { PrintenItemPhoto } from "@/components/printen-item-photo"
+import { PrintenPeriodChoice } from "@/components/printen-period-choice"
 import { PrintenPortalNav } from "@/components/printen-portal-nav"
+import { printenReceiptVatTotal } from "@/lib/printen-finance"
+import { printenPeriodMonths, printenPeriodSummary, type PrintenPeriodOrder } from "@/lib/printen-period"
 import { Button } from "@/components/ui/button"
 import { hiddenPrintenKonfekt, type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
 import type { PrintenPickupLine } from "@/lib/printen-pickup"
@@ -46,6 +49,9 @@ export function PrintenLedgerBoard({
   orders = null,
   photos = {},
   photoUpload = false,
+  amazonOrders = [],
+  receiptVatRows = [],
+  vatYear = 2026,
 }: {
   entries: LedgerEntry[]
   stock: StockRow[]
@@ -63,10 +69,20 @@ export function PrintenLedgerBoard({
   orders?: ReactNode
   photos?: Record<string, string>
   photoUpload?: boolean
+  amazonOrders?: PrintenPeriodOrder[]
+  receiptVatRows?: Array<{ date: string; category: string; gross: number }>
+  vatYear?: number
 }) {
   const [filter, setFilter] = useState<BoardTab>(tab)
   const active = ordersHref ? tab : filter
+  const [period, setPeriod] = useState("all")
   const [openMonth, setOpenMonth] = useState<string | null>(null)
+  const shown = printenPeriodSummary({
+    period,
+    entries,
+    orders: amazonOrders,
+    all: { purchases, expenses, spent, sales, netProfit },
+  })
   const [viewer, setViewer] = useState<{ documents: LedgerEntry[]; index: number } | null>(null)
   const visible = entries.filter((item) => {
     if (item.kind === "sale") return false
@@ -247,15 +263,22 @@ export function PrintenLedgerBoard({
       ) : (
         <>
       {active === "driver" ? <PrintenDriverList lines={pickup} /> : null}
+      <PrintenPeriodChoice period={period} months={printenPeriodMonths(entries, amazonOrders)} onPeriod={setPeriod} />
       <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
         <p className="text-sm text-muted-foreground">Чистая прибыль</p>
-        <p className={`text-xl font-semibold tabular-nums ${MONEY_IN}`}>{formatPrice(netProfit)}</p>
+        <p className={`text-xl font-semibold tabular-nums ${shown.netProfit < 0 ? MONEY_OUT : MONEY_IN}`}>
+          {formatPrice(shown.netProfit)}
+        </p>
       </section>
       <section className="grid gap-3 sm:grid-cols-4">
-        <Summary label="Закупки" value={formatPrice(purchases)} tone="out" />
-        <Summary label="Расходы" value={formatPrice(expenses)} tone="out" />
-        <Summary label="Затраты" value={formatPrice(spent)} tone="out" />
-        <Summary label="Выручка" value={sales > 0 ? formatPrice(sales) : "пока нет"} tone="in" />
+        <Summary label="Закупки" value={formatPrice(shown.purchases)} tone="out" />
+        <Summary label="Расходы" value={formatPrice(shown.expenses)} tone="out" />
+        <Summary label="Затраты" value={formatPrice(shown.spent)} tone="out" />
+        <Summary label="Выручка" value={shown.sales > 0 ? formatPrice(shown.sales) : "пока нет"} tone="in" />
+      </section>
+      <section className="rounded-xl bg-card px-4 py-3 ring-1 ring-foreground/10">
+        <p className="text-sm text-muted-foreground">Mehrwertsteuer по чекам Printen</p>
+        <p className="text-xl font-semibold tabular-nums">{formatPrice(printenReceiptVatTotal(receiptVatRows, vatYear, period))}</p>
       </section>
 
       <ExpenseMonths

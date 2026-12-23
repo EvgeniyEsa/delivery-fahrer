@@ -14,6 +14,7 @@ import { TourProgress } from "@/components/tour-progress"
 import { aboSubscriberId } from "@/lib/abo-cabinet"
 import { cabinetBakeryFor, isClientBakery } from "@/lib/cabinet-bakery"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { invoiceRecipientName, readClientBilling } from "@/lib/client-billing"
 import { customerOrderShell } from "@/lib/customer-order-layout"
 import {
   aboHousehold,
@@ -38,6 +39,8 @@ import { todayInBerlin } from "@/lib/delivery-date"
 import { daysInPauses, dayIsPaused } from "@/lib/subscription-pause"
 import { orderWhatsAppHref } from "@/lib/order-whatsapp"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
+import { orderChangeIsLate } from "@/lib/order-changes"
+import { NACHBESTELLUNG_FEE_NOTE, nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
 import { tourProgress, tourProgressText } from "@/lib/tour-progress"
 
 export const metadata: Metadata = {
@@ -132,6 +135,9 @@ async function AboBody({
           <p className="mt-4 text-sm text-muted-foreground">Mein Abo</p>
           <h1 className="break-words text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
           {subscriber.address ? <p>{subscriber.address}</p> : null}
+          <p className="text-sm text-muted-foreground">
+            Rechnung an {invoiceRecipientName(subscriber.name, await readClientBilling(subscriber.id))}
+          </p>
           <p className="text-lg">{formatPortalDay(day)}</p>
           <p className="text-sm text-muted-foreground">
             {orderOpen
@@ -159,6 +165,7 @@ async function AboBody({
               rolls={rolls}
               lines={dayOrder.lines}
               deliveryPrice={household.deliveryPrice[dayOrder.subscriberId] ?? subscriber.deliveryPrice}
+              gebuehr={aboNachbestellungFee(day, versions, subscriber.deliveryDates)}
             />
           </ul>
         </section>
@@ -189,6 +196,7 @@ async function AboBody({
               rolls={rolls}
               lines={dayOrder.lines}
               deliveryPrice={household.deliveryPrice[dayOrder.subscriberId] ?? subscriber.deliveryPrice}
+              gebuehr={aboNachbestellungFee(day, versions, subscriber.deliveryDates)}
             />
           )}
         </ul>
@@ -208,6 +216,9 @@ async function AboBody({
           orderOpen={orderOpen}
           closedMessage="Für diesen Tag kann nichts mehr geändert werden."
           deliveryPrice={household.deliveryPrice[dayOrder.subscriberId] ?? subscriber.deliveryPrice}
+          standingDelivery={subscriber.deliveryDates.includes(day)}
+          portalOrder={false}
+          nachbestellungLateNow={orderChangeIsLate(day, new Date().toISOString())}
           discountPercent={subscriber.discountPercent ?? 0}
           closedBakeries={closedBakeries}
           closedMessages={closedMessages}
@@ -227,10 +238,12 @@ function DayLines({
   rolls,
   lines,
   deliveryPrice,
+  gebuehr = 0,
 }: {
   rolls: Awaited<ReturnType<typeof catalogRolls>>
   lines: EveningLine[]
   deliveryPrice: number | null
+  gebuehr?: number
 }) {
   const priced = portalNote(rolls, lines)
   const units = deliveryUnits(lines)
@@ -254,8 +267,30 @@ function DayLines({
           <span className="tabular-nums">{formatEuro(delivery)}</span>
         </li>
       ) : null}
+      {gebuehr > 0 ? (
+        <>
+          <li className="flex justify-between gap-3">
+            <span>Gebühr</span>
+            <span className="tabular-nums">{formatEuro(gebuehr)}</span>
+          </li>
+          <li className="text-sm text-muted-foreground">{NACHBESTELLUNG_FEE_NOTE}</li>
+        </>
+      ) : null}
     </>
   )
+}
+
+function aboNachbestellungFee(
+  day: string,
+  versions: { at: string | null }[],
+  deliveryDates: string[],
+) {
+  return nachbestellungGebuehr({
+    hasLines: versions.length > 0,
+    late: versions.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+    extraDay: !deliveryDates.includes(day),
+    portalOrder: false,
+  })
 }
 
 function addOne(isoDate: string) {

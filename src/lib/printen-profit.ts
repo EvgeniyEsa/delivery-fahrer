@@ -1,6 +1,10 @@
+import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
 import { AMAZON_SELLER_LINES, AMAZON_SELLER_REPORT } from "@/lib/amazon-seller-report"
+import { amazonOrdersTotal } from "@/lib/amazon-sp-order-view"
+import { listAuszugLines } from "@/lib/finance-auszug-store"
 import { roundMoney, type Invoice } from "@/lib/invoice-math"
-import { ledgerTotals, listLedgerEntries } from "@/lib/printen-ledger"
+import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals } from "@/lib/printen-finance"
+import { listReceipts } from "@/lib/receipt-store"
 
 export type AmazonSaleLine = {
   id: string
@@ -93,16 +97,20 @@ export function printenNetProfit(input: {
 }
 
 export async function loadPrintenProfit(): Promise<PrintenProfit> {
-  const entries = await listLedgerEntries()
-  const totals = ledgerTotals(entries)
-  const salesWithoutMoney = entries.filter(
-    (entry) => entry.kind === "sale" && entry.amount === 0 && (entry.quantity ?? 0) > 0,
-  ).length
-  return printenNetProfit({
+  const totals = printenFinanceTotals(printenFinanceEntries(await listAuszugLines(), await listReceipts()))
+  const amazon = await loadAmazonSpOrders()
+  const sales = amazon.ok ? amazonOrdersTotal(amazon.orders) : 0
+  const profit = printenNetProfit({
     purchases: totals.purchases,
     expenses: totals.expenses,
-    sales: totals.sales,
-    salesWithoutMoney,
+    sales,
+    salesWithoutMoney: 0,
     amazonInvoices: [],
   })
+  return {
+    ...profit,
+    income: sales,
+    costs: totals.spent,
+    profit: printenAccountProfit(sales, totals.spent),
+  }
 }

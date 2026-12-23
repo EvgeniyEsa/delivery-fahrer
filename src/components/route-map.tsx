@@ -1,9 +1,13 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet"
 
+import { DRIVER_STOP_MAP_RESTORE } from "@/lib/confirm-too-far"
+import { DRIVER_MARK_ANCHOR } from "@/lib/driver-mark-center"
+import { DRIVER_MAP_HOME_ZOOM, DRIVER_MAP_RECENTER, mapHomeView } from "@/lib/driver-map-recenter"
 import { osrmDrivingPath } from "@/lib/osrm"
+import { followDriverCenter, keepRoadLine, pathIsStraight, routeHoldKey } from "@/lib/route-line"
 import {
   MapContainer,
   Marker,
@@ -63,7 +67,20 @@ export function markerSpread(
   return offsets
 }
 
-function markerIcon(point: RouteMapPoint, shift: [number, number] = [0, 0]) {
+function markerIcon(point: RouteMapPoint, shift: [number, number] = [0, 0], rotation = 0) {
+  const upright = rotation ? `transform:rotate(${-rotation}deg);` : ""
+  if (point.id === "driver") {
+    const size = 36
+    const box = 44
+    const outline =
+      "drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / 45%))"
+    return L.divIcon({
+      className: "route-marker",
+      iconSize: [box, box],
+      iconAnchor: [DRIVER_MARK_ANCHOR[0] - shift[0], DRIVER_MARK_ANCHOR[1] - shift[1]],
+      html: `<span data-driver-mark-outline="" style="display:flex;width:${box}px;height:${box}px;align-items:center;justify-content:center;${upright}"><img data-driver-mark="" src="/brand/brotli-mark.png" alt="" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;object-fit:contain;filter:${outline}" /></span>`,
+    })
+  }
   const size = point.kind === "home" || point.kind === "depot" ? 34 : 28
   const background = routeMarkerColor(point)
   const color = point.kind === "postal" ? "#1c1917" : "#fff"
@@ -72,7 +89,7 @@ function markerIcon(point: RouteMapPoint, shift: [number, number] = [0, 0]) {
     className: "route-marker",
     iconSize: [size, size],
     iconAnchor: [size / 2 - shift[0], size / 2 - shift[1]],
-    html: `<span style="display:flex;height:${size}px;width:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:${background};color:${color};font:600 12px/1 sans-serif;box-shadow:0 1px 4px rgb(0 0 0 / 35%)">${point.label}</span>`,
+    html: `<span style="display:flex;height:${size}px;width:${size}px;align-items:center;justify-content:center;border-radius:9999px;background:${background};color:${color};font:600 12px/1 sans-serif;box-shadow:0 1px 4px rgb(0 0 0 / 35%);${upright}">${point.label}</span>`,
   })
 }
 
@@ -86,34 +103,96 @@ function RoadLine({
   color: string
 }) {
   const signature = useMemo(() => path.map((point) => point.join("@")).join("|"), [path])
+  const holdKey = routeHoldKey(points)
   const [replacement, setReplacement] = useState<{
-    signature: string
+    key: string
     line: Array<[number, number]>
   } | null>(null)
-  const needsRoad = path.length <= points.length + 1
+  const needsRoad = pathIsStraight(path.length, points.length)
 
   useEffect(() => {
-    if (!needsRoad) return
+    if (!needsRoad) {
+      setReplacement({ key: holdKey, line: path })
+      return
+    }
     let cancelled = false
     osrmDrivingPath(path)
       .then((road) => {
-        if (!cancelled && road) setReplacement({ signature, line: road })
+        if (!cancelled && road) setReplacement({ key: holdKey, line: road })
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [needsRoad, path, signature])
+  }, [holdKey, needsRoad, path, signature])
 
-  const line = !needsRoad || replacement?.signature !== signature ? path : replacement.line
+  const line = keepRoadLine(replacement, path, points.length, holdKey)
 
   return (
     <Polyline
       positions={line}
       smoothFactor={0}
-      pathOptions={{ color, weight: 5, opacity: 0.95 }}
+      pathOptions={{ color, weight: 3, opacity: 0.95 }}
     />
   )
+}
+
+function FollowDriver({ at }: { at: { latitude: number; longitude: number } }) {
+  const map = useMap()
+  const fitted = useRef(false)
+
+  useEffect(() => {
+    const center = followDriverCenter(at)
+    if (!center) return
+    map.invalidateSize()
+    if (!fitted.current) {
+      fitted.current = true
+      map.setView(center, Math.max(map.getZoom(), DRIVER_MAP_HOME_ZOOM), { animate: true })
+      return
+    }
+    map.panTo(center, { animate: true })
+  }, [map, at.latitude, at.longitude])
+
+  return null
+}
+
+function RecenterHome({ follow }: { follow: { latitude: number; longitude: number } | null }) {
+  const map = useMap()
+
+  useEffect(() => {
+    const reset = () => {
+      const home = mapHomeView(follow)
+      map.invalidateSize()
+      if (home) {
+        map.setView([home.latitude, home.longitude], home.zoom, { animate: true })
+        return
+      }
+      map.setZoom(DRIVER_MAP_HOME_ZOOM, { animate: true })
+    }
+    window.addEventListener(DRIVER_MAP_RECENTER, reset)
+    return () => window.removeEventListener(DRIVER_MAP_RECENTER, reset)
+  }, [map, follow?.latitude, follow?.longitude])
+
+  return null
+}
+
+function FitMapSize() {
+  const map = useMap()
+
+  useEffect(() => {
+    const node = map.getContainer()
+    const fit = () => map.invalidateSize()
+    fit()
+    const observer = new ResizeObserver(fit)
+    observer.observe(node)
+    window.addEventListener(DRIVER_STOP_MAP_RESTORE, fit)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener(DRIVER_STOP_MAP_RESTORE, fit)
+    }
+  }, [map])
+
+  return null
 }
 
 function FitToPoints({ points }: { points: RouteMapPoint[] }) {
@@ -121,6 +200,7 @@ function FitToPoints({ points }: { points: RouteMapPoint[] }) {
   const signature = useMemo(
     () =>
       points
+        .filter((point) => point.id !== "driver")
         .map((point) => `${point.latitude}@${point.longitude}`)
         .sort()
         .join("|"),
@@ -136,6 +216,7 @@ function FitToPoints({ points }: { points: RouteMapPoint[] }) {
         return [Number(latitude), Number(longitude)] as [number, number]
       })
     if (positions.length === 0) return
+    map.invalidateSize()
     map.fitBounds(L.latLngBounds(positions).pad(0.25), {
       animate: false,
       maxZoom: 13,
@@ -152,9 +233,11 @@ function isRoutePin(point: RouteMapPoint) {
 function Pins({
   points,
   onReorder,
+  rotation = 0,
 }: {
   points: RouteMapPoint[]
   onReorder?: (fromId: string, toId: string) => void
+  rotation?: number
 }) {
   const map = useMap()
   const spread = markerSpread(points)
@@ -162,9 +245,9 @@ function Pins({
     const draggable = Boolean(onReorder) && point.kind === "stop" && /^\d+$/.test(point.label)
     return (
       <Marker
-        key={`${point.id}-${point.label}`}
+        key={`${point.id}-${point.label}-${rotation}`}
         position={[point.latitude, point.longitude]}
-        icon={markerIcon(point, spread.get(point.id))}
+        icon={markerIcon(point, spread.get(point.id), rotation)}
         title={point.done ? point.detail : undefined}
         draggable={draggable}
         eventHandlers={
@@ -206,9 +289,9 @@ function ReleasePageScroll() {
   const map = useMap()
   useEffect(() => {
     map.dragging.disable()
-    map.touchZoom.disable()
+    map.touchZoom.enable()
     map.scrollWheelZoom.disable()
-    map.getContainer().style.touchAction = "pan-y"
+    map.getContainer().style.touchAction = "pan-y pinch-zoom"
   }, [map])
   return null
 }
@@ -220,6 +303,13 @@ export function RouteMap({
   className,
   interactive = true,
   lineColor = "#171717",
+  leg = "",
+  eta = "",
+  etaMeters = "",
+  rotation = 0,
+  follow = null,
+  pageScroll = false,
+  otherPaths = [],
 }: {
   points: RouteMapPoint[]
   path: Array<[number, number]>
@@ -227,37 +317,86 @@ export function RouteMap({
   className?: string
   interactive?: boolean
   lineColor?: string
+  leg?: string
+  eta?: string
+  etaMeters?: string
+  rotation?: number
+  follow?: { latitude: number; longitude: number } | null
+  pageScroll?: boolean
+  otherPaths?: Array<Array<[number, number]>>
 }) {
-  const center = points[0] ?? {
-    latitude: 50.7475055,
-    longitude: 6.15996,
-  }
+  const yieldScroll = pageScroll || !interactive || Boolean(follow) || rotation !== 0
+  const followed = followDriverCenter(follow)
+  const center = followed
+    ? { latitude: followed[0], longitude: followed[1] }
+    : (points[0] ?? {
+        latitude: 50.7475055,
+        longitude: 6.15996,
+      })
 
   return (
-    <div className={`isolate overflow-hidden rounded-lg border ${interactive ? "touch-none" : "touch-pan-y"} ${className ?? "h-[32rem]"}`}>
+    <div className={`relative isolate overflow-hidden rounded-lg border ${yieldScroll ? "touch-pan-y" : "touch-none"} ${className ?? "h-[32rem]"}`}>
+      {leg || eta || etaMeters ? (
+        <div className="pointer-events-none absolute left-2 top-2 z-[500] flex flex-col items-start gap-1">
+          {leg ? (
+            <p data-route-leg="" className="rounded-md bg-white px-2 py-1 text-sm font-semibold text-neutral-950 shadow">
+              {leg}
+            </p>
+          ) : null}
+          {eta || etaMeters ? (
+            <p data-route-eta="" className="rounded-md bg-white px-2 py-1 text-sm font-semibold text-neutral-950 shadow">
+              {eta}
+              {eta && etaMeters ? " · " : ""}
+              {etaMeters ? <span data-route-eta-meters="">{etaMeters}</span> : null}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <style>
-        {interactive
-          ? ".route-marker{background:transparent;border:none}"
-          : ".route-marker{background:transparent;border:none}.leaflet-container,.leaflet-container.leaflet-touch-drag,.leaflet-container.leaflet-touch-zoom,.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom{touch-action:pan-y pinch-zoom !important}.leaflet-container img.leaflet-tile{mix-blend-mode:normal !important}"}
+        {yieldScroll
+          ? ".route-marker{background:transparent;border:none}.leaflet-container,.leaflet-container.leaflet-touch-drag,.leaflet-container.leaflet-touch-zoom,.leaflet-container.leaflet-touch-drag.leaflet-touch-zoom{touch-action:pan-y pinch-zoom !important}.leaflet-container img.leaflet-tile{mix-blend-mode:normal !important}"
+          : ".route-marker{background:transparent;border:none}"}
       </style>
+      <div
+        data-map-rotation={rotation}
+        className="h-full w-full"
+        style={
+          rotation
+            ? { transform: `rotate(${rotation}deg) scale(1.45)`, transformOrigin: "center center" }
+            : undefined
+        }
+      >
       <MapContainer
         center={[center.latitude, center.longitude]}
         zoom={12}
         className="h-full w-full"
-        dragging={interactive}
+        dragging={interactive && rotation === 0 && !follow}
         touchZoom={interactive}
         scrollWheelZoom={interactive}
         tapHold={false}
       >
-        {interactive ? null : <ReleasePageScroll />}
+        {yieldScroll ? <ReleasePageScroll /> : null}
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
         />
-        <FitToPoints points={points} />
+        <FitMapSize />
+        {follow ? <FollowDriver at={follow} /> : null}
+        {follow ? null : <FitToPoints points={points} />}
+        <RecenterHome follow={follow} />
+        {otherPaths.map((line, index) =>
+          line.length > 1 ? (
+            <Polyline
+              key={`alt-${index}`}
+              positions={line}
+              pathOptions={{ color: "#64748b", weight: 4, opacity: 0.7 }}
+            />
+          ) : null,
+        )}
         {path.length > 1 ? <RoadLine points={points} path={path} color={lineColor} /> : null}
-        <Pins points={points} onReorder={onReorder} />
+        <Pins points={points} onReorder={onReorder} rotation={rotation} />
       </MapContainer>
+      </div>
     </div>
   )
 }

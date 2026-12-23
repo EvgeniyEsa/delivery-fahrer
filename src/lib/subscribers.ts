@@ -15,6 +15,7 @@ import type {
   SubscriberInput,
   SubscriberProduct,
 } from "@/lib/subscriber-types"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type {
   SaveSubscriberResult,
@@ -24,8 +25,8 @@ export type {
 } from "@/lib/subscriber-types"
 
 const COLUMNS = "id, name, phone, address, comment, created_at"
-const LOCAL_FILE = path.join(process.cwd(), "data", "subscribers.json")
-const PUBLISHED_FILE = path.join(process.cwd(), "data", "subscribers.enc")
+const LOCAL_FILE = localDataPath("subscribers.json")
+const PUBLISHED_FILE = localDataPath("subscribers.enc")
 
 function createSubscribersClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -326,6 +327,64 @@ export async function updateSubscriber(
     longitude: current.address === prepared.address ? current.longitude : null,
   }
   await writeLocalSubscribers(rows)
+  return { ok: true }
+}
+
+export async function updateClientContact(
+  ids: string[],
+  input: { address: string; phone: string; email: string },
+): Promise<SaveSubscriberResult> {
+  const wanted = new Set(ids.filter(Boolean))
+  if (wanted.size === 0) return { ok: false, error: "Клиент не найден" }
+  const address = input.address.trim()
+  if (!address) return { ok: false, error: "Укажите адрес." }
+
+  const rows = await readLocalSubscribers()
+  if (rows.length > 0) {
+    let found = false
+    const next = rows.map((row) => {
+      if (!wanted.has(row.id) || row.archivedAt) return row
+      found = true
+      const addressChanged = row.address !== address
+      return {
+        ...row,
+        address,
+        phone: input.phone.trim(),
+        email: input.email.trim(),
+        latitude: addressChanged ? null : row.latitude,
+        longitude: addressChanged ? null : row.longitude,
+      }
+    })
+    if (!found) return { ok: false, error: "Клиент не найден" }
+    try {
+      const remoteOk = await writeLocalSubscribers(next)
+      if (!remoteOk && process.env.NEXT_PUBLIC_SUPABASE_URL) {
+        return { ok: false, error: "Не удалось сохранить адрес на сервере." }
+      }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Не удалось сохранить адрес." }
+    }
+  }
+
+  try {
+    const supabase = createSubscribersClient()
+    for (const id of wanted) {
+      const { error } = await supabase
+        .from("subscribers")
+        .update({
+          phone: input.phone.trim() || null,
+          address,
+        })
+        .eq("id", id)
+      if (error && !isMissingTable(error.code, error.message) && rows.length === 0) {
+        return { ok: false, error: readableDatabaseError(error.message, error.code) }
+      }
+    }
+  } catch (error) {
+    if (rows.length === 0) {
+      return { ok: false, error: error instanceof Error ? error.message : "Не удалось сохранить адрес." }
+    }
+  }
   return { ok: true }
 }
 

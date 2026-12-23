@@ -2,14 +2,9 @@ import { connection } from "next/server"
 
 import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
 import { AmazonItemsFill } from "@/components/amazon-items-fill"
-import { loadOrderItems, type AmazonSpOrder } from "@/lib/amazon-sp-api"
-import {
-  amazonOrderStatusLabel,
-  formatAmazonOrderDate,
-  formatAmazonOrderItems,
-  formatAmazonSalesTotal,
-  sortAmazonOrdersNewestFirst,
-} from "@/lib/amazon-sp-order-view"
+import { AmazonOrderTable } from "@/components/amazon-order-table"
+import { AmazonOrdersRefresh } from "@/components/amazon-orders-refresh"
+import { loadOrderItems } from "@/lib/amazon-sp-api"
 
 export async function AmazonOrderLedger() {
   await connection()
@@ -24,57 +19,17 @@ export async function AmazonOrderLedger() {
         <p className="text-sm text-muted-foreground">
           Те же заказы, что в списке Amazon. В маршрут фургона они не попадают.
         </p>
+        <p className="text-sm text-muted-foreground">Данные обновляются здесь автоматически.</p>
       </div>
+      <AmazonOrdersRefresh />
       {result.ok ? (
         <>
           <AmazonItemsFill orderIds={result.orders.map((order) => order.orderId)} missing={missing} />
-          <OrderTable orders={result.orders} items={items} complete={result.complete} />
+          <AmazonOrderTable orders={result.orders} items={items} complete={result.complete} />
         </>
       ) : (
         <p className="text-sm text-destructive">{result.error}</p>
       )}
     </section>
-  )
-}
-
-function OrderTable({
-  orders,
-  items,
-  complete,
-}: {
-  orders: AmazonSpOrder[]
-  items: Record<string, { title: string; quantity: number }[]>
-  complete: boolean
-}) {
-  if (orders.length === 0) return <p className="text-sm text-muted-foreground">Заказов нет.</p>
-  return (
-    <div className="overflow-x-auto rounded-xl bg-card p-4 ring-1 ring-foreground/10">
-      <p className="pb-3 text-sm">
-        Всего {orders.length}. Сумма продаж {formatAmazonSalesTotal(orders) || "—"}
-        {complete ? "" : ". Список обрезан, страницы Amazon ещё остались."}
-      </p>
-      <table className="summary-zebra w-full text-left text-sm">
-        <thead>
-          <tr>
-            <th className="py-2 pr-3 font-medium">Номер</th>
-            <th className="py-2 pr-3 font-medium">Товар</th>
-            <th className="py-2 pr-3 font-medium">Дата</th>
-            <th className="py-2 pr-3 font-medium">Статус</th>
-            <th className="py-2 text-right font-medium">Сумма</th>
-          </tr>
-        </thead>
-        <tbody>
-          {sortAmazonOrdersNewestFirst(orders).map((order) => (
-            <tr key={order.orderId} className="border-t">
-              <td className="py-2 pr-3">{order.orderId}</td>
-              <td className="py-2 pr-3">{formatAmazonOrderItems(items[order.orderId]) || "—"}</td>
-              <td className="py-2 pr-3 whitespace-nowrap">{formatAmazonOrderDate(order.date)}</td>
-              <td className="py-2 pr-3">{amazonOrderStatusLabel(order.status)}</td>
-              <td className="py-2 text-right tabular-nums">{order.amount ? `${order.amount} ${order.currency}` : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }

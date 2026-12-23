@@ -28,12 +28,12 @@ export function CoverMainOrderButton({
       {covered ? <input type="hidden" name="remove" value="1" /> : null}
       {coveredAt && !stale ? (
         <p className="text-sm text-green-700">
-          В основном заказе с {coveredClock}. В 21:01 эти количества не повторятся.
+          В основном заказе с {coveredClock}. Вечернее письмо пекарне не уходит.
         </p>
       ) : null}
       {stale ? (
         <p className="text-sm text-amber-700">
-          После отметки количество выросло. В 21:01 уйдёт только новая разница, пока отметка не обновлена.
+          После отметки количество выросло. Дозаказ остаётся в системе, вечернее письмо пекарне не уходит.
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">

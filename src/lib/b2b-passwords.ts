@@ -2,11 +2,12 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
-import { isNameLogin } from "@/lib/b2b-name-login"
+import { normalizeCabinetLogin } from "@/lib/cabinet-login"
 import { hasB2bSession } from "@/lib/b2b-session"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "b2b-passwords.json")
+const FILE = localDataPath("b2b-passwords.json")
 const OBJECT = "b2b-passwords.json"
 
 export type B2bPasswordRecord = {
@@ -42,7 +43,7 @@ export async function saveB2bPassword(input: {
   password: string
 }) {
   const login = normalizeLogin(input.login, input.subscriberId)
-  if (!login) return { ok: false as const, error: "Укажите почту для входа целиком, с @ и доменом." }
+  if (!login) return { ok: false as const, error: "Укажите почту или имя для входа." }
   const password = input.password
   const store = await readStore()
   const current = store[input.subscriberId]
@@ -55,7 +56,7 @@ export async function saveB2bPassword(input: {
   const duplicate = Object.values(store).find(
     (record) => record.subscriberId !== input.subscriberId && record.login === login,
   )
-  if (duplicate) return { ok: false as const, error: "Эта почта уже используется для другого клиента." }
+  if (duplicate) return { ok: false as const, error: "Этот вход уже используется для другого клиента." }
 
   const next = password
     ? { ...hashPassword(password), password }
@@ -91,11 +92,8 @@ export async function verifyB2bLogin(login: string, password: string) {
   return verifyPassword(password, record.salt, record.hash) ? record : null
 }
 
-function normalizeLogin(value: string, subscriberId = "") {
-  const login = value.trim().toLowerCase()
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(login)) return login
-  if (isNameLogin(login, subscriberId)) return "missionshaus"
-  return ""
+function normalizeLogin(value: string, _subscriberId = "") {
+  return normalizeCabinetLogin(value)
 }
 
 function hashPassword(password: string) {

@@ -1,10 +1,20 @@
 "use server"
 
+import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import QRCode from "qrcode"
 
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/server"
 
+import {
+  OFFICE_LOGIN_WARN,
+  officeClientKey,
+  officeLoginLocked,
+  officeLoginWarn,
+  recordOfficeLoginFailure,
+  recordOfficeLoginSuccess,
+} from "@/lib/office-login-guard"
+import { loadOfficeLoginGuard, saveOfficeLoginGuard } from "@/lib/office-login-guard-file"
 import {
   normalizeOfficeLogin,
   officeHasPassword,
@@ -85,6 +95,12 @@ export async function loginOfficeWithPassword(
   if (!login) return "Укажите почту целиком, с @ и доменом."
   if (officePasswordProblem(password) && !officeHasPassword(record)) return OFFICE_PASSWORD_RULE
 
+  const client = officeHasPassword(record) ? await officeLoginClient() : ""
+  if (client) {
+    const book = await loadOfficeLoginGuard()
+    if (officeLoginLocked(book, client, Date.now())) return OFFICE_LOGIN_WARN
+  }
+
   if (!officeHasPassword(record)) {
     if (!totpMatches(record.totpSecret, code)) {
       return "Код из Google Authenticator не совпал. Он нужен, чтобы задать пароль."
@@ -101,13 +117,13 @@ export async function loginOfficeWithPassword(
       return "Не удалось сохранить пароль."
     }
   } else if (login !== record.login || !officePasswordMatches(record, password)) {
-    return "Почта или пароль не подошли."
+    return noteOfficeLoginFailure(client, "Почта или пароль не подошли.")
   } else if (officePasswordProblem(password)) {
     return OFFICE_PASSWORD_WEAK
   } else if (officePasswordExpired(record.passwordSetAt)) {
     return OFFICE_PASSWORD_EXPIRED
   } else if (!totpMatches(record.totpSecret, code)) {
-    return "Код не совпал. Введите текущие 6 цифр из Google Authenticator."
+    return noteOfficeLoginFailure(client, "Код не совпал. Введите текущие 6 цифр из Google Authenticator.")
   } else if (!record.passwordSetAt) {
     try {
       await writeOfficeAuth({ ...record, passwordSetAt: new Date().toISOString() })
@@ -116,9 +132,22 @@ export async function loginOfficeWithPassword(
     }
   }
 
+  if (client) await saveOfficeLoginGuard(recordOfficeLoginSuccess(await loadOfficeLoginGuard(), client))
   if (!(await openOfficeSession())) return "Сессия сервера не настроена."
   const saved = officeHasPassword(record) ? record : await readOfficeAuth()
   return saved && saved.passkeys.length > 0 ? "signed-in" : "add-fingerprint"
+}
+
+async function officeLoginClient() {
+  const headerStore = await headers()
+  return officeClientKey(headerStore.get("x-forwarded-for"), headerStore.get("x-real-ip"))
+}
+
+async function noteOfficeLoginFailure(client: string, message: string) {
+  const now = Date.now()
+  const book = recordOfficeLoginFailure(await loadOfficeLoginGuard(), client, now)
+  await saveOfficeLoginGuard(book)
+  return officeLoginWarn(book, client, now) ? OFFICE_LOGIN_WARN : message
 }
 
 export async function beginOfficeFingerprintLogin() {

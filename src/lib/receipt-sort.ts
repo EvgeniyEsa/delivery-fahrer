@@ -1,11 +1,18 @@
-export const RECEIPT_CATEGORIES = ["fuel", "ads", "printen", "other"] as const
+export const RECEIPT_CATEGORIES = ["fuel", "ads", "broetli", "printen", "lizenz", "versand", "verpackung", "gebuehr", "werbung", "garten", "other"] as const
 
 export type ReceiptCategory = (typeof RECEIPT_CATEGORIES)[number]
 
 export const RECEIPT_LABELS: Record<ReceiptCategory, string> = {
   fuel: "Бензин",
   ads: "Реклама",
+  broetli: "Brötli",
   printen: "Printen",
+  lizenz: "Лицензия",
+  versand: "Доставка",
+  verpackung: "Упаковка",
+  gebuehr: "Комиссия Amazon",
+  werbung: "Реклама Amazon",
+  garten: "Gartenarbeit",
   other: "Прочее",
 }
 
@@ -67,19 +74,18 @@ const ADS = [
   /\b(?:google|meta|facebook|instagram)\b[\s\S]{0,40}\b(?:kampagne|anzeige|ads)\b/,
 ]
 
-const PRINTEN = [
-  /\bprinten\b/,
-  /\bпринтен\b/,
-  /heidb[uü]chel/,
-  /\bkockartz\b/,
-  /\bmoss\b/,
-  /\bdhl\b/,
-  /deutsche\s+post/,
-  /\bverpackung\b/,
-  /lizenzero/,
-  /verpackungslizenz/,
-  /\bamazon\b/,
-]
+const PRINTEN = [/printen/, /spekulatius/, /\bпринтен\b/, /\bamazon\b/, /mandel-nougat/, /holzkiste/]
+const BROETLI = [/br[oö]tchen/, /croissant/, /baguette/, /булоч/]
+
+const LIZENZ = [/lizenzero/, /verpackungslizenz/, /\blizenz\b/, /лиценз/]
+
+const VERSAND = [/\bdhl\b/, /deutsche\s+post/]
+
+const VERPACKUNG = [/\bverpackung\b/, /folding\s+box/, /упаковк/]
+
+const GEBUEHR = [/verkaufsgeb[uü]hr/, /amazon-geb/, /selling\s+fee/, /комисси[яи]\s+amazon/]
+
+const WERBUNG = [/amz\s+reklame/, /amazon[\s\S]{0,40}(?:werbung|reklame|ads)/, /реклама\s+amazon/]
 
 const BRANDS: Array<{ pattern: RegExp; name: string }> = [
   { pattern: /\baral\b/, name: "Aral" },
@@ -126,15 +132,18 @@ export function sortReceipts<T extends { date: string; savedAt?: string }>(rows:
   )
 }
 
-export function isReceiptCategory(value: string): value is ReceiptCategory {
-  return (RECEIPT_CATEGORIES as readonly string[]).includes(value)
+export function isReceiptCategory(value: unknown): value is ReceiptCategory {
+  return typeof value === "string" && (RECEIPT_CATEGORIES as readonly string[]).includes(value)
 }
 
 export function receiptVat(gross: number, category: ReceiptCategory) {
   const amount = roundMoney(gross)
-  if (category === "printen") return { rate: 0 as const, net: amount, vat: 0, counted: false }
-  const net = roundMoney((amount * 100) / 119)
-  return { rate: 19 as const, net, vat: roundMoney(amount - net), counted: true }
+  if (category === "garten" || category === "lizenz" || category === "versand" || category === "verpackung" || category === "gebuehr" || category === "werbung") {
+    const net = roundMoney((amount * 100) / 119)
+    return { rate: 19 as const, net, vat: roundMoney(amount - net), counted: true }
+  }
+  const net = roundMoney((amount * 100) / 107)
+  return { rate: 7 as const, net, vat: roundMoney(amount - net), counted: true }
 }
 
 export function receiptCheck(
@@ -162,7 +171,15 @@ function signalsIn(folded: string): ReceiptCategory[] {
   const found: ReceiptCategory[] = []
   if (FUEL.some((pattern) => pattern.test(folded))) found.push("fuel")
   if (ADS.some((pattern) => pattern.test(folded))) found.push("ads")
-  if (PRINTEN.some((pattern) => pattern.test(folded))) found.push("printen")
+  if (LIZENZ.some((pattern) => pattern.test(folded))) found.push("lizenz")
+  if (VERSAND.some((pattern) => pattern.test(folded))) found.push("versand")
+  if (VERPACKUNG.some((pattern) => pattern.test(folded))) found.push("verpackung")
+  if (GEBUEHR.some((pattern) => pattern.test(folded))) found.push("gebuehr")
+  if (WERBUNG.some((pattern) => pattern.test(folded))) found.push("werbung")
+  if (PRINTEN.some((pattern) => pattern.test(folded)) && !found.includes("gebuehr") && !found.includes("werbung") && !found.includes("lizenz")) {
+    found.push("printen")
+  }
+  if (BROETLI.some((pattern) => pattern.test(folded)) && !found.includes("printen")) found.push("broetli")
   return found
 }
 
@@ -170,28 +187,55 @@ function sellerFrom(text: string, folded: string) {
   for (const brand of BRANDS) {
     if (brand.pattern.test(folded)) return brand.name
   }
+  if (heidbuechelInvoice(folded)) return "Heidbüchel"
   const line = text
     .split(/\r?\n/)
     .map((row) => row.replace(/\s+/g, " ").trim())
-    .find((row) => row.length >= 3 && row.length <= 80 && /[A-Za-zÄÖÜäöüßА-Яа-я]/.test(row) && !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(row))
+    .find(
+      (row) =>
+        row.length >= 3 &&
+        row.length <= 80 &&
+        /[A-Za-zÄÖÜäöüßА-Яа-я]/.test(row) &&
+        !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(row) &&
+        !ownCompany(row),
+    )
   return (line ?? "").slice(0, 80)
 }
 
+function heidbuechelInvoice(folded: string) {
+  return /rechnungsnummer/.test(folded) && /verrechnete lieferungen/.test(folded) && /35\s*%/.test(folded)
+}
+
+function ownCompany(line: string) {
+  return /brötli|broetli|lieferdienst|wolferskaul/i.test(line)
+}
+
 function amountFrom(folded: string) {
-  const labeled = [...folded.matchAll(/(?:gesamtkosten|gesamtbetrag|rechnungsbetrag|zahlbetrag|endbetrag|zu zahlen|amount due|summe|betrag)\s*:?\s*(\d{1,5})[.,](\d{2})/g)]
-  const amounts = labeled
+  const payable = labeledAmounts(
+    folded,
+    /(?:rechnungsbetrag|zahlbetrag|endbetrag|zu zahlen|amount due|gesamtbetrag|gesamtkosten)\s*:?\s*(?:€|eur)?\s*(\d{1,5})[.,](\d{2})/g,
+  )
+  if (payable.length > 0) return roundMoney(Math.max(...payable))
+  const labeled = labeledAmounts(folded, /(?:summe|betrag)\s*:?\s*(?:€|eur)?\s*(\d{1,5})[.,](\d{2})/g)
+  if (labeled.length === 0) return null
+  return roundMoney(Math.max(...labeled))
+}
+
+function labeledAmounts(folded: string, pattern: RegExp) {
+  return [...folded.matchAll(pattern)]
     .map((match) => Number(`${match[1]}.${match[2]}`))
     .filter((amount) => Number.isFinite(amount) && amount > 0 && amount <= 100000)
-  if (amounts.length === 0) return null
-  return roundMoney(Math.max(...amounts))
 }
 
 function dateFrom(text: string) {
-  const match = text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/)
+  const labeled = text.match(/(?:rechnungsdatum|datum|date)\s*:?\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i)
+  const dotted = text.match(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/)
+  const match = labeled ?? dotted
   if (!match) return null
   const day = match[1].padStart(2, "0")
   const month = match[2].padStart(2, "0")
-  const iso = `${match[3]}-${month}-${day}`
+  const year = match[3].length === 2 ? `20${match[3]}` : match[3]
+  const iso = `${year}-${month}-${day}`
   return /^\d{4}-\d{2}-\d{2}$/.test(iso) && month >= "01" && month <= "12" && day >= "01" && day <= "31" ? iso : null
 }
 

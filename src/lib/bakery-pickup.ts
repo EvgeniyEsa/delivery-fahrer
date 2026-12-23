@@ -52,13 +52,28 @@ export function bakeryPickupReady(
   return stopIds.every((id) => (packed?.[id] ?? []).includes(bakery))
 }
 
+export function stopBakeriesPacked(bakeries: readonly string[], packed: readonly string[]) {
+  return bakeries.length > 0 && bakeries.every((bakery) => packed.includes(bakery))
+}
+
 export function stopFullyCollected(
   bakeries: readonly string[],
   packed: readonly string[],
   itemKeys: readonly string[],
   taken: readonly string[],
 ) {
-  const marked = bakeries.length > 0 && bakeries.every((bakery) => packed.includes(bakery))
+  const marked = stopBakeriesPacked(bakeries, packed)
   const gathered = itemKeys.length === 0 || itemKeys.every((key) => taken.includes(key))
   return marked && gathered
+}
+
+/** A packed bakery leaves the collect phase even when item keys no longer match. */
+export function stopReadyForGo(
+  bakeries: readonly string[],
+  packed: readonly string[],
+  itemKeys: readonly string[],
+  taken: readonly string[],
+) {
+  if (bakeries.length === 0 && itemKeys.length === 0) return true
+  return stopBakeriesPacked(bakeries, packed) || stopFullyCollected(bakeries, packed, itemKeys, taken)
 }

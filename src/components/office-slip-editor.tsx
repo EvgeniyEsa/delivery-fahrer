@@ -29,7 +29,7 @@ export async function OfficeSlipEditor({
       <div className="flex flex-col gap-1">
         <h2 className="text-xl font-semibold tracking-tight">Накладные</h2>
         <p className="text-sm text-muted-foreground">
-          {dotDate(period.from)} – {dotDate(period.to)}. Ноль убирает позицию из этой накладной. При вводе названия появляются товары из каталога. Клиент видит изменение, и счёт берёт уже эти числа.
+          {dotDate(period.from)} – {dotDate(period.to)}. Ноль убирает позицию из суммы. Клиент видит этот ноль красным. При вводе названия появляются товары из каталога. Счёт берёт уже эти числа.
         </p>
       </div>
       {notes.length === 0 ? (

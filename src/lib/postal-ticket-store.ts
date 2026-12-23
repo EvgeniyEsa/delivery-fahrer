@@ -4,6 +4,7 @@ import path from "node:path"
 import { previewPath } from "@/lib/data-scope"
 import { postalTicketBytesOk, postalTicketName, postalTicketSrc } from "@/lib/postal-ticket"
 import { readStoredBytes, readStoredText, writeDataText, writeStoredBytes } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 type TicketIndex = Record<string, { day: string; at: string }>
 
@@ -16,11 +17,11 @@ function indexObjectName() {
 }
 
 function localIndexPath() {
-  return path.join(process.cwd(), "data", indexObjectName())
+  return localDataPath(indexObjectName())
 }
 
 function localPhotoPath(name: string) {
-  return path.join(process.cwd(), "data", objectName(name))
+  return localDataPath(objectName(name))
 }
 
 async function readIndex(): Promise<TicketIndex> {

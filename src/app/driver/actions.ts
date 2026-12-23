@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
 import { storeBakeryNote } from "@/lib/bakery-notes"
+import { storeDeliveryProof } from "@/lib/delivery-proof"
 import { storePostalTicket } from "@/lib/postal-ticket-store"
 import { writeDriverCorrection, readDriverCorrections } from "@/lib/driver-corrections"
 import { notifyDriverCorrection, sameDriverCorrection } from "@/lib/driver-correction-notice"
@@ -14,6 +15,8 @@ import { saveDriverHome as writeDriverHome } from "@/lib/driver-home"
 import { notifyDeliveredOnDeparture } from "@/lib/delivery-whatsapp"
 import { driverPreview } from "@/lib/data-scope"
 import { listDeliveryTimes, recordDeliveryTime } from "@/lib/delivery-log"
+import { recordDeliveryReason } from "@/lib/delivery-reasons"
+import { isDeliveryReason } from "@/lib/delivery-reasons"
 import { eveningOrderKey, listEveningOrders } from "@/lib/evening-orders"
 import { archiveStandingDelivery } from "@/lib/purchase-archive"
 import { listSubscribers } from "@/lib/subscribers"
@@ -39,13 +42,22 @@ export async function deliveredStopIds(day: string, ids: string[]) {
   })
 }
 
-export async function saveStopDelivered(stopId: string, shopify: boolean, day = "", at = "") {
+export async function saveStopDelivered(stopId: string, shopify: boolean, day = "", at = "", reason = "") {
   await requireDriverSession()
   const id = stopId.trim()
   if (!id) return { ok: false as const, error: "Не указана остановка" }
 
   const saved = await recordDeliveryTime(id, at)
   if (!saved.ok) return { ok: false as const, error: saved.error }
+  const note = reason.trim()
+  if (isDeliveryReason(note)) {
+    try {
+      const noted = await recordDeliveryReason(id, note)
+      if (!noted.ok) return { ok: false as const, error: "Не удалось сохранить причину" }
+    } catch {
+      return { ok: false as const, error: "Не удалось сохранить причину" }
+    }
+  }
   if (!driverPreview()) {
     await rememberStandingPurchase(id, saved.deliveredAt)
     await rememberDriverWork(day, saved.deliveredAt)
@@ -129,6 +141,19 @@ export async function saveBakeryNote(formData: FormData) {
     revalidatePath("/bakery")
     revalidatePath("/driver")
   }
+  return saved
+}
+
+export async function saveDeliveryProof(formData: FormData) {
+  await requireDriverSession()
+  const day = String(formData.get("day") ?? "")
+  const stopId = String(formData.get("stopId") ?? "")
+  const photo = formData.get("photo")
+  if (!(photo instanceof File)) {
+    return { ok: false as const, error: "Foto konnte nicht gelesen werden" }
+  }
+  const saved = await storeDeliveryProof(day, stopId, new Uint8Array(await photo.arrayBuffer()))
+  if (saved.ok) revalidatePath("/driver")
   return saved
 }
 

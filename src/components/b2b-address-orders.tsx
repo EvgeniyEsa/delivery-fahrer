@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button"
 import { bakeriesInButtonOrder, bakeriesInLines, breadCanSlice, lineBakery, orderedBreadName } from "@/lib/delivery-bakeries"
 import { formatEuro } from "@/lib/invoice-math"
 import { OrderPrices } from "@/components/order-prices"
-import { formatOrderClock, type OrderVersion } from "@/lib/order-changes"
+import { formatOrderClock, orderChangeIsLate, type OrderVersion } from "@/lib/order-changes"
+import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
 
 type Roll = {
   id: string
@@ -41,6 +42,7 @@ export function B2bAddressOrders({
   closedMessage,
   deliveryPrice = null,
   discountPercent = 0,
+  nachbestellungLateNow = false,
   closedBakeries = [],
   closedMessages = {},
   initialBakery = "",
@@ -55,6 +57,7 @@ export function B2bAddressOrders({
   closedMessage: string
   deliveryPrice?: number | null
   discountPercent?: number
+  nachbestellungLateNow?: boolean
   closedBakeries?: string[]
   closedMessages?: Record<string, string>
   initialBakery?: string
@@ -324,6 +327,14 @@ export function B2bAddressOrders({
                 lines={lines}
                 deliveryPrice={deliveryPrice}
                 discountPercent={discountPercent}
+                gebuehr={nachbestellungGebuehr({
+                  hasLines: lines.length > 0,
+                  late:
+                    nachbestellungLateNow ||
+                    address.versions.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+                  extraDay: false,
+                  portalOrder: true,
+                })}
                 units={bakeriesInLines(
                   rolls.flatMap((roll) => {
                     const quantity = current[roll.id] ?? 0

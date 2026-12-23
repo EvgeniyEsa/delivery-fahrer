@@ -85,7 +85,7 @@ export async function saveClientSlip(formData: FormData) {
     lines.push({ name: newName, article: keptArticle(articleFromCatalog(catalog, newName)), quantity: newQuantity })
   }
 
-  const saved = await replaceRemoteEveningLines(subscriberId, day, lines)
+  const saved = await replaceRemoteEveningLines(subscriberId, day, lines, { allowEmpty: true })
   if (!saved.ok && saved.error === "empty") redirect(`${back}&saved=empty`)
   if (!saved.ok) redirect(`${back}&saved=0`)
   redirect(`${back}&saved=slip`)

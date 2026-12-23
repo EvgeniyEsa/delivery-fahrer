@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation"
 import { removeOfficePause, saveOfficePause } from "@/app/(dashboard)/subscriptions/actions"
 import { removePortalPause, savePortalPause } from "@/app/order/[token]/actions"
 import { customerCalendarCell } from "@/lib/customer-order-layout"
-import { pauseGuideDays } from "@/lib/pause-guide"
+import { pauseGuideDays, pauseGuideRange } from "@/lib/pause-guide"
 import { pauseSavedLabel, type SubscriptionPause } from "@/lib/subscription-pause"
 
 const COPY = {
@@ -138,7 +138,9 @@ export function PauseRangeCalendar({
   const tapping = guideStep === 1 ? guideFirst : guideStep === 3 ? guideLast : ""
   const ghost = new Set<string>()
   if (guideFirst && guideStep >= 2 && guideStep <= 5) ghost.add(guideFirst)
-  if (guideLast && guideStep >= 4 && guideStep <= 5) ghost.add(guideLast)
+  if (guideFirst && guideLast && guideStep >= 4 && guideStep <= 5) {
+    for (const day of pauseGuideRange(guideFirst, guideLast)) ghost.add(day)
+  }
 
   return (
     <section className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">

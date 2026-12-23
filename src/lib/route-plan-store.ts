@@ -3,8 +3,9 @@ import path from "node:path"
 
 import { parseRoutePlans, type SavedRoute } from "@/lib/route-plan"
 import { readDataText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "route-plans.json")
+const FILE = localDataPath("route-plans.json")
 
 export async function readRoutePlans(): Promise<Record<string, SavedRoute>> {
   try {

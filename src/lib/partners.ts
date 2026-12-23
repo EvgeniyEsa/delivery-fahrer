@@ -10,10 +10,11 @@ import type {
   PartnerProduct,
   SavePartnerResult,
 } from "@/lib/partner-types"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type { Partner, PartnerInput, PartnerProduct, SavePartnerResult } from "@/lib/partner-types"
 
-const LOCAL_FILE = path.join(process.cwd(), "data", "partners.json")
+const LOCAL_FILE = localDataPath("partners.json")
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 export async function listPartners(): Promise<Partner[]> {

@@ -2,6 +2,8 @@ export type CatalogProduct = {
   id: string
   name: string
   sku: string
+  // Customer price, taken as-is. For Heidbüchel this is the invoice Bruttopreis,
+  // matching the offline shop. cost is the purchase price after the baker's 35% discount.
   price: number | null
   cost: number | null
   vendor: string

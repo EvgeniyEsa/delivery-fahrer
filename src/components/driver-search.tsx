@@ -41,7 +41,7 @@ export function DriverSearch({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex flex-col gap-2">
-      <label className="relative block">
+      <label data-driver-chrome="" className="relative block">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
         <input
           value={query}
@@ -61,7 +61,7 @@ export function DriverSearch({ children }: { children: ReactNode }) {
         ) : null}
       </label>
       {needle ? (
-        <p className="text-sm text-muted-foreground">
+        <p data-driver-chrome="" className="text-sm text-muted-foreground">
           {count === 0 ? t("rollMissing") : t("rollCustomers", { count })}
         </p>
       ) : null}

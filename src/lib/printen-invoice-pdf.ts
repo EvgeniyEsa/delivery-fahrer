@@ -6,7 +6,7 @@ export async function invoiceRowsFromPdf(bytes: Uint8Array) {
   if (bytes.length < 5 || new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") {
     throw new Error("not-pdf")
   }
-  const pdf = await getDocumentProxy(bytes)
+  const pdf = await getDocumentProxy(bytes.slice())
   const extracted = await extractTextItems(pdf)
   return extracted.items.flatMap((page) => rowsFromItems(page))
 }

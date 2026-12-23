@@ -2,8 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "postal-shipments.json")
+const FILE = localDataPath("postal-shipments.json")
 
 export async function readPostalIds(): Promise<string[]> {
   const remote = await readStoredText("postal-shipments.json")

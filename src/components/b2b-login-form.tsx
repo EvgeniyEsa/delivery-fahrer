@@ -16,7 +16,7 @@ export function B2bLoginForm({ next }: { next: string }) {
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="next" value={next} />
       <label className="flex flex-col gap-1.5 text-sm">
-        E-Mail
+        E-Mail oder Name
         <Input
           name="login"
           type="text"

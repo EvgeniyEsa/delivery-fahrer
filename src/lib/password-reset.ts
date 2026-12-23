@@ -15,8 +15,9 @@ import {
 } from "@/lib/office-store"
 import { customerOrigin } from "@/lib/public-origin"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "password-resets.json")
+const FILE = localDataPath("password-resets.json")
 const OBJECT = "password-resets.json"
 const MINUTES = 30
 

@@ -9,7 +9,9 @@ import { findOfficeDriver, listOfficeDrivers } from "@/lib/office-drivers"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { todayInBerlin } from "@/lib/delivery-date"
-import { readDriverPay } from "@/lib/driver-pay"
+import { readDriverPay, readDriverPayWithFuel } from "@/lib/driver-pay"
+import { fuelPriceFromFill, lastFuelFill } from "@/lib/fuel-fill"
+import { listReceipts } from "@/lib/receipt-store"
 import { listDriverBaskets } from "@/lib/driver-basket"
 import { listProducts } from "@/lib/products"
 import { formatMeasure, formatPayEuro, perDelivery, tourCost, type BonusKind, type DriverStart, type SettledDay } from "@/lib/driver-pay-math"
@@ -85,7 +87,15 @@ async function PayBoard({
   searchParams: Promise<{ error?: string | string[] }>
 }) {
   await connection()
-  const [pay, params, today] = await Promise.all([readDriverPay(), searchParams, Promise.resolve(todayInBerlin())])
+  const [stored, pay, receipts, params, today] = await Promise.all([
+    readDriverPay(),
+    readDriverPayWithFuel(),
+    listReceipts(),
+    searchParams,
+    Promise.resolve(todayInBerlin()),
+  ])
+  const lastFill = lastFuelFill(receipts)
+  const fillPrice = lastFill ? fuelPriceFromFill(lastFill) : null
   const error = Array.isArray(params.error) ? params.error[0] : params.error
   const baskets = await driverBaskets()
 
@@ -155,13 +165,24 @@ async function PayBoard({
                 name="fuelPrice"
                 inputMode="decimal"
                 autoComplete="off"
-                defaultValue={pay.fuelPrice == null ? "" : String(pay.fuelPrice).replace(".", ",")}
+                defaultValue={stored.fuelPrice == null ? "" : String(stored.fuelPrice).replace(".", ",")}
                 placeholder="не задана"
                 className="h-11 rounded-lg border bg-background px-3 text-base tabular-nums"
               />
             </label>
             <button className={cn(buttonVariants(), "h-11")}>Сохранить цену</button>
           </form>
+          {lastFill ? (
+            <p className="text-sm text-muted-foreground">
+              Последний чек заправки: {lastFill.seller || "АЗС"}, {lastFill.date.split("-").reverse().join(".")}, {formatPayEuro(lastFill.gross)}
+              {lastFill.liters != null ? `, ${formatMeasure(lastFill.liters)} л` : ""}.
+              {fillPrice != null
+                ? ` Цена литра с этого чека ${formatPayEuro(fillPrice)}. Расход тура считается по ней.`
+                : " На чеке нет литров, поэтому цена литра пока берётся из поля выше."}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">Чека заправки ещё нет. Пока цена литра берётся из поля выше.</p>
+          )}
           <FuelDays days={pay.days} />
         </CardContent>
       </Card>

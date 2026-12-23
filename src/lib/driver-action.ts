@@ -1,4 +1,4 @@
-import { ARRIVED_METERS, hasArrived } from "./arrived.ts"
+import { ARRIVED_METERS, confirmAllowed } from "./arrived.ts"
 
 export { ARRIVED_METERS }
 
@@ -18,9 +18,28 @@ export function stopButton(input: {
   collected: boolean
   photographed: boolean
   meters: number | null
+  radius?: number
+  located?: boolean
 }): "collect" | "confirm" | "go" {
   const phase = buttonAfterCollection(input)
   if (phase === "collect") return "collect"
-  if (input.meters != null && hasArrived(input.meters)) return "confirm"
+  const located = input.located ?? input.meters != null
+  if (confirmAllowed({ meters: input.meters, radius: ARRIVED_METERS, located })) return "confirm"
   return "go"
+}
+
+export function customerStopButton(input: {
+  driving: boolean
+  collected: boolean
+  photographed: boolean
+  meters: number | null
+  radius?: number
+  located?: boolean
+}): "collect" | "confirm" | "go" {
+  // The delivery note is photographed at the bakery. After the customer goods
+  // are collected, the stop must offer Go or Confirm even if that photo flag is missing.
+  return stopButton({
+    ...input,
+    photographed: input.collected || input.photographed,
+  })
 }

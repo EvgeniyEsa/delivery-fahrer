@@ -34,6 +34,10 @@ yarn-error.log*
 .env*
 !.env.example
 
+# personal folders live beside the project
+/data
+/notes
+
 # local subscriber cards (customer data; Supabase table is preferred)
 /data/subscribers.json
 /data/partners.json
@@ -45,6 +49,7 @@ yarn-error.log*
 /data/driver-corrections.json
 /data/driver-pay.json
 /data/driver-fuel/
+/data/delivery-proofs/
 /data/evening-orders.json
 /data/purchase-archive/
 /data/bismarck-november-removed.json
@@ -52,6 +57,9 @@ yarn-error.log*
 /data/b2b-portals.json
 /data/b2b-passwords.json
 /data/office-auth.json
+/data/office-login-guard.json
+/data/office-calendar.json
+/data/purchase-links.json
 /data/desk-access.json
 /data/amazon-sp-orders.json
 /data/amazon-sp-order-items.json
@@ -65,6 +73,11 @@ yarn-error.log*
 /data/kanban.json
 /data/receipt-book.json
 /data/receipt-book/
+/data/finance-auszug.json
+/data/finance-auszug/
+/data/wichtige-elster.pfx
+/data/wichtige-passwords.enc
+/data/wichtige-passwords.json
 
 # vercel
 .vercel

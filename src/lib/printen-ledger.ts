@@ -4,10 +4,11 @@ import path from "node:path"
 import { printenDisplayName, type PrintenName } from "@/lib/printen-name-map"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 import type { LedgerEntry, LedgerKind, StockRow } from "@/lib/printen-ledger-types"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 export type { LedgerEntry, LedgerKind, StockRow }
 
-const FILE = path.join(process.cwd(), "data", "printen-ledger.json")
+const FILE = localDataPath("printen-ledger.json")
 const OBJECT = "printen-ledger.json"
 
 type Store = {

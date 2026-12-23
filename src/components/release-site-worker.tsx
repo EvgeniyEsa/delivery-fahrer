@@ -9,7 +9,6 @@ export function ReleaseSiteWorker() {
       let removed = false
       for (const registration of registrations) {
         if (new URL(registration.scope).pathname !== "/") continue
-        if (registration.active?.scriptURL.endsWith("/driver-sw.js")) continue
         await registration.unregister()
         removed = true
       }

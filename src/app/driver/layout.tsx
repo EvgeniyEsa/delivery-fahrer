@@ -3,7 +3,7 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { DriverKeep } from "@/components/driver-keep"
-import { DriverSplash } from "@/components/driver-splash"
+import { DriverShell } from "@/components/driver-shell"
 import { DriverPrefsProvider } from "@/components/driver-prefs"
 import { readDriverPrefs } from "@/lib/driver-prefs-server"
 
@@ -35,7 +35,13 @@ export const viewport: Viewport = {
 
 export default function DriverLayout({ children }: LayoutProps<"/driver">) {
   return (
-    <Suspense fallback={<DriverSplash />} >
+    <Suspense
+      fallback={
+        <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 bg-background px-4 py-5">
+          <DriverShell />
+        </main>
+      }
+    >
       <DriverFrame>{children}</DriverFrame>
     </Suspense>
   )

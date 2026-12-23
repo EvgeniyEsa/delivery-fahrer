@@ -108,7 +108,7 @@ const MONTHS: Record<string, number> = {
 
 async function parseAmazonOrderPdf(bytes: Uint8Array): Promise<AmazonFileDraft | null> {
   if (!isPdf(bytes)) return null
-  const pdf = await getDocumentProxy(bytes)
+  const pdf = await getDocumentProxy(bytes.slice())
   if (pdf.numPages < 1 || pdf.numPages > MAX_PDF_PAGES) return null
   const extracted = await extractTextItems(pdf)
   const glyphs = extracted.items.flatMap((page) =>

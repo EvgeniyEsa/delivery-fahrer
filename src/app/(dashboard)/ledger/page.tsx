@@ -2,7 +2,9 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { Suspense } from "react"
 
+import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
 import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
+import { amazonOrdersTotal } from "@/lib/amazon-sp-order-view"
 import { PrintenInvoiceImport } from "@/components/printen-invoice-import"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
 import { Button } from "@/components/ui/button"
@@ -11,8 +13,12 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { orderPrintenRows, readPrintenItemOrder } from "@/lib/printen-day-orders"
 import { omitHiddenPrinten, readHiddenPrinten } from "@/lib/printen-hidden"
 import { applyPrintenNames, readPrintenNames } from "@/lib/printen-names"
-import { ledgerStock, ledgerTotals, listLedgerEntries } from "@/lib/printen-ledger"
-import { loadPrintenProfit } from "@/lib/printen-profit"
+import { listAuszugLines } from "@/lib/finance-auszug-store"
+import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
+import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
+import { amazonSaleLines } from "@/lib/printen-profit"
+import { expandBakeryReceipts } from "@/lib/receipt-split-store"
+import { listReceipts } from "@/lib/receipt-store"
 import { printenPickup } from "@/lib/printen-pickup"
 import { listPrintenPhotoStamps } from "@/lib/printen-photos"
 import { HEIDBUCHEL_PRICES } from "@/lib/printen-prices"
@@ -58,16 +64,19 @@ export default function LedgerPage() {
 }
 
 async function LedgerWorkspace() {
-  const entries = (await listLedgerEntries())
+  const ledger = await listLedgerEntries()
+  const receipts = await expandBakeryReceipts(await listReceipts())
+  const entries = printenFinanceEntries(await listAuszugLines(), receipts)
     .map((item, index) => ({ item, index }))
     .sort((left, right) => right.item.sort.localeCompare(left.item.sort) || left.index - right.index)
     .map(({ item }) => item)
-  const totals = ledgerTotals(entries)
-  const profit = await loadPrintenProfit()
+  const totals = printenFinanceTotals(entries)
+  const amazonOrders = await loadAmazonSpOrders()
+  const amazonSales = amazonOrders.ok ? amazonOrdersTotal(amazonOrders.orders) : 0
   const itemOrder = await readPrintenItemOrder()
   const names = await readPrintenNames()
   const stock = orderPrintenRows(
-    omitHiddenPrinten(applyPrintenNames(ledgerStock(entries), names), await readHiddenPrinten()),
+    omitHiddenPrinten(applyPrintenNames(ledgerStock(ledger), names), await readHiddenPrinten()),
     itemOrder,
   )
   return (
@@ -76,9 +85,12 @@ async function LedgerWorkspace() {
       stock={stock}
       purchases={totals.purchases}
       expenses={totals.expenses}
-      sales={profit.amazonTurnover}
-      netProfit={profit.profit}
-      saleRows={profit.saleLines}
+      sales={amazonSales}
+      amazonOrders={amazonOrders.ok ? amazonOrders.orders : []}
+      receiptVatRows={receipts}
+      vatYear={printenVatYear()}
+      netProfit={printenAccountProfit(amazonSales, totals.spent)}
+      saleRows={amazonSaleLines()}
       spent={totals.spent}
       prices={HEIDBUCHEL_PRICES}
       pickup={orderPrintenRows(printenPickup(stock), itemOrder)}

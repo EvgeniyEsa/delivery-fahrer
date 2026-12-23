@@ -1,0 +1,20 @@
+---
+description: After a requested feature or fix, deploy to production and report in Slack
+alwaysApply: true
+---
+
+# Выкладка на прод и отчёт в Slack
+
+Когда пользователь просит функцию или правку, после готового изменения сразу выложи его на прод. Отдельного «запушь» не жди. Вопрос без правки кода не выкладывай.
+
+Прод — Railway, не git push на GitHub. Коммит и push в GitHub только по отдельной просьбе.
+
+```
+npx @railway/cli up --detach --service delivery-fahrer --environment production --project 1f756f54-24c6-45a1-aea5-bc627875fe49
+```
+
+Перед выкладкой убери из дерева незакрытые правки, которые в этот запрос не входили: вкладка Lieferschein, splitLandhausOrder, календарь на год в b2b-portals, Moss/Goldkörnchen/Kümmel, сломанная страница lieferscheine. Личные папки data и notes лежат рядом с проектом: `/Users/kristinaesaulko/Desktop/data` и `/Users/kristinaesaulko/Desktop/notes`. Их не заливай. Скрипт удержания: `scripts/dm-arrival-hold.sh`. Маршруты и водитель остаются на splitPrintedOrder. В сайдбар добавляй только пункт из этого запроса. После выкладки верни локальные файлы на место. Секреты, .env и файлы с персональными данными не выкладывай.
+
+Если автопроверка остановит команду, один раз повтори её с request_smart_mode_approval и точным текстом причины. Статус сборки на Railway после загрузки не опрашивай, пока пользователь не скажет, что страница сломана.
+
+После успешной или неудачной выкладки отправь короткий отчёт в Slack через SLACK_DEPLOY_WEBHOOK_URL. Адрес вебхука не печатай и не пиши в чат. В канал заказов это не отправляй. В тексте: что изменилось, без секретов и без адресов вебхуков.

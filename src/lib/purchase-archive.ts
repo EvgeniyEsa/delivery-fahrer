@@ -1,12 +1,16 @@
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 
+import { listB2bPortals } from "@/lib/b2b-portals"
 import { deliveryUnits } from "@/lib/delivery-bakeries"
 import { roundMoney } from "@/lib/invoice-math"
+import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
+import { orderChangeIsLate } from "@/lib/order-changes"
 import { listSubscribers } from "@/lib/subscribers"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const BUCKET = "purchase-archive"
-const LOCAL_ROOT = path.join(process.cwd(), "data", "purchase-archive")
+const LOCAL_ROOT = localDataPath("purchase-archive")
 
 export type PurchaseLine = {
   name: string
@@ -112,6 +116,22 @@ export async function keepPurchase(input: Omit<PurchaseRecord, "recordedAt">) {
 
 let customers: Map<string, { name: string; phone: string }> | null = null
 
+async function eveningGebuehr(
+  subscriberId: string,
+  day: string,
+  versions: StoredVersion[],
+) {
+  const [subscribers, portals] = await Promise.all([listSubscribers(), listB2bPortals()])
+  const card = subscribers.find((item) => item.id === subscriberId)
+  if (!card) return 0
+  return nachbestellungGebuehr({
+    hasLines: versions.some((version) => version.lines.length > 0),
+    late: versions.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+    extraDay: !card.deliveryDates.includes(day),
+    portalOrder: portals.some((portal) => portal.subscriberId === subscriberId),
+  })
+}
+
 async function customerOf(subscriberId: string) {
   if (!customers) {
     const rows = await listSubscribers()
@@ -138,9 +158,14 @@ export async function archiveEveningOrder(
   voided: boolean,
 ) {
   const customer = await customerOf(subscriberId)
+  const fee = await eveningGebuehr(subscriberId, day, record.versions)
+  const lastVersion = record.versions.at(-1)
   for (const version of record.versions) {
     const lines = purchaseLines(version.lines)
     if (lines.length === 0) continue
+    if (fee > 0 && version === lastVersion) {
+      lines.push({ name: "Gebühr", article: "", quantity: 1, amount: fee })
+    }
     await keepPurchase({
       sourceKey: `portal/${subscriberId}/${day}/${version.at ?? "undated"}`,
       source: "portal",

@@ -4,7 +4,7 @@ import { refresh, revalidatePath } from "next/cache"
 
 import { replaceRemoteEveningLines, type EveningLine } from "@/lib/evening-orders"
 import { readAmazonInvoiceFile } from "@/lib/amazon-invoice-file"
-import { buildInvoiceDraft, removeInvoice, saveInvoice, saveUploadedAmazonInvoice, sendMonthInvoices, updateInvoice } from "@/lib/invoices"
+import { buildInvoiceDraft, removeInvoice, saveInvoice, saveUploadedAmazonInvoice, sendMonthInvoices, setInvoiceSentMark as saveInvoiceSentMark, updateInvoice } from "@/lib/invoices"
 import { readClientMonthOrders } from "@/lib/month-orders"
 import { hasOfficeSession, requireOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
@@ -24,6 +24,7 @@ export async function createInvoice(input: {
   discountPercent: number
   customerName: string
   extras: Array<{ name: string; quantity: number; gross: string }>
+  number: string
 }) {
   await requireOfficeSession()
   const result = await saveInvoice(input)
@@ -150,12 +151,25 @@ export async function createAmazonInvoice(input: {
   customerLines?: string[]
   issuedOn?: string
   orderNumber?: string
+  number?: string
 }) {
   if (!(await canBuildInvoice())) return { ok: false as const, error: "Нужен вход." }
-  const result = await saveUploadedAmazonInvoice(input)
+  const office = await hasOfficeSession()
+  if (office && !input.number?.trim()) return { ok: false as const, error: "Укажите номер счёта." }
+  const result = await saveUploadedAmazonInvoice(office ? input : { ...input, number: undefined })
   if (result.ok) {
     revalidatePath("/invoices")
     revalidatePath("/printen/rechnung")
+    refresh()
+  }
+  return result
+}
+
+export async function setInvoiceSentMark(id: string, sent: boolean) {
+  await requireOfficeSession()
+  const result = await saveInvoiceSentMark(id, sent)
+  if (result.ok) {
+    revalidatePath("/invoices")
     refresh()
   }
   return result

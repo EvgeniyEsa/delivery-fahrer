@@ -2,6 +2,7 @@
 
 import { useRef, type ComponentProps, type PointerEvent } from "react"
 
+import { placeDriverFitPeek } from "@/lib/driver-fit-peek"
 import { DRIVER_SCROLL, driverScrollTarget, goScroll } from "@/lib/driver-scroll"
 import { rememberScreen } from "@/lib/tour-device"
 
@@ -84,6 +85,16 @@ export function revealStop(card: HTMLDetailsElement) {
   let frames = 0
   const place = () => {
     if (pinLock !== id) return
+    const fit = card.closest("[data-driver-fit]")
+    if (fit instanceof HTMLElement) {
+      placeDriverFitPeek(fit)
+      return
+    }
+    if (card.closest("[data-driver-stop-stack]") && frames < 36) {
+      frames += 1
+      requestAnimationFrame(place)
+      return
+    }
     const go = card.querySelector<HTMLElement>("[data-go]")
     const confirm = card.querySelector<HTMLElement>("[data-confirm]")
     const kind = driverScrollTarget(Boolean(go), Boolean(confirm))

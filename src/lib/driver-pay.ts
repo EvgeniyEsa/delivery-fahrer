@@ -23,9 +23,12 @@ import { driverBonusesOpen } from "@/lib/driver-calendar"
 import { readDriverDays } from "@/lib/driver-days"
 import { punctualPoints } from "@/lib/driver-morning"
 import { nextDriverSpan, type DriverSpan } from "@/lib/driver-time"
+import { fuelPriceFromFill, lastFuelFill } from "@/lib/fuel-fill"
+import { listReceipts } from "@/lib/receipt-store"
 import { readDataText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "driver-pay.json")
+const FILE = localDataPath("driver-pay.json")
 const KINDS = new Set<BonusKind>(["money", "massage", "car"])
 
 export async function readDriverPay(): Promise<DriverPay> {
@@ -36,11 +39,24 @@ export async function readDriverPay(): Promise<DriverPay> {
   }
 }
 
+export async function readDriverPayWithFuel(): Promise<DriverPay> {
+  const pay = await readDriverPay()
+  try {
+    const fill = lastFuelFill(await listReceipts())
+    const price = fill ? fuelPriceFromFill(fill) : null
+    if (price != null) return { ...pay, fuelPrice: price }
+  } catch {
+    return pay
+  }
+  return pay
+}
+
 export async function rememberDriverDay(day: string, input: ShiftClose) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
   if (!Number.isInteger(input.minutes) || input.minutes < 0 || input.minutes > 1440) return false
   if (!Number.isFinite(input.earned) || input.earned < 0 || input.earned > 100000) return false
   const pay = await readDriverPay()
+  const priced = await readDriverPayWithFuel()
   if (pay.days[day]) return true
   const meterStart = parseMeasure(input.meterStart, METER_MAX)
   const meterEnd = parseMeasure(input.meterEnd, METER_MAX)
@@ -61,7 +77,7 @@ export async function rememberDriverDay(day: string, input: ShiftClose) {
     per100,
     liters,
     wage,
-    fuelEuro: liters == null ? null : fuelEuroFor(liters, pay.fuelPrice),
+    fuelEuro: liters == null ? null : fuelEuroFor(liters, priced.fuelPrice),
     deliveries,
     photo: await fuelPhotoExists(day),
     tips: roundTips(input.tips),

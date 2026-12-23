@@ -27,6 +27,10 @@ export function insertAfterNearest<T extends { latitude: number; longitude: numb
   return next
 }
 
+export function routeNeedsRoadMeasure(geometryLength: number, roadRoute: boolean) {
+  return !roadRoute || geometryLength <= 1
+}
+
 export function parseRoutePlans(value: unknown): Record<string, SavedRoute> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {}
   const plans: Record<string, SavedRoute> = {}

@@ -3,8 +3,9 @@ import path from "node:path"
 
 import { documentFile } from "@/lib/printen-expense-file"
 import { readStoredBytes, writeStoredBytes } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const DIR = path.join(process.cwd(), "data", "printen-documents")
+const DIR = localDataPath("printen-documents")
 const MAX_BYTES = 8 * 1024 * 1024
 
 export function printenDocumentId(id: string) {

@@ -3,8 +3,9 @@ import path from "node:path"
 
 import { geocodeAddress } from "@/lib/geocode"
 import { readDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "driver.json")
+const FILE = localDataPath("driver.json")
 
 export type DriverHome = {
   name: string

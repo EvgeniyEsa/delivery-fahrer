@@ -1,0 +1,14 @@
+---
+description: Finanzbericht columns, banks and receipt uploads
+alwaysApply: true
+---
+
+# Finanzbericht: три колонки
+
+В Finanzbericht три колонки, и каждую нельзя смешивать с другой.
+
+- Brötli: банки Commerzbank и PayPal, чеки доставки булочек Brötli.
+- Gartenarbeit: банк First Bank, чеки садовых работ. Приватные покупки отсекаются отметкой «приват» и в налог Gartenarbeit не входят.
+- Brötli Printen: банк Revolut, чеки пряников.
+
+В каждой колонке под загрузкой выписки Kontoauszug стоит своя зона загрузки чеков. Чеки не собираются в одно общее место на всю страницу.

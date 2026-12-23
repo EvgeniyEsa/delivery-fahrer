@@ -5,8 +5,9 @@ import { listDeliveryTimes } from "@/lib/delivery-log"
 import { listDriverStops, type DriverStop } from "@/lib/driver-stops"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 import { sendWhatsAppTemplate, whatsappReady } from "@/lib/whatsapp"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "whatsapp-sent.json")
+const FILE = localDataPath("whatsapp-sent.json")
 const OBJECT = "whatsapp-sent.json"
 
 const DONE_TEMPLATE = () => process.env.WHATSAPP_TEMPLATE_DONE?.trim() || "broetli_angekommen"
@@ -65,7 +66,7 @@ async function sendOnce(day: string, stop: DriverStop, kind: "next" | "done", te
 }
 
 function isCustomer(stop: DriverStop) {
-  return !stop.id.startsWith("pick:") && !stop.id.startsWith("self:")
+  return !stop.id.startsWith("pick:") && !stop.id.startsWith("self:") && !stop.id.startsWith("taras:")
 }
 
 function dayFromStop(stopId: string) {

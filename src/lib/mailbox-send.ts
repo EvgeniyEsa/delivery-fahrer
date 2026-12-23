@@ -41,6 +41,11 @@ export async function deliverViaSubmission(
       subject: draft.subject,
       text: draft.body,
       ...mailCopyFields(draft),
+      attachments: (draft.attachments ?? []).map((file) => ({
+        filename: file.filename,
+        content: Buffer.from(file.bytes),
+        contentType: file.contentType,
+      })),
     })
     return { ok: true }
   } catch (error) {

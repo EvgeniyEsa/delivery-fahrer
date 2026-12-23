@@ -2,12 +2,40 @@
 
 import { useEffect } from "react"
 
-const CACHE = "driver-tour-v6"
+import { holdDriverScreen, releaseDriverScreen, type DriverWakeLock } from "@/lib/driver-wake"
+
+const CACHE = "driver-tour-v41"
 const SHELL = "/driver"
 
 export function DriverKeep() {
   useEffect(() => {
     void keepDriverOnPhone()
+  }, [])
+  useEffect(() => {
+    let lock: DriverWakeLock | null = null
+    let stopped = false
+
+    async function hold() {
+      if (stopped || document.visibilityState !== "visible") return
+      const next = await holdDriverScreen(navigator)
+      if (stopped) {
+        await releaseDriverScreen(next)
+        return
+      }
+      lock = next
+    }
+
+    function onVisible() {
+      if (document.visibilityState === "visible") void hold()
+    }
+
+    void hold()
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      stopped = true
+      document.removeEventListener("visibilitychange", onVisible)
+      void releaseDriverScreen(lock)
+    }
   }, [])
   return null
 }
@@ -15,13 +43,17 @@ export function DriverKeep() {
 async function keepDriverOnPhone() {
   if (!("serviceWorker" in navigator) || !("caches" in window)) return
   try {
-    await navigator.serviceWorker.register("/driver-sw.js")
     const registrations = await navigator.serviceWorker.getRegistrations()
     await Promise.all(
       registrations
-        .filter((registration) => registration.active?.scriptURL.endsWith("/driver/sw.js"))
+        .filter((registration) => {
+          const script = registration.active?.scriptURL ?? ""
+          const scope = new URL(registration.scope).pathname
+          return script.endsWith("/driver/sw.js") || (script.endsWith("/driver-sw.js") && scope === "/")
+        })
         .map((registration) => registration.unregister()),
     )
+    await navigator.serviceWorker.register("/driver-sw.js", { scope: "/driver" })
   } catch {
     // The page still stores itself below.
   }

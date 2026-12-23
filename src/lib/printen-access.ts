@@ -3,8 +3,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { readStoredText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "printen-access.json")
+const FILE = localDataPath("printen-access.json")
 const OBJECT = "printen-access.json"
 
 export type PrintenAccess = {

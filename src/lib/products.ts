@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js"
 
+import { kockartzPurchaseCost } from "@/lib/kockartz-purchase-cost"
 import type { CatalogProduct, ProductUpdate } from "@/lib/product-types"
 
 const BUCKET = "catalog"
@@ -113,7 +114,11 @@ export async function updateProduct(
 
 export async function listProducts(): Promise<CatalogProduct[]> {
   const parsed = await readRows()
-  return parsed.flatMap(readProduct).sort(compareProducts)
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date())
+  return parsed
+    .flatMap(readProduct)
+    .map((product) => ({ ...product, cost: kockartzPurchaseCost(product, today) }))
+    .sort(compareProducts)
 }
 
 function readProduct(item: unknown): CatalogProduct[] {

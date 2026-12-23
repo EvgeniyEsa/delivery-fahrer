@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { ARRIVED_METERS, buttonAfterCollection, stopButton } from "./driver-action.ts"
+import { ARRIVED_METERS, buttonAfterCollection, customerStopButton, stopButton } from "./driver-action.ts"
 
 describe("button after the goods are collected", () => {
   it("keeps Ware abholen before the goods are marked", () => {
@@ -50,15 +50,19 @@ describe("button after the goods are collected", () => {
     assert.equal(buttonAfterCollection.length, 1)
   })
 
-  it("keeps the arrival circle at 30 meters", () => {
-    assert.equal(ARRIVED_METERS, 30)
+  it("keeps the default arrival circle at 40 meters", () => {
+    assert.equal(ARRIVED_METERS, 40)
   })
 
-  it("shows Bestätigen within 30 meters on the first stop instead of Go", () => {
+  it("shows Bestätigen inside 40 meters and Go outside it", () => {
     const first = { driving: true, collected: true, photographed: true }
-    assert.equal(stopButton({ ...first, meters: 29 }), "confirm")
-    assert.equal(stopButton({ ...first, meters: 30 }), "confirm")
-    assert.equal(stopButton({ ...first, meters: 31 }), "go")
+    assert.equal(stopButton({ ...first, meters: 39 }), "confirm")
+    assert.equal(stopButton({ ...first, meters: 40 }), "confirm")
+    assert.equal(stopButton({ ...first, meters: 41 }), "go")
+    assert.equal(stopButton({ ...first, meters: 40, radius: 50 }), "confirm")
+    assert.equal(stopButton({ ...first, meters: 41, radius: 30 }), "go")
+    assert.equal(stopButton({ ...first, meters: 40, radius: 50, located: false }), "go")
+    assert.equal(stopButton({ ...first, meters: null, radius: 50 }), "go")
   })
 
   it("shows Ware abgeholt on the first stop until the delivery note photo, even at the door", () => {
@@ -69,6 +73,54 @@ describe("button after the goods are collected", () => {
     assert.equal(
       stopButton({ driving: true, collected: false, photographed: false, meters: null }),
       "collect",
+    )
+  })
+
+  it("shows Go after every item at a customer stop is collected", () => {
+    assert.equal(
+      customerStopButton({ driving: true, collected: true, photographed: false, meters: 80 }),
+      "go",
+    )
+    assert.equal(
+      customerStopButton({ driving: false, collected: true, photographed: false, meters: null }),
+      "go",
+    )
+  })
+
+  it("lets the driver confirm at the door after collection, and keeps collect before that", () => {
+    assert.equal(
+      customerStopButton({ driving: true, collected: true, photographed: false, meters: 10 }),
+      "confirm",
+    )
+    assert.equal(
+      customerStopButton({ driving: true, collected: false, photographed: false, meters: 10 }),
+      "collect",
+    )
+    assert.equal(
+      customerStopButton({ driving: true, collected: false, photographed: false, meters: 80 }),
+      "collect",
+    )
+  })
+
+  it("lets a B2C shop stop and a B2B subscription confirm only inside 40 meters", () => {
+    assert.equal(
+      customerStopButton({ driving: true, collected: true, photographed: false, meters: 45, radius: 50 }),
+      "go",
+    )
+    assert.equal(
+      customerStopButton({ driving: false, collected: true, photographed: true, meters: 40, radius: 40 }),
+      "confirm",
+    )
+    assert.equal(
+      customerStopButton({
+        driving: true,
+        collected: true,
+        photographed: false,
+        meters: 12,
+        radius: 50,
+        located: false,
+      }),
+      "go",
     )
   })
 })

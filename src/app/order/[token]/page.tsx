@@ -17,9 +17,10 @@ import { lineBakery, ORDER_BAKERIES } from "@/lib/delivery-bakeries"
 import { blockedOrderDays, readClosureStore } from "@/lib/bakery-closures"
 import { readDriverCorrections, slipChanges } from "@/lib/driver-corrections"
 import { daysInPauses, dayIsPaused } from "@/lib/subscription-pause"
-import { LANDHAUS_SUBSCRIBER_ID, splitPrintedOrder } from "@/lib/order-changes"
+import { LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate, splitPrintedOrder } from "@/lib/order-changes"
 import { subscriptionStopId } from "@/lib/route-stops"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { invoiceRecipientName, readClientBilling } from "@/lib/client-billing"
 import { customerOrderShell } from "@/lib/customer-order-layout"
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import {
@@ -158,6 +159,9 @@ async function OrderBody({
       <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm text-muted-foreground">{portal.bakery} · Bestellung</p>
           <h1 className="break-words text-2xl font-semibold tracking-tight">{subscriber.name}</h1>
+          <p className="text-sm text-muted-foreground">
+            Rechnung an {invoiceRecipientName(subscriber.name, await readClientBilling(subscriber.id))}
+          </p>
           <p className="break-words text-lg">{formatPortalDay(day)}</p>
           <p className="text-sm text-muted-foreground">
             {viewingNote
@@ -227,6 +231,7 @@ async function OrderBody({
             rolls={orderRolls}
             deliveryPrice={subscriber.deliveryPrice}
             discountPercent={subscriber.discountPercent ?? 0}
+            nachbestellungLateNow={orderChangeIsLate(day, new Date().toISOString())}
             closedBakeries={closedBakeries}
             closedMessages={closedMessages}
             initialBakery={portal.bakery}
@@ -266,6 +271,9 @@ async function OrderBody({
         rolls={orderRolls}
         deliveryPrice={subscriber.deliveryPrice}
         discountPercent={subscriber.discountPercent ?? 0}
+        standingDelivery={subscriber.deliveryDates.includes(day)}
+        portalOrder
+        nachbestellungLateNow={orderChangeIsLate(day, new Date().toISOString())}
         closedBakeries={closedBakeries}
         closedMessages={closedMessages}
         initialBakery={portal.bakery}

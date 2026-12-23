@@ -1,6 +1,6 @@
 "use server"
 
-import { KANBAN_COLUMNS, type KanbanColumnId } from "@/lib/kanban"
+import { KANBAN_COLUMNS, readKanbanColor, type KanbanColumnId } from "@/lib/kanban"
 import { loadSharedKanban, updateSharedKanban } from "@/lib/kanban-file"
 import { requireOfficeSession } from "@/lib/office-session"
 
@@ -13,7 +13,7 @@ function cleanId(value: unknown) {
 
 function cleanTitle(value: unknown) {
   if (typeof value !== "string") return ""
-  return value.trim().slice(0, 400)
+  return value.trim().slice(0, 2000)
 }
 
 function cleanColumn(value: unknown): KanbanColumnId | null {
@@ -22,9 +22,14 @@ function cleanColumn(value: unknown): KanbanColumnId | null {
   return column ? column.id : null
 }
 
-export async function addKanbanCard(id: string, title: string) {
+export async function addKanbanCard(id: string, title: string, color = "") {
   await requireOfficeSession()
-  return updateSharedKanban({ kind: "add", id: cleanId(id), title: cleanTitle(title) })
+  return updateSharedKanban({ kind: "add", id: cleanId(id), title: cleanTitle(title), color: readKanbanColor(color) })
+}
+
+export async function editKanbanCard(cardId: string, title: string, color = "") {
+  await requireOfficeSession()
+  return updateSharedKanban({ kind: "edit", cardId: cleanId(cardId), title: cleanTitle(title), color: readKanbanColor(color) })
 }
 
 export async function moveKanbanCard(cardId: string, to: string, index: number) {

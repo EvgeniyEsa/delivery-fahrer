@@ -1,4 +1,4 @@
-const CACHE = "driver-tour-v6"
+const CACHE = "driver-tour-v41"
 const SHELL = "/driver"
 
 self.addEventListener("install", (event) => {
@@ -43,9 +43,7 @@ self.addEventListener("fetch", (event) => {
   const navigation = request.mode === "navigate" || request.destination === "document"
   if (navigation && !driverPath(url.pathname)) return
   if (navigation) {
-    event.respondWith(
-      Promise.race([safeDocument(request, url), sleep(6000).then(() => offlinePage())]).catch(() => offlinePage()),
-    )
+    event.respondWith(safeDocument(request, url).catch(() => offlinePage()))
     return
   }
   if (!assetPath(url.pathname)) return
@@ -64,8 +62,8 @@ async function safeDocument(request, url) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
   const flight = load(request, cache, url, true)
-  const quick = await Promise.race([flight, sleep(cached ? 5500 : 4000)])
-  if (quick && quick.ok) return quick
+  const fresh = await flight
+  if (fresh && fresh.ok) return fresh
   if (cached) return cached
   if (driverPath(url.pathname) && cache) {
     const shell = await cache.match(SHELL).catch(() => undefined)
@@ -156,8 +154,12 @@ function offlinePage() {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Водитель</title>
 </head>
-<body style="margin:0;background:#3c3f46;color:#fff;font-family:sans-serif;display:flex;min-height:100dvh;align-items:center;justify-content:center;padding:24px">
-<p style="font-size:1.25rem;line-height:1.4;text-align:center">Маршрут на телефоне.<br><br>Die Tour ist auf dem Telefon.<br><br><a href="/driver" style="color:#fff">Открыть</a></p>
+<body style="margin:0;background:#fafafa;color:#18181b;font-family:sans-serif;padding:24px">
+<p style="font-size:0.95rem;color:#71717a;margin:0 0 12px">Загрузка тура</p>
+<div style="height:64px;border-radius:12px;background:#fff;border:1px solid #e4e4e7;margin-bottom:8px"></div>
+<div style="height:64px;border-radius:12px;background:#f4f4f5;margin-bottom:8px"></div>
+<div style="height:64px;border-radius:12px;background:#fff;border:1px solid #e4e4e7;margin-bottom:16px"></div>
+<p style="font-size:1.05rem;line-height:1.4">Маршрут на телефоне.<br><br>Die Tour ist auf dem Telefon.<br><br><a href="/driver" style="color:#18181b">Открыть</a></p>
 </body></html>`
   return new Response(html, {
     status: 200,

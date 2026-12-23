@@ -3,8 +3,9 @@ import path from "node:path"
 
 import { previewName } from "@/lib/data-scope"
 import { readDataText, writeDataText } from "@/lib/stored-json"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "driver-corrections.json")
+const FILE = localDataPath("driver-corrections.json")
 
 export type DriverCorrection = {
   quantity: number
@@ -137,7 +138,7 @@ export async function writeDriverCorrection(
 
   const body = `${JSON.stringify(store)}\n`
   let localOk = false
-  const localFile = path.join(process.cwd(), "data", correctionsName())
+  const localFile = localDataPath(correctionsName())
   try {
     await mkdir(path.dirname(localFile), { recursive: true })
     await writeFile(localFile, body)

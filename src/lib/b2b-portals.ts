@@ -2,19 +2,22 @@ import path from "node:path"
 
 import { addDays, todayInBerlin } from "@/lib/delivery-date"
 import { closedBakeriesOn, readClosureStore } from "@/lib/bakery-closures"
-import { eveningOrderKey, listEveningOrderRecords, currentEveningLines, type EveningLine } from "@/lib/evening-orders"
+import { eveningOrderKey, listEveningOrderRecords, currentEveningLines, deliveryDayLines, type EveningLine } from "@/lib/evening-orders"
+import { slipCorrectedToZero, zeroedSlipLines } from "@/lib/corrected-slip"
 import { mossNextDeliveryDay, mossOrderDeadline } from "@/lib/moss-orders"
 import { clientOrderStillOpen, diffOrderLines, type ClientBakery } from "@/lib/order-changes"
 import { breadCanSlice, lineBakery, lineMatchesRoll, ORDER_BAKERIES } from "@/lib/delivery-bakeries"
 import { nameLoginAllowed } from "@/lib/b2b-name-login"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
 import { portalGroupOrder } from "@/lib/portal-groups"
+import { catalogCustomerPrice } from "@/lib/b2c-price"
 import { listProducts } from "@/lib/products"
 import { readDataText } from "@/lib/stored-json"
 import { listSubscribers } from "@/lib/subscribers"
 import { dayIsPaused, mergePauses } from "@/lib/subscription-pause"
+import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
-const FILE = path.join(process.cwd(), "data", "b2b-portals.json")
+const FILE = localDataPath("b2b-portals.json")
 
 export type PortalBakery = "Heidbüchel" | "Kockartz" | "Moss"
 
@@ -343,13 +346,13 @@ function dayOrderFrom(
   const standing = cards
     .filter((card) => card.deliveryDates.includes(day))
     .sort((left, right) => left.deliveryDates.length - right.deliveryDates.length)
-  const changed = cards.filter(
-    (card) => currentEveningLines(orders.get(eveningOrderKey(card.id, day))).length > 0,
-  )
+  const changed = cards.filter((card) => orders.has(eveningOrderKey(card.id, day)))
   const owner = standing.find((card) => changed.includes(card)) ?? changed[0] ?? standing[0] ?? null
   const record = owner ? orders.get(eveningOrderKey(owner.id, day)) : undefined
-  const evening = currentEveningLines(record)
-  const lines = evening.length > 0 ? evening : standingLines(owner?.products ?? [])
+  const lines = deliveryDayLines(
+    record ? currentEveningLines(record) : undefined,
+    standingLines(owner?.products ?? []),
+  )
   return {
     subscriberId: owner?.id ?? fallbackId,
     lines,
@@ -416,21 +419,27 @@ export async function portalLieferscheine(subscriberId: string) {
       for (const [key, record] of orders) {
         if (!key.startsWith(prefix)) continue
         const day = key.slice(prefix.length)
-        if (/^\d{4}-\d{2}-\d{2}$/.test(day) && currentEveningLines(record).length > 0 && !dayIsPaused(card.pauses, day)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+        const cleared = slipCorrectedToZero(orderVersions(record))
+        if (cleared || (currentEveningLines(record).length > 0 && !dayIsPaused(card.pauses, day))) {
           days.add(day)
         }
       }
     }
     return [...days].flatMap((day) => {
       const order = dayOrderFrom(cards, orders, day, cards[0]?.id ?? subscriberId)
-      if (order.lines.length === 0) return []
+      const cleared = slipCorrectedToZero(order.versions)
+      if (order.lines.length === 0 && !cleared) return []
       const owner = cards.find((card) => card.id === order.subscriberId)
+      const lines = cleared
+        ? zeroedSlipLines(order.versions).map((line) => ({ name: line.name, article: "", quantity: 0 }))
+        : order.lines
       return [
         {
           day,
           subscriberId: order.subscriberId,
           address: owner?.address ?? "",
-          lines: order.lines,
+          lines,
           versions:
             order.versions.length > 0
               ? order.versions
@@ -552,7 +561,7 @@ function portalProduct(
     name,
     image: product.image,
     group,
-    price: typeof product.price === "number" ? product.price : null,
+    price: catalogCustomerPrice(product.price),
     bakery,
   }
 }

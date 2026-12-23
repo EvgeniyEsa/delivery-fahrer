@@ -1,29 +1,37 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 
 import { loadMonthOrders, saveMonthOrders } from "@/app/(dashboard)/invoices/actions"
 import { ProductNameField } from "@/components/product-name-field"
 import { Button } from "@/components/ui/button"
+import { extendMonthOrderPeriod, mergeMonthOrderDays, monthOrderDayOpen } from "@/lib/month-order-day"
+import { monthOrderSummarySheet, type MonthOrderSheetChange } from "@/lib/month-order-sheet"
 import type { MonthOrderColumn, MonthOrderDay, MonthOrderSubscriber } from "@/lib/month-orders"
+import { buildSummaryPdf } from "@/lib/note-pdf"
 
 type Column = MonthOrderColumn
 
 export function MonthOrderTable({
   clientKey,
+  customer,
   from,
   to,
   enabled,
   onSaved,
+  onPeriodChange,
 }: {
   clientKey: string
+  customer: string
   from: string
   to: string
   enabled: boolean
   onSaved: () => void
+  onPeriodChange?: (from: string, to: string) => void
 }) {
   const [columns, setColumns] = useState<Column[]>([])
   const [days, setDays] = useState<MonthOrderDay[]>([])
+  const [changes, setChanges] = useState<MonthOrderSheetChange[]>([])
   const [subscribers, setSubscribers] = useState<MonthOrderSubscriber[]>([])
   const [addedDay, setAddedDay] = useState("")
   const [addedSubscriber, setAddedSubscriber] = useState("")
@@ -35,10 +43,18 @@ export function MonthOrderTable({
   const [problem, setProblem] = useState("")
   const [loading, setLoading] = useState(false)
   const [pending, startTransition] = useTransition()
+  const daysRef = useRef<MonthOrderDay[]>([])
+  const keepLocal = useRef(false)
+
+  useEffect(() => {
+    daysRef.current = days
+  }, [days, daysRef])
 
   useEffect(() => {
     if (!enabled || !clientKey || !from || !to) return
     let cancel = false
+    const local = keepLocal.current ? daysRef.current : []
+    keepLocal.current = false
     setLoading(true)
     setMessage("")
     setProblem("")
@@ -48,14 +64,17 @@ export function MonthOrderTable({
       if (!result.ok) {
         setColumns([])
         setDays([])
+        setChanges([])
         setSubscribers([])
         setBaseline({})
         setSuggestions([])
         setProblem(result.error)
         return
       }
+      const nextDays = mergeMonthOrderDays(result.table.days, local)
       setColumns(result.table.columns)
-      setDays(result.table.days)
+      setDays(nextDays)
+      setChanges(result.table.changes)
       setSubscribers(result.table.subscribers)
       setAddedSubscriber(result.table.subscribers.length === 1 ? result.table.subscribers[0].id : "")
       setBaseline(Object.fromEntries(result.table.days.map((day) => [dayKey(day), { ...day.quantities }])))
@@ -65,7 +84,7 @@ export function MonthOrderTable({
     return () => {
       cancel = true
     }
-  }, [enabled, clientKey, from, to])
+  }, [enabled, clientKey, from, to, daysRef, keepLocal])
 
   const shownColumns = columns
   const severalAddresses = new Set(days.map((day) => day.address)).size > 1
@@ -84,12 +103,8 @@ export function MonthOrderTable({
   function addDay() {
     const date = addedDay
     const subscriberId = subscribers.length === 1 ? subscribers[0].id : addedSubscriber
-    if (!date) {
+    if (!monthOrderDayOpen(date)) {
       setProblem("Выберите дату.")
-      return
-    }
-    if (date < from || date > to) {
-      setProblem("Дата вне выбранного периода.")
       return
     }
     if (!subscriberId) {
@@ -101,15 +116,20 @@ export function MonthOrderTable({
       return
     }
     const address = subscribers.find((subscriber) => subscriber.id === subscriberId)?.address ?? ""
-    setDays((current) =>
-      [...current, { subscriberId, day: date, address, quantities: {} }].sort(
-        (left, right) => left.day.localeCompare(right.day) || left.address.localeCompare(right.address, "de"),
-      ),
+    const nextDays = [...days, { subscriberId, day: date, address, quantities: {} }].sort(
+      (left, right) => left.day.localeCompare(right.day) || left.address.localeCompare(right.address, "de"),
     )
+    daysRef.current = nextDays
+    setDays(nextDays)
     setBaseline((current) => ({ ...current, [`${subscriberId}|${date}`]: {} }))
     setAddedDay("")
     setProblem("")
     setMessage("")
+    const next = extendMonthOrderPeriod(from, to, date)
+    if (next.from !== from || next.to !== to) {
+      keepLocal.current = true
+      onPeriodChange?.(next.from, next.to)
+    }
   }
 
   function addColumn() {
@@ -156,13 +176,33 @@ export function MonthOrderTable({
     })
   }
 
+  function download() {
+    const sheet = monthOrderSummarySheet({ customer, from, to, columns, days, changes })
+    const bytes = buildSummaryPdf(sheet)
+    const file = new Blob([new Uint8Array(bytes)], { type: "application/pdf" })
+    const url = URL.createObjectURL(file)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `Zusammenfassung ${formatDay(from).replaceAll(".", "-")}-${formatDay(to).replaceAll(".", "-")}.pdf`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
   return (
     <section className="flex flex-col gap-3 print:hidden">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold tracking-tight">Заказы по датам</h2>
-        <p className="text-sm text-muted-foreground">
-          {formatDay(from)} – {formatDay(to)}. Ноль убирает позицию из этого дня. Доставка в счёте считается отдельно.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-tight">Zusammenfassung</h2>
+          <p className="text-sm font-medium">
+            {formatDay(from)} – {formatDay(to)}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Ноль убирает позицию из этого дня. Доставка в счёте считается отдельно.
+          </p>
+        </div>
+        <Button type="button" variant="outline" disabled={loading || days.length === 0} onClick={download}>
+          Скачать
+        </Button>
       </div>
       {loading ? <p className="text-sm text-muted-foreground">Открываем заказы…</p> : null}
       {subscribers.length > 0 ? (
@@ -188,8 +228,6 @@ export function MonthOrderTable({
             Дата
             <input
               type="date"
-              min={from}
-              max={to}
               value={addedDay}
               onChange={(event) => setAddedDay(event.target.value)}
               className="h-9 rounded-lg border border-input bg-transparent px-2"

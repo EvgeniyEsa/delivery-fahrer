@@ -5,4 +5,5 @@ export function productSearchKey(value: string) {
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .replace(/[^a-z0-9]+/g, "")
+    .replaceAll("nussschlingen", "nusschlingen")
 }

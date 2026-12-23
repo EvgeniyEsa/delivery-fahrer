@@ -8,6 +8,7 @@ import { enqueueNoteUpload, sendStagedNote } from "@/lib/bakery-note-send"
 import { useBakeryPhotographed, useBakeryPickupReady, useOpenUnpackedStop } from "@/components/collected-goods"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"
 import { useDriverPhrase } from "@/components/driver-prefs"
+import { NotePhoto } from "@/components/note-photo"
 import { formatDriverTime } from "@/lib/delivery-date"
 import { buttonVariants } from "@/components/ui/button"
 import type { BakeryNote } from "@/lib/bakery-notes"
@@ -178,20 +179,14 @@ export function BakeryNoteCamera({
         {photos.length > 0 ? (
           <div className="mt-2 flex items-start gap-2 overflow-x-auto">
             {photos.map((note) => (
-              <a
+              <NotePhoto
                 key={note.localId ?? note.src}
-                href={note.src}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block w-24 shrink-0"
-              >
-                <img
-                  src={note.src}
-                  alt={`${t("deliveryNote")} ${formatDriverTime(note.takenAt, locale)}`}
-                  className="h-24 w-24 rounded-md object-cover ring-1 ring-black/10"
-                />
-                <span className="mt-1 block text-xs leading-tight">{formatDriverTime(note.takenAt, locale)}</span>
-              </a>
+                src={note.src}
+                alt={`${t("deliveryNote")} ${formatDriverTime(note.takenAt, locale)}`}
+                caption={formatDriverTime(note.takenAt, locale)}
+                closeLabel={t("homeClose")}
+                imageClassName="h-24 w-24 rounded-md object-cover ring-1 ring-black/10"
+              />
             ))}
             {bakery === "Kockartz" ? (
               <button
