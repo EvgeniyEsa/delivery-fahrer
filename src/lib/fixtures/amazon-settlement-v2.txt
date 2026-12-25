@@ -1,7 +1,7 @@
 settlement-id	settlement-start-date	settlement-end-date	deposit-date	total-amount	currency	transaction-type	order-id	merchant-order-id	adjustment-id	shipment-id	marketplace-name	amount-type	amount-description	amount	fulfillment-id	posted-date	posted-date-time	order-item-code	merchant-order-item-id	merchant-adjustment-item-id	sku	quantity-purchased	promotion-id
 28339276902	28.11.2026 22:14:08 UTC	12.12.2026 22:14:09 UTC	14.12.2026 22:14:09 UTC	2985,69	EUR																		
-28339276902						Order	000-0000000-0000001			SHIP1	Amazon.de	ItemPrice	Principal	14,76	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
-28339276902						Order	000-0000000-0000001			SHIP1	Amazon.de	ItemFees	Commission	-2,63	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
-28339276902						Order	000-0000000-0000001			SHIP1	Amazon.de	ItemFees	ShippingHB	-1,49	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
+28339276902						Order				SHIP1	Amazon.de	ItemPrice	Principal	14,76	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
+28339276902						Order				SHIP1	Amazon.de	ItemFees	Commission	-2,63	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
+28339276902						Order				SHIP1	Amazon.de	ItemFees	ShippingHB	-1,49	MFN	28.11.2026	28.11.2026 23:07:45 UTC	1			PRINTEN-BOX	1	
 28339276902						ServiceFee					Amazon.de	Cost of Advertising	TransactionTotalAmount	-58,71		02.12.2026	02.12.2026 12:13:03 UTC						
 28339276902						other-transaction					Amazon.de	other-transaction	Inbound Transportation Fee	-4,53		11.12.2026	11.12.2026 07:54:28 UTC						

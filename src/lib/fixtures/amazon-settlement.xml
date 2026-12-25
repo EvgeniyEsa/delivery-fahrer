@@ -11,7 +11,7 @@
         <DepositDate>2026-12-14T22:14:09+00:00</DepositDate>
       </SettlementData>
       <Order>
-        <AmazonOrderID>000-0000000-0000001</AmazonOrderID>
+        <AmazonOrderID></AmazonOrderID>
         <Fulfillment>
           <Item>
             <SKU>PRINTEN-BOX</SKU>

@@ -54,7 +54,7 @@ describe("Amazon Datumsbereichsbericht Transaktion CSV", () => {
       [
         '"Datum","Transaktionsstatus","Transaktionstyp","Transaktionsnummer","Produktdetails","Artikelpreise gesamt","Gesamtsumme der Aktionsrabatte","Amazon-Gebühren","Andere","Summe (EUR)"',
         '"2.12.2026","Veröffentlicht","Service-Gebühren","---","Werbekosten","0","0","-58.71","0","-58.71"',
-        '"3.12.2026","Veröffentlicht","Bezahlung der Bestellung","000-0000000-0000000","Printen","12.5","0","-3.67","8.05","16.88"',
+        '"3.12.2026","Veröffentlicht","Bezahlung der Bestellung","---","Printen","12.5","0","-3.67","8.05","16.88"',
       ].join("\n"),
     )
     assert.equal(rows.length, 2)
