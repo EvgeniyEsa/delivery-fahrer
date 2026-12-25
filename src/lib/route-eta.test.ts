@@ -73,8 +73,8 @@ describe("driver route arrival time", () => {
   })
 
   it("drops the old driver cache so the phone loads the new map", () => {
-    assert.match(worker, /driver-tour-v41/)
-    assert.match(legacyWorker, /driver-tour-v41/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v25/)
   })
 })

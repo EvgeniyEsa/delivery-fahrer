@@ -103,10 +103,10 @@ describe("amazon order list labels", () => {
     ])
   })
 
-  it("uses the Russian date and status on the Amazon orders page", () => {
-    const page = readFileSync(new URL("../app/(dashboard)/amazon/orders/page.tsx", import.meta.url), "utf8")
+  it("uses the Russian date and status on the Amazon orders table", () => {
+    const ledger = readFileSync(new URL("../components/amazon-order-ledger.tsx", import.meta.url), "utf8")
     const table = readFileSync(new URL("../components/amazon-order-table.tsx", import.meta.url), "utf8")
-    assert.match(page, /AmazonOrderTable/)
+    assert.match(ledger, /AmazonOrderTable/)
     assert.match(table, /amazonOrderMonthGroups\(orders\)/)
     assert.match(table, /formatAmazonOrderDate\(order\.date\)/)
     assert.match(table, /amazonOrderStatusLabel\(order\.status\)/)
@@ -141,7 +141,7 @@ describe("amazon order list labels", () => {
     assert.match(table, /formatAmazonSalesTotal/)
     assert.match(ledger, /Данные обновляются здесь автоматически\./)
     assert.match(ledger, /AmazonOrdersRefresh/)
-    assert.match(office, /AmazonOrderLedger/)
+    assert.equal(office.includes("AmazonOrderLedger"), false)
     assert.match(printen, /AmazonOrderLedger/)
   })
 

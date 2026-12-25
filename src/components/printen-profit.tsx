@@ -1,3 +1,4 @@
+import { AMAZON_ORDERS_CACHE_NOTE } from "@/lib/amazon-sp-order-view"
 import { formatPrice } from "@/lib/product-types"
 import type { PrintenProfit } from "@/lib/printen-profit"
 
@@ -11,9 +12,10 @@ export function PrintenProfitView({ profit }: { profit: PrintenProfit }) {
         <p className="text-sm text-muted-foreground">Чистая прибыль Printen</p>
         <p className={`mt-1 text-3xl font-semibold tabular-nums ${MONEY_IN}`}>{formatPrice(profit.profit)}</p>
         <p className="mt-2 text-sm text-muted-foreground">
-          Заказы Amazon <span className={MONEY_IN}>{formatPrice(profit.income)}</span> − затраты колонки Brötli Printen{" "}
+          Заказы Amazon <span className={MONEY_IN}>{formatPrice(profit.income)}</span> − затраты колонки Brötli Printen и Реклама Amazon{" "}
           <span className={MONEY_OUT}>{formatPrice(profit.costs)}</span>
         </p>
+        {profit.ordersFromCache ? <p className="mt-2 text-sm text-amber-800">{AMAZON_ORDERS_CACHE_NOTE}</p> : null}
       </section>
       <section className="rounded-xl bg-card ring-1 ring-foreground/10">
         <h2 className="border-b px-5 py-3 text-base font-medium">Доходы</h2>

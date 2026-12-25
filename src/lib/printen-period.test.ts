@@ -57,6 +57,17 @@ describe("printen period", () => {
     assert.deepEqual(printenPeriodMonths(entries, orders).slice(0, 4), ["2026-12", "2026-11", "2026-10", "2026-09"])
   })
 
+  it("subtracts November Amazon ads from that month remainder", () => {
+    const withAds = [...entries, { kind: "expense" as const, sort: "2026-11-02", amount: 136.58 }]
+    assert.deepEqual(printenPeriodSummary({ period: "2026-11", entries: withAds, orders, all }), {
+      purchases: 100,
+      expenses: 176.58,
+      spent: 276.58,
+      sales: 30,
+      netProfit: -246.58,
+    })
+  })
+
   it("puts the period choice above the Printen totals", () => {
     const board = readFileSync(new URL("../components/printen-ledger-board.tsx", import.meta.url), "utf8")
     const choice = readFileSync(new URL("../components/printen-period-choice.tsx", import.meta.url), "utf8")

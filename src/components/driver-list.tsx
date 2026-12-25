@@ -15,6 +15,7 @@ import type { BakeryNote } from "@/lib/bakery-notes"
 import { CollectedGoods, CustomerStopActions, PackedLine, PackingStart } from "@/components/collected-goods"
 import { DeliveredTime } from "@/components/confirm-stop-button"
 import { TourSync } from "@/components/tour-sync"
+import { DriverTourCacheSave } from "@/components/driver-tour-cache-save"
 import { StableDetails } from "@/components/stable-details"
 import { DriverFinishProvider, FinishBody, FinishStatus, HomeLeg } from "@/components/driver-cheer"
 import { DriverCorrectionScope } from "@/components/driver-line-correct"
@@ -137,6 +138,10 @@ export async function DriverList({
       ) : null}
       <div data-driver-chrome="">
         <TourSync day={day} />
+        <DriverTourCacheSave
+          day={day}
+          stops={stops.map((stop) => ({ id: stop.id, customer: stop.customer, address: stop.address }))}
+        />
       </div>
       <FinishBody>
       <div data-driver-chrome="">

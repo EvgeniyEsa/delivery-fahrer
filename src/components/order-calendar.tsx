@@ -55,7 +55,7 @@ export function OrderCalendar({
   if (guide[1] && guideStep >= 4 && guideStep <= 5) ghost.add(guide[1])
 
   return (
-    <section id="abo-calendar" className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
+    <section id="abo-calendar" data-tour="day" className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
       <div className="flex items-center justify-between gap-3">
         <button
           type="button"

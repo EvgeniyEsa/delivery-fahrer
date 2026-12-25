@@ -2,6 +2,7 @@
 
 import { useActionState } from "react"
 import Link from "next/link"
+import { LogIn } from "lucide-react"
 
 import { loginB2b } from "@/app/order/login/actions"
 import { PasswordField } from "@/components/password-field"
@@ -45,10 +46,19 @@ export function B2bLoginForm({ next }: { next: string }) {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <button
         type="submit"
-        className={cn(buttonVariants({ size: "lg" }), "h-12 w-full text-base")}
+        title="Anmelden"
+        aria-label="Anmelden"
+        className={cn(buttonVariants({ size: "lg" }), "mt-16 h-12 w-full gap-2 text-base")}
         disabled={pending}
       >
-        {pending ? "…" : "Anmelden"}
+        {pending ? (
+          "…"
+        ) : (
+          <>
+            <LogIn aria-hidden className="size-4 shrink-0" />
+            <span>Anmelden</span>
+          </>
+        )}
       </button>
     </form>
   )

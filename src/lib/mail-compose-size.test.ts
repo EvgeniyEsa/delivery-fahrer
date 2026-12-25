@@ -35,7 +35,8 @@ describe("mail compose text box", () => {
 
   it("starts the reply box tall enough to read a long letter and still grows to the full text", () => {
     const form = readFileSync(new URL("../app/(dashboard)/mail/compose-form.tsx", import.meta.url), "utf8")
-    const box = form.slice(form.indexOf('id="mail-body"'), form.indexOf('id="mail-body"') + 700)
+    const start = form.indexOf('id="mail-body"')
+    const box = form.slice(start, form.indexOf("/>", start) + 2)
     assert.match(box, /rows=\{18\}/)
     assert.match(box, /min-h-\[32rem\]/)
     assert.doesNotMatch(box, /max-h-/)

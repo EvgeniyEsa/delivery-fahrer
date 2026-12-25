@@ -123,15 +123,6 @@ export function TourSync({ day }: { day: string }) {
     setOffline(typeof navigator !== "undefined" && !navigator.onLine)
     void flush()
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        try {
-          if (sessionStorage.getItem("driver-sw-reload") === "1") return
-          sessionStorage.setItem("driver-sw-reload", "1")
-        } catch {
-          return
-        }
-        location.reload()
-      })
       navigator.serviceWorker.register("/driver-sw.js", { scope: "/driver" }).catch(() => {})
     }
     window.addEventListener("online", online)

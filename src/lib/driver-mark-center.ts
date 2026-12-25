@@ -1,4 +1,36 @@
-export const DRIVER_MARK_ANCHOR: [number, number] = [22, 22]
+export const DRIVER_MARK_BOX = 64
+export const DRIVER_MARK_BACK = 32
+export const DRIVER_MARK_ANCHOR: [number, number] = [DRIVER_MARK_BOX / 2, DRIVER_MARK_BOX / 2]
+
+export function driverMarkAnchor(
+  rotation = 0,
+  box = DRIVER_MARK_BOX,
+  back = DRIVER_MARK_BACK,
+): [number, number] {
+  const turn = Number.isFinite(rotation) ? rotation : 0
+  const size = Number.isFinite(box) && box > 0 ? box : DRIVER_MARK_BOX
+  const shift = Number.isFinite(back) ? back : DRIVER_MARK_BACK
+  const radians = (turn * Math.PI) / 180
+  const center = size / 2
+  const round = (value: number) => Math.round(value * 1000) / 1000
+  return [round(center - shift * Math.sin(radians)), round(center - shift * Math.cos(radians))]
+}
+
+export function driverMarkCoversAhead(
+  rotation: number,
+  aheadPx: number,
+  box = DRIVER_MARK_BOX,
+  back = DRIVER_MARK_BACK,
+) {
+  const anchor = driverMarkAnchor(rotation, box, back)
+  const radians = ((Number.isFinite(rotation) ? rotation : 0) * Math.PI) / 180
+  const aheadX = -aheadPx * Math.sin(radians)
+  const aheadY = -aheadPx * Math.cos(radians)
+  const iconX = anchor[0] + aheadX
+  const iconY = anchor[1] + aheadY
+  const radius = box / 2
+  return Math.hypot(iconX - box / 2, iconY - box / 2) <= radius
+}
 
 type Point = { latitude: number; longitude: number }
 

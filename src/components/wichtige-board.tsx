@@ -25,7 +25,7 @@ export function WichtigeBoard({
         <p className="pt-1 text-sm text-muted-foreground">{ELSTER_FILE_NAME}</p>
         {hasCertificate ? (
           <a
-            href="/finance-file?kind=elster"
+            href="/finance/file?kind=elster"
             className="mt-3 inline-flex h-11 items-center rounded-lg bg-foreground px-4 text-sm font-medium text-background"
           >
             Zertifikat herunterladen

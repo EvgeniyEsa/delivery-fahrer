@@ -31,7 +31,7 @@ export function OrderPrices({
   const total = delivery != null && !missing ? roundMoney(goodsNet + delivery + fee) : null
 
   return (
-    <div className="flex flex-col gap-1 rounded-xl bg-sky-100 px-4 py-3 text-sky-950">
+    <div data-tour="prices" className="flex flex-col gap-1 rounded-xl bg-sky-100 px-4 py-3 text-sky-950">
       {picked.length > 0 ? (
         <p className="flex justify-between gap-3">
           <span>Waren</span>

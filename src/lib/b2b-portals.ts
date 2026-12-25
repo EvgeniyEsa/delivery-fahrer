@@ -10,7 +10,9 @@ import { breadCanSlice, lineBakery, lineMatchesRoll, ORDER_BAKERIES } from "@/li
 import { nameLoginAllowed } from "@/lib/b2b-name-login"
 import { portalDeadlineHour } from "@/lib/portal-deadline"
 import { portalGroupOrder } from "@/lib/portal-groups"
+import { slicedBreadPrice } from "@/lib/bread-slice-price"
 import { catalogCustomerPrice } from "@/lib/b2c-price"
+import { portalEggUnitPrice } from "@/lib/portal-egg-price"
 import { listProducts } from "@/lib/products"
 import { readDataText } from "@/lib/stored-json"
 import { listSubscribers } from "@/lib/subscribers"
@@ -45,7 +47,7 @@ export type PortalNoteLine = {
   image?: string
 }
 
-const KOCKARTZ_GROUPS = ["Brötchen", "Croissant", "Brot", "Fladen"]
+const KOCKARTZ_GROUPS = ["Brötchen", "Croissant", "Brot", "Baguette", "Fladen"]
 
 export async function listB2bPortals(): Promise<B2bPortal[]> {
   try {
@@ -574,19 +576,27 @@ export function portalNote(products: PortalProduct[], lines: EveningLine[]): Por
       if (used.has(productIndex)) return false
       return lineMatchesRoll(line.name, product.name) && product.sku === line.article
     })
+    const eggPrice = portalEggUnitPrice(line.name)
+    const named =
+      index === -1 && eggPrice == null
+        ? products.findIndex((product, productIndex) => {
+            if (used.has(productIndex)) return false
+            return lineMatchesRoll(line.name, product.name)
+          })
+        : index
     const fallback =
-      index === -1
+      named === -1 && eggPrice == null
         ? products.findIndex(
             (product, productIndex) => !used.has(productIndex) && product.sku === line.article,
           )
-        : index
+        : named
     if (fallback !== -1) used.add(fallback)
     const matched = fallback === -1 ? null : products[fallback]
     const bakery = matched?.bakery || lineBakery(line)
     note.push({
       name: line.name,
       quantity: line.quantity,
-      unitPrice: matched?.price ?? null,
+      unitPrice: eggPrice ?? slicedBreadPrice(matched?.price ?? null, line.name),
       bakery: bakery || undefined,
     })
   }

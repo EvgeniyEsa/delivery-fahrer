@@ -87,11 +87,31 @@ describe("Finanzbericht documents", () => {
     assert.deepEqual(
       groups.map((group) => [group.month, group.lines.map((line) => line.date)]),
       [
-        ["2026-10", ["2026-10-30", "2026-10-03"]],
-        ["2026-11", ["2026-11-02"]],
         ["2026-12", ["2026-12-01"]],
+        ["2026-11", ["2026-11-02"]],
+        ["2026-10", ["2026-10-30", "2026-10-03"]],
       ],
     )
+  })
+
+  it("puts December and the newest day first", () => {
+    const groups = auszugMonthGroups([
+      { date: "2026-10-30" },
+      { date: "2026-12-01" },
+      { date: "2026-11-02" },
+      { date: "2026-12-24" },
+      { date: "2026-12-18" },
+    ])
+    assert.deepEqual(
+      groups.map((group) => [group.month, group.lines.map((line) => line.date)]),
+      [
+        ["2026-12", ["2026-12-24", "2026-12-18", "2026-12-01"]],
+        ["2026-11", ["2026-11-02"]],
+        ["2026-10", ["2026-10-30"]],
+      ],
+    )
+    const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
+    assert.match(inbox, /right\.localeCompare\(left\)/)
   })
 
   it("keeps both statement files and names the month", () => {

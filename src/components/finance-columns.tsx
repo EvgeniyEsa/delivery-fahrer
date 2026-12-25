@@ -1,22 +1,31 @@
 "use client"
 
-import { createContext, useContext, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
   financeColumnShown,
   financeColumnsClass,
+  financeOpenCookie,
   nextFinanceOpen,
   type FinanceColumnId,
 } from "@/lib/finance-expand"
+import { setAuszugJumpColumn } from "@/lib/auszug-jump"
 
 const FinanceExpandContext = createContext<{
   open: FinanceColumnId | null
   toggle: (column: FinanceColumnId) => void
 } | null>(null)
 
-export function FinanceColumns({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState<FinanceColumnId | null>(null)
+export function useFinanceExpand() {
+  return useContext(FinanceExpandContext)
+}
+
+export function FinanceExpand({ children, initialOpen = null }: { children: ReactNode; initialOpen?: FinanceColumnId | null }) {
+  const [open, setOpen] = useState<FinanceColumnId | null>(initialOpen)
+  useEffect(() => {
+    document.cookie = financeOpenCookie(open)
+  }, [open])
   return (
     <FinanceExpandContext.Provider
       value={{
@@ -24,10 +33,18 @@ export function FinanceColumns({ children }: { children: ReactNode }) {
         toggle: (column) => setOpen((current) => nextFinanceOpen(current, column)),
       }}
     >
-      <div data-finance-columns="" data-finance-open={open ?? ""} className={financeColumnsClass(open)}>
-        {children}
-      </div>
+      {children}
     </FinanceExpandContext.Provider>
+  )
+}
+
+export function FinanceColumns({ children }: { children: ReactNode }) {
+  const expand = useFinanceExpand()
+  const open = expand?.open ?? null
+  return (
+    <div data-finance-columns="" data-finance-open={open ?? ""} className={financeColumnsClass(open)}>
+      {children}
+    </div>
   )
 }
 
@@ -43,7 +60,7 @@ export function FinanceColumn({
   const expand = useContext(FinanceExpandContext)
   if (expand && !financeColumnShown(expand.open, column)) return null
   return (
-    <section data-finance-column={column} className={className}>
+    <section data-finance-column={column} className={className} onPointerDown={() => setAuszugJumpColumn(column)}>
       {children}
     </section>
   )

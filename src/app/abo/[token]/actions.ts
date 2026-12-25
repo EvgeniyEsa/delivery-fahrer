@@ -5,10 +5,12 @@ import { revalidatePath } from "next/cache"
 import { keepBakeryLines, type PortalOrderState } from "@/app/order/[token]/actions"
 import { aboSubscriberId } from "@/lib/abo-cabinet"
 import { portalSessionMatches } from "@/lib/b2b-passwords"
+import { sameWeekdayOrderDays } from "@/lib/abo-weekday-repeat"
 import {
   aboHousehold,
   catalogRolls,
   formatPortalDay,
+  openOrderBakeries,
   portalDayOrder,
   portalNote,
   portalOrderBounds,
@@ -57,7 +59,8 @@ export async function submitAboOrder(
     return { ok: false, error: "Dieses Datum kann nicht bestellt werden." }
   }
   const household = await aboHousehold(subscriberId)
-  const days = repeatDates(formData, day, bounds)
+  const scope = String(formData.get("scope") ?? "")
+  const days = scope === "weekday" ? await weekdayDates(day, bounds, subscriberId, household.pauses) : repeatDates(formData, day, bounds)
   if (!Array.isArray(days)) return days
   if (days.some((item) => dayIsPaused(household.pauses, item))) {
     return { ok: false, error: "Das Abo ist an einem der gewählten Tage pausiert." }
@@ -68,6 +71,7 @@ export async function submitAboOrder(
     const target = await portalDayOrder(subscriberId, item)
     const accepted = await keepBakeryLines(lines, target.lines, item, target.subscriberId, rolls)
     if (!accepted.ok) {
+      if (scope === "weekday" && item !== day) continue
       return { ok: false, error: days.length > 1 ? `${formatPortalDay(item)}: ${accepted.error}` : accepted.error }
     }
     prepared.push({ id: target.subscriberId, day: item, lines: accepted.lines })
@@ -101,8 +105,23 @@ export async function submitAboOrder(
     lines: portalNote(rolls, savedLines),
     versions,
     changed,
-    savedDays: days,
+    savedDays: prepared.map((item) => item.day),
   }
+}
+
+async function weekdayDates(
+  day: string,
+  bounds: { min: string; max: string },
+  subscriberId: string,
+  pauses: Parameters<typeof dayIsPaused>[0],
+) {
+  const candidates = sameWeekdayOrderDays(day, bounds.min, bounds.max, (item) => dayIsPaused(pauses, item))
+  const open: string[] = []
+  for (const item of candidates) {
+    if ((await openOrderBakeries(item, subscriberId)).length === 0) continue
+    open.push(item)
+  }
+  return open.length > 0 ? open : [day]
 }
 
 function repeatDates(formData: FormData, day: string, bounds: { min: string; max: string }) {

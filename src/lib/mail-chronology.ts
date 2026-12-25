@@ -125,6 +125,21 @@ export function threadHasHiddenLetters(letters: unknown[], expanded: boolean) {
   return !expanded && letters.length > 1
 }
 
+export function senderLetterCount(letters: unknown[]) {
+  return letters.length
+}
+
+export function filterLettersBySearch<T extends { from: string; to: string; subject: string }>(
+  letters: T[],
+  query: string,
+) {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return letters
+  return letters.filter((letter) =>
+    [letter.from, letter.to, letter.subject].some((value) => value.toLowerCase().includes(needle)),
+  )
+}
+
 export function groupLettersByCorrespondent<T extends { at: number; date: string; from: string; to: string }>(
   letters: T[],
   party: "from" | "to",

@@ -24,9 +24,13 @@ export function findDuplicateReceipt<T extends ReceiptDuplicateRow>(
   const invoice = cleanInvoice(incoming.invoiceNumber)
   return (
     rows.find((row) => {
-      const sameInvoice = invoice && cleanInvoice(row.invoiceNumber) === invoice && row.category === incoming.category && receiptSellerName(row.seller) === seller
-      const sameFields = row.date === incoming.date && row.category === incoming.category && row.gross === gross && receiptSellerName(row.seller) === seller
-      return Boolean(sameInvoice || sameFields)
+      const sameSeller = receiptSellerName(row.seller) === seller
+      const storedInvoice = cleanInvoice(row.invoiceNumber)
+      if (invoice || storedInvoice) {
+        return Boolean(invoice) && storedInvoice === invoice && row.category === incoming.category && sameSeller
+      }
+      const sameFields = row.date === incoming.date && row.category === incoming.category && row.gross === gross && sameSeller
+      return sameFields
     }) ?? null
   )
 }

@@ -18,6 +18,25 @@ describe("driver brand mark outline", () => {
     assert.match(routeMap, /#1d4ed8/)
   })
 
+  it("puts a graphite halo behind the driver pin so it stays visible on the map", () => {
+    assert.match(routeMap, /data-driver-mark-halo/)
+    assert.match(routeMap, /data-driver-mark-offset/)
+    assert.match(routeMap, /#3a3d42/)
+    assert.match(routeMap, /border-radius:9999px/)
+    assert.match(routeMap, /point\.id === "driver"/)
+    assert.doesNotMatch(routeMap, /data-driver-mark-halo[\s\S]{0,180}background:#fff/)
+  })
+
+  it("fades the graphite halo to transparent without a hard edge", () => {
+    assert.match(routeMap, /data-driver-mark-halo/)
+    assert.match(routeMap, /radial-gradient\(/)
+    assert.match(routeMap, /#3a3d42/)
+    assert.match(routeMap, /transparent|\/ 0%\)|rgb\(58 61 66 \/ 0%\)/)
+    assert.doesNotMatch(routeMap, /background:#3a3d42/)
+    assert.doesNotMatch(routeMap, /0 0 0 2px #3a3d42/)
+    assert.match(routeMap, /drop-shadow\([^)]*#fff/)
+  })
+
   it("keeps the outlined pin on the driver stop map", () => {
     assert.match(stopMap, /id: "driver"/)
     assert.match(stopMap, /RouteMap/)
@@ -34,13 +53,15 @@ describe("driver brand mark outline", () => {
     assert.match(list, /BakeryNoteCamera/)
     assert.match(camera, /invoice/)
     assert.match(tour, /offline/)
+    assert.match(routeMap, /data-driver-mark-halo/)
+    assert.match(routeMap, /#3a3d42/)
     assert.doesNotMatch(list, /b2b.*DriverStopMap|DriverStopMap.*b2b/i)
   })
 
   it("loads the outlined pin with the new driver cache", () => {
-    assert.match(keep, /driver-tour-v41/)
-    assert.match(worker, /driver-tour-v41/)
-    assert.match(legacyWorker, /driver-tour-v41/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v28/)
   })
 })

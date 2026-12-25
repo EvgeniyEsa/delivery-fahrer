@@ -21,7 +21,7 @@ const tabs = readFileSync(new URL("../components/finance-tabs.tsx", import.meta.
 const board = readFileSync(new URL("../components/wichtige-board.tsx", import.meta.url), "utf8")
 const lock = readFileSync(new URL("../components/wichtige-lock.tsx", import.meta.url), "utf8")
 const actions = readFileSync(new URL("../app/(dashboard)/finance/actions.ts", import.meta.url), "utf8")
-const fileRoute = readFileSync(new URL("../app/finance-file/route.ts", import.meta.url), "utf8")
+const fileRoute = readFileSync(new URL("../app/(dashboard)/finance/file/route.ts", import.meta.url), "utf8")
 const gitignore = readFileSync(new URL("../../.gitignore", import.meta.url), "utf8")
 
 describe("Finanzbericht Wichtige", () => {

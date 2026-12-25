@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import { connection } from "next/server"
-import { Suspense } from "react"
 
 import { listBakeryNotes } from "@/lib/bakery-notes"
 import { listDeliveryProofs } from "@/lib/delivery-proof"
@@ -10,7 +9,6 @@ import { DriverDays } from "@/components/driver-days"
 import { DriverHeader } from "@/components/driver-header"
 import { DriverMorning, RememberDriverStart } from "@/components/driver-morning"
 import { DriverList, formatEuro, tipTotal } from "@/components/driver-list"
-import { DriverShell } from "@/components/driver-shell"
 import { DriverDaySwitch } from "@/components/driver-day-switch"
 import {
   addDays,
@@ -51,9 +49,7 @@ export default function DriverPage({
 }) {
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-4 px-4 py-5">
-      <Suspense fallback={<DriverShell />}>
-        <DriverToday searchParams={searchParams} />
-      </Suspense>
+      <DriverToday searchParams={searchParams} />
     </main>
   )
 }

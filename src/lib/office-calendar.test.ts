@@ -149,4 +149,15 @@ describe("office calendar reminders", () => {
     assert.match(form, /type="date"/)
     assert.match(actions, /updateCalendarEventDate/)
   })
+
+  it("lets a calendar day be chosen and puts that date into the reminder form", () => {
+    const form = readFileSync(new URL("../components/office-calendar.tsx", import.meta.url), "utf8")
+    assert.match(form, /<button/)
+    assert.match(form, /chooseDay\(cell\.on\)/)
+    assert.match(form, /setEventDate\(on\)/)
+    assert.match(form, /aria-pressed=\{cell\.on === eventDate\}/)
+    assert.match(form, /value=\{eventDate\}/)
+    assert.match(form, /Предыдущий месяц/)
+    assert.match(form, /Следующий месяц/)
+  })
 })

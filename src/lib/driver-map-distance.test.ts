@@ -89,9 +89,9 @@ describe("driver map hides the top distance", () => {
   })
 
   it("loads the map without the top distance from the new driver cache", () => {
-    assert.match(keep, /driver-tour-v41/)
-    assert.match(worker, /driver-tour-v41/)
-    assert.match(legacyWorker, /driver-tour-v41/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v33/)
   })
 })

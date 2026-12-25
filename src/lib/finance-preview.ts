@@ -21,5 +21,12 @@ export function financeFileHref(kind: "receipt" | "auszug", id = "", preview = f
   const params = new URLSearchParams({ kind })
   if (id) params.set("id", id)
   if (preview) params.set("preview", "1")
-  return `/finance-file?${params.toString()}`
+  return `/finance/file?${params.toString()}`
+}
+
+export function cookiePathCovers(cookiePath: string, requestPath: string) {
+  if (cookiePath === requestPath) return true
+  if (!requestPath.startsWith(cookiePath)) return false
+  if (cookiePath.endsWith("/")) return true
+  return requestPath.charAt(cookiePath.length) === "/"
 }

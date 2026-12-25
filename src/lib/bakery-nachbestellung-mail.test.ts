@@ -22,7 +22,7 @@ describe("evening bakery mail", () => {
   })
 
   it("keeps Nachbestellung visible in the office and on the route", () => {
-    const subscriptions = readFileSync(new URL("../app/(dashboard)/subscriptions/page.tsx", import.meta.url), "utf8")
+    const subscriptions = readFileSync(new URL("../components/office-client-workspace.tsx", import.meta.url), "utf8")
     const planner = readFileSync(new URL("../components/delivery-planner.tsx", import.meta.url), "utf8")
     const driver = readFileSync(new URL("./driver-stops.ts", import.meta.url), "utf8")
     assert.match(subscriptions, /Nachbestellung/)

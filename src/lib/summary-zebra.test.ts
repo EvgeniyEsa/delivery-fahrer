@@ -36,7 +36,6 @@ describe("summary zebra rows", () => {
       "src/components/orders-table.tsx",
       "src/components/subscriber-board.tsx",
       "src/components/exceptions-board.tsx",
-      "src/components/profit-quarter-view.tsx",
     ]
     for (const file of files) {
       assert.match(read(file), new RegExp(SUMMARY_ZEBRA), file)

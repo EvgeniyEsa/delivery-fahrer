@@ -1,5 +1,9 @@
 const OWNER_WHATSAPP = "4924195874000"
 
+export function portalWhatsAppHref() {
+  return `https://wa.me/${OWNER_WHATSAPP}`
+}
+
 export function orderWhatsAppText(input: {
   number: string | null
   dayLabel: string

@@ -5,9 +5,11 @@ import { useActionState, useEffect, useState, useTransition } from "react"
 import { removeB2bAccess, saveB2bAccess, type PasswordState } from "@/app/(dashboard)/b2b-access/actions"
 import { saveCabinetBakery } from "@/app/(dashboard)/b2c-access/actions"
 import { clientMatchesQuery } from "@/lib/b2c-client-search"
+import { cabinetPortalHref } from "@/lib/cabinet-portal-href"
 import { portalAccessCopy } from "@/lib/portal-access-copy"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { cn } from "@/lib/utils"
 
 export type B2bAccessClient = {
   id: string
@@ -109,6 +111,7 @@ function PasswordCard({
   const [copied, setCopied] = useState<"link" | "card" | "no" | "">("")
   const [guide, setGuide] = useState(client.guide ?? "")
   const [portalBakery, setPortalBakery] = useState(client.portalBakery ?? "")
+  const portalHref = cabinetPortalHref(client.href)
   useEffect(() => {
     setLogin(client.login)
     setPassword(client.password)
@@ -125,22 +128,34 @@ function PasswordCard({
     >
       <form action={save} className="flex flex-col gap-3">
         <input type="hidden" name="subscriberId" value={client.id} />
-        <div className="flex flex-col gap-1">
-          <div className="font-medium">{client.name}</div>
-          {client.note ? <div className="text-sm text-muted-foreground">{client.note}</div> : null}
-          {client.addresses && client.addresses.length > 1 ? (
-            <ul className="text-sm text-muted-foreground">
-              {client.addresses.map((address) => (
-                <li key={address}>{address}</li>
-              ))}
-            </ul>
-          ) : client.address ? (
-            <div className="text-sm text-muted-foreground">{client.address}</div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="font-medium">{client.name}</div>
+            {client.note ? <div className="text-sm text-muted-foreground">{client.note}</div> : null}
+            {client.addresses && client.addresses.length > 1 ? (
+              <ul className="text-sm text-muted-foreground">
+                {client.addresses.map((address) => (
+                  <li key={address}>{address}</li>
+                ))}
+              </ul>
+            ) : client.address ? (
+              <div className="text-sm text-muted-foreground">{client.address}</div>
+            ) : null}
+            {client.addresses && client.addresses.length > 1 ? (
+              <p className="text-sm text-muted-foreground">Один кабинет. В заказе можно переключить адрес.</p>
+            ) : null}
+            <div className="text-sm">{client.hasPassword ? "Пароль задан" : "Пароля ещё нет"}</div>
+          </div>
+          {portalHref ? (
+            <a
+              href={portalHref}
+              target="_blank"
+              rel="noreferrer"
+              className={cn(buttonVariants({ variant: "outline" }), "shrink-0")}
+            >
+              Открыть портал
+            </a>
           ) : null}
-          {client.addresses && client.addresses.length > 1 ? (
-            <p className="text-sm text-muted-foreground">Один кабинет. В заказе можно переключить адрес.</p>
-          ) : null}
-          <div className="text-sm">{client.hasPassword ? "Пароль задан" : "Пароля ещё нет"}</div>
         </div>
         {client.bakery !== undefined ? <CabinetBakeryPicker subscriberId={client.id} bakery={client.bakery} /> : null}
         {client.needsPortal ? (
@@ -174,21 +189,21 @@ function PasswordCard({
             Этот пароль задан, но его текст раньше не сохранялся. Введите его ещё раз и нажмите «Сохранить», чтобы он остался на карточке.
           </p>
         ) : null}
-        <a
-          href={client.href}
-          target="_blank"
-          rel="noreferrer"
-          className="break-all text-sm text-primary underline underline-offset-4"
-        >
-          {client.href}
-        </a>
-        {client.needsPortal ? (
+        {portalHref ? (
+          <a
+            href={portalHref}
+            target="_blank"
+            rel="noreferrer"
+            className="break-all text-sm text-primary underline underline-offset-4"
+          >
+            {portalHref}
+          </a>
+        ) : null}
+        {client.needsPortal || !portalHref ? (
           <p className="text-sm text-muted-foreground">
-            Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего. Нажмите «Сохранить», и страница заказа создастся.
-          </p>
-        ) : client.href.endsWith("/order/login") ? (
-          <p className="text-sm text-muted-foreground">
-            Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего.
+            {client.needsPortal
+              ? "Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего. Нажмите «Сохранить», и страница заказа создастся."
+              : "Страницы заказа нет. Почта и пароль подходят, но после входа открывать нечего."}
           </p>
         ) : null}
         <details key={`guide-${client.id}`} className="text-sm">
@@ -211,7 +226,7 @@ function PasswordCard({
             onClick={() =>
               copyText(
                 portalAccessCopy({
-                  href: client.href,
+                  href: portalHref,
                   login,
                   password: password || client.password,
                   guide,
@@ -229,7 +244,7 @@ function PasswordCard({
             onClick={() =>
               copyText(
                 portalAccessCopy({
-                  href: client.href,
+                  href: portalHref,
                   login,
                   password: password || client.password,
                   guide,

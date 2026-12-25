@@ -5,6 +5,8 @@ import { connection } from "next/server"
 import { Suspense, type ReactNode } from "react"
 
 import { addDriverBonus, deleteDriverBonus, saveDriverPoints, saveDriverRate, saveFuelPrice, saveWearRate } from "@/app/(dashboard)/pay/actions"
+import { DriverRateForm } from "@/components/driver-rate-form"
+import { FuelPhotoPreview } from "@/components/fuel-photo-preview"
 import { findOfficeDriver, listOfficeDrivers } from "@/lib/office-drivers"
 import { buttonVariants } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -113,20 +115,12 @@ async function PayBoard({
           <CardTitle>Ставка</CardTitle>
         </CardHeader>
         <CardContent>
-          <form action={saveDriverRate} className="flex flex-wrap items-end gap-3">
-            <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm">
-              Ставка в час, €
-              <input
-                name="hourlyRate"
-                inputMode="decimal"
-                autoComplete="off"
-                defaultValue={pay.hourlyRate == null ? "" : String(pay.hourlyRate).replace(".", ",")}
-                placeholder="не задана"
-                className="h-11 rounded-lg border bg-background px-3 text-base tabular-nums"
-              />
-            </label>
-            <button className={cn(buttonVariants(), "h-11")}>Сохранить ставку</button>
-          </form>
+          <DriverRateForm
+            action={saveDriverRate}
+            name="hourlyRate"
+            label="Ставка в час, €"
+            saved={pay.hourlyRate == null ? "" : String(pay.hourlyRate).replace(".", ",")}
+          />
         </CardContent>
       </Card>
       <Card>
@@ -134,20 +128,12 @@ async function PayBoard({
           <CardTitle>Verschleißteile</CardTitle>
         </CardHeader>
         <CardContent>
-          <form action={saveWearRate} className="flex flex-wrap items-end gap-3">
-            <label className="flex min-w-40 flex-1 flex-col gap-1 text-sm">
-              Евро за километр
-              <input
-                name="wearRate"
-                inputMode="decimal"
-                autoComplete="off"
-                defaultValue={pay.wearRate == null ? "" : String(pay.wearRate).replace(".", ",")}
-                placeholder="не задана"
-                className="h-11 rounded-lg border bg-background px-3 text-base tabular-nums"
-              />
-            </label>
-            <button className={cn(buttonVariants(), "h-11")}>Сохранить ставку</button>
-          </form>
+          <DriverRateForm
+            action={saveWearRate}
+            name="wearRate"
+            label="Евро за километр"
+            saved={pay.wearRate == null ? "" : String(pay.wearRate).replace(".", ",")}
+          />
           <p className="mt-3 text-sm text-muted-foreground">
             Пока поле пустое, километры личного пробега на ставку не умножаются.
           </p>
@@ -353,11 +339,7 @@ function FuelDays({ days }: { days: Record<string, SettledDay> }) {
                 {row.each != null ? ` · на доставку ${formatPayEuro(row.each)}` : ""}
               </p>
             ) : null}
-            {row.photo ? (
-              <a className="underline" href={`/driver-fuel?day=${row.day}`}>
-                Фото
-              </a>
-            ) : null}
+            {row.photo ? <FuelPhotoPreview day={row.day} /> : null}
           </li>
         )
       })}

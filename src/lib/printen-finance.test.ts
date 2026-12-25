@@ -4,12 +4,15 @@ import { describe, it } from "node:test"
 
 import { financeAmazonResult } from "./finance-amazon.ts"
 import {
+  printenAccountEntries,
   printenAccountProfit,
+  printenAccountVatRows,
   printenFinanceEntries,
   printenFinanceTotals,
   printenReceiptVatTotal,
   printenReceiptVisible,
 } from "./printen-finance.ts"
+import { receiptVat } from "./receipt-sort.ts"
 
 const lines = [
   { id: "p1", date: "2026-11-03", amount: 100, signed: -100, direction: "out" as const, counterparty: "Heidbüchel", purpose: "Printen", column: "printen" as const, bank: "revolut" as const },
@@ -52,6 +55,9 @@ describe("Printen account from the Finanzbericht Printen column", () => {
   it("keeps Brötli, Gartenarbeit, inflows, and private lines out", () => {
     const entries = printenFinanceEntries(lines, receipts)
     assert.equal(entries.some((entry) => entry.id === "b1" || entry.id === "b2" || entry.id === "g1" || entry.id === "p5" || entry.id === "p6"), false)
+    const marked = printenFinanceEntries([{ id: "b1", date: "2026-11-05", amount: 70, signed: -70, direction: "out" as const, counterparty: "Aral", purpose: "Diesel", column: "lieferung" as const, bank: "commerzbank" as const, printenExpense: true }], receipts)
+    assert.equal(marked[0]?.id, "b1")
+    assert.equal(marked[0]?.amount, 70)
     assert.equal(entries.some((entry) => entry.documentId === receipts[1].id || entry.documentId === receipts[2].id || entry.documentId === receipts[4].id), false)
   })
 
@@ -76,6 +82,9 @@ describe("Printen account from the Finanzbericht Printen column", () => {
     assert.equal(printenReceiptVisible("verpackung"), true)
     assert.equal(printenReceiptVisible("gebuehr"), true)
     assert.equal(printenReceiptVisible("werbung"), true)
+    assert.equal(printenReceiptVisible("fba"), true)
+    assert.equal(printenReceiptVisible("payout"), false)
+    assert.equal(printenReceiptVisible("amazon_sale"), false)
     assert.equal(printenReceiptVisible("lizenz"), true)
     assert.equal(printenReceiptVisible("fuel"), false)
     assert.equal(printenReceiptVisible("ads"), false)
@@ -133,9 +142,9 @@ describe("Printen account from the Finanzbericht Printen column", () => {
     const board = readFileSync(new URL("../components/printen-ledger-board.tsx", import.meta.url), "utf8")
     const inbox = readFileSync(new URL("../components/receipt-inbox.tsx", import.meta.url), "utf8")
     for (const source of [printen, ledger]) {
-      assert.match(source, /printenFinanceEntries/)
+      assert.match(source, /printenAccountEntries/)
       assert.match(source, /printenFinanceTotals/)
-      assert.match(source, /receiptVatRows=\{receipts\}/)
+      assert.match(source, /printenAccountVatRows/)
       assert.match(source, /listAuszugLines/)
       assert.doesNotMatch(source, /ledgerTotals/)
       assert.doesNotMatch(source, /loadPrintenProfit/)
@@ -143,14 +152,76 @@ describe("Printen account from the Finanzbericht Printen column", () => {
     assert.match(board, /Mehrwertsteuer/)
     assert.match(board, /printenReceiptVatTotal/)
     assert.match(inbox, /Mehrwertsteuer по загруженным чекам/)
-    assert.match(inbox, /DATEV, Kz 66, Vorsteuer/)
-    assert.match(inbox, /lieferung: \["fuel", "ads", "broetli", "other"\]/)
-    assert.match(inbox, /printen: \["printen", "lizenz", "versand", "verpackung", "gebuehr", "werbung"\]/)
+    assert.equal(inbox.includes("DATEV, Kz 66"), false)
+    assert.match(inbox, /lieferung: \["fuel", "ads", "broetli", "software", "other"\]/)
+    assert.match(inbox, /printen: \["printen", "lizenz", "versand", "verpackung", "gebuehr", "werbung", "fba"\]/)
     const finance = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
     assert.match(finance, /expandBakeryReceipts/)
     assert.match(printen, /expandBakeryReceipts/)
     assert.match(ledger, /expandBakeryReceipts/)
-    assert.match(profit, /printenFinanceEntries/)
+    assert.match(profit, /printenAccountEntries/)
     assert.match(document, /printenReceiptVisible/)
+  })
+
+  it("adds Amazon ads from the Printen journal and lowers the remainder", () => {
+    const ads = [
+      { id: "e11", kind: "expense" as const, sort: "2026-09-30", label: "26.08–30.09", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 1.27 },
+      { id: "e12", kind: "expense" as const, sort: "2026-10-02", label: "30.09–02.10", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 5.94 },
+      { id: "e18", kind: "expense" as const, sort: "2026-11-02", label: "29.10–02.11", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 136.58 },
+      { id: "dhl", kind: "expense" as const, sort: "2026-11-27", label: "27.11.2026", party: "DHL", item: "Versand", quantity: null, unitPrice: null, amount: 40 },
+      { id: "fee", kind: "expense" as const, sort: "2026-10-31", label: "31.10.2026", party: "Комиссия Amazon", item: "Gebühren", quantity: null, unitPrice: null, amount: 46.41 },
+    ]
+    const entries = printenAccountEntries(lines, receipts, ads)
+    const totals = printenFinanceTotals(entries)
+    assert.equal(entries.filter((entry) => entry.party === "Реклама Amazon").length, 3)
+    assert.equal(entries.some((entry) => entry.id === "dhl" || entry.id === "fee"), false)
+    assert.equal(totals.expenses, 253.79)
+    assert.equal(totals.spent, 353.79)
+    assert.equal(printenAccountProfit(15732.89, 7680.71), 8052.18)
+    assert.equal(printenAccountProfit(15732.89, 7680.71 + 667.66), 7384.52)
+  })
+
+  it("does not count an Amazon ads journal row twice when the Printen statement already has the same payment", () => {
+    const paid = [
+      ...lines,
+      { id: "ads-bank", date: "2026-11-02", amount: 136.58, signed: -136.58, direction: "out" as const, counterparty: "Amazon", purpose: "Amz Reklame", column: "printen" as const, bank: "revolut" as const },
+    ]
+    const entries = printenAccountEntries(paid, receipts, [
+      { id: "e18", kind: "expense", sort: "2026-11-02", label: "29.10–02.11", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 136.58 },
+    ])
+    assert.equal(entries.filter((entry) => entry.amount === 136.58).length, 1)
+    assert.equal(printenFinanceTotals(entries).expenses, 246.58)
+  })
+
+  it("counts Amazon ads VAT at 19 percent and keeps a matching ads receipt from being added twice", () => {
+    assert.equal(receiptVat(136.58, "werbung").rate, 19)
+    assert.equal(receiptVat(136.58, "werbung").vat, 21.81)
+    const journal = [
+      { id: "e18", kind: "expense" as const, sort: "2026-11-02", label: "29.10–02.11", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 136.58 },
+      { id: "e11", kind: "expense" as const, sort: "2026-09-30", label: "26.08–30.09", party: "Реклама Amazon", item: "Amz Reklame", quantity: null, unitPrice: null, amount: 1.27 },
+    ]
+    const withReceipt = printenAccountVatRows(
+      [{ date: "2026-11-02", category: "werbung", gross: 136.58 }],
+      journal,
+    )
+    assert.equal(printenReceiptVatTotal(withReceipt, 2026), 22.01)
+    const withoutReceipt = printenAccountVatRows([], journal)
+    assert.equal(printenReceiptVatTotal(withoutReceipt, 2026), 22.01)
+    assert.equal(printenReceiptVatTotal(withoutReceipt, 2026, "2026-11"), 21.81)
+  })
+
+  it("feeds Amazon ads journal rows into the ledger, the Printen account, and the profit page", () => {
+    const printen = readFileSync(new URL("../app/printen/page.tsx", import.meta.url), "utf8")
+    const ledger = readFileSync(new URL("../app/(dashboard)/ledger/page.tsx", import.meta.url), "utf8")
+    const profit = readFileSync(new URL("./printen-profit.ts", import.meta.url), "utf8")
+    const profitPage = readFileSync(new URL("../app/printen/profit/page.tsx", import.meta.url), "utf8")
+    for (const source of [printen, ledger, profit]) {
+      assert.match(source, /printenAccountEntries/)
+      assert.match(source, /listLedgerEntries/)
+    }
+    assert.match(ledger, /printenAccountVatRows/)
+    assert.match(printen, /printenAccountVatRows/)
+    assert.match(profitPage, /loadPrintenProfit/)
+    assert.match(readFileSync(new URL("../components/printen-profit.tsx", import.meta.url), "utf8"), /Реклама Amazon/)
   })
 })

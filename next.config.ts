@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
       validationLevel: "manual-warning",
     },
     serverActions: {
-      bodySizeLimit: "10mb",
+      bodySizeLimit: "16mb",
     },
   },
   // The phone opens the dev server by its hotspot address. Without this,

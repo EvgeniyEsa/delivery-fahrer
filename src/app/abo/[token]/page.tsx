@@ -10,6 +10,7 @@ import { OrderCalendar } from "@/components/order-calendar"
 import { OrderDocumentsMenu } from "@/components/order-documents-menu"
 import { OrderWhatsApp } from "@/components/order-whatsapp"
 import { PauseRangeCalendar } from "@/components/pause-range-calendar"
+import { PortalTour } from "@/components/portal-tour"
 import { TourProgress } from "@/components/tour-progress"
 import { aboSubscriberId } from "@/lib/abo-cabinet"
 import { cabinetBakeryFor, isClientBakery } from "@/lib/cabinet-bakery"
@@ -128,7 +129,16 @@ async function AboBody({
 
   return (
     <main className={customerOrderShell}>
-      <OrderDocumentsMenu token={token} base="/abo" />
+      <OrderDocumentsMenu
+        token={token}
+        base="/abo"
+        whatsappHref={orderWhatsAppHref({
+          number: portalSlipNumber(subscriber.id, day),
+          dayLabel: formatPortalDay(day),
+          name: subscriber.name,
+        })}
+      />
+      <PortalTour kind="abo" />
       <div className="flex min-w-0 w-full max-w-2xl flex-1 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-1">
           <img src="/brand/brotli.png" alt="Brötli" className="h-12 w-auto self-start" />

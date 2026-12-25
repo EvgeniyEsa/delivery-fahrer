@@ -1,5 +1,6 @@
 import { getDocumentProxy } from "unpdf"
 
+import { normalizeReceiptSeller } from "./receipt-seller.ts"
 import type { ReceiptGuess } from "./receipt-sort.ts"
 
 export type InvoiceFacts = {
@@ -76,9 +77,5 @@ function money(value: string | null) {
 }
 
 function knownSeller(name: string) {
-  const folded = name.toLocaleLowerCase("de-DE")
-  if (/heidb/.test(folded)) return "Heidbüchel"
-  if (/kockartz/.test(folded)) return "Kockartz"
-  if (/\bmoss\b/.test(folded)) return "Moss"
-  return name.slice(0, 80)
+  return normalizeReceiptSeller(name) || name.slice(0, 80)
 }

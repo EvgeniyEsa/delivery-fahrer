@@ -39,6 +39,8 @@ describe("Heidbüchel assortment", () => {
   it("does not move Moss or Kockartz groups", () => {
     assert.ok(portalGroupOrder("Brot", "Moss") < portalGroupOrder("Kuchen", "Moss"))
     assert.ok(portalGroupOrder("Brötchen", "Kockartz") < portalGroupOrder("Fladen", "Kockartz"))
+    assert.ok(portalGroupOrder("Brot", "Kockartz") < portalGroupOrder("Baguette", "Kockartz"))
+    assert.ok(portalGroupOrder("Baguette", "Kockartz") < portalGroupOrder("Fladen", "Kockartz"))
   })
 
   it("keeps Heidbüchel Nußschlingen with the pastries, before eggs and flowers", () => {

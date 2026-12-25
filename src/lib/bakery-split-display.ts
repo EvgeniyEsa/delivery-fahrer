@@ -20,6 +20,31 @@ export function receiptSplitDisplay<T extends { id: string; seller: string; cate
   return bakerySplitDisplay(siblings)
 }
 
+export function receiptCardGross<T extends { id: string; seller: string; category: string; gross: number; invoiceNumber?: string }>(
+  rows: readonly T[],
+  row: T,
+) {
+  const split = receiptSplitDisplay(rows, row)
+  if (!split) return row.gross
+  return Math.round((split.broetli + split.printen) * 100) / 100
+}
+
+export function receiptSplitBreakdown<T extends { id: string; seller: string; category: string; gross: number; invoiceNumber?: string }>(
+  rows: readonly T[],
+  row: T,
+) {
+  const split = receiptSplitDisplay(rows, row)
+  if (!split) return []
+  return [
+    `Brötchen ${splitMoney(split.broetli)} — доставка Brötli`,
+    `Printen ${splitMoney(split.printen)} — Printen`,
+  ]
+}
+
+function splitMoney(value: number) {
+  return value.toFixed(2).replace(".", ",")
+}
+
 function sameInvoice(
   left: { id: string; seller: string; invoiceNumber?: string },
   right: { id: string; seller: string; invoiceNumber?: string },

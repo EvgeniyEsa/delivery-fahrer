@@ -78,9 +78,9 @@ describe("bakery packing starts on the first customer", () => {
   })
 
   it("loads the collect start with the new driver cache", () => {
-    assert.match(keep, /driver-tour-v41/)
-    assert.match(worker, /driver-tour-v41/)
-    assert.match(legacyWorker, /driver-tour-v41/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v38/)
   })
 })

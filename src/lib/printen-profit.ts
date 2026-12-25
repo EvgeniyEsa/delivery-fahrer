@@ -1,9 +1,11 @@
 import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
 import { AMAZON_SELLER_LINES, AMAZON_SELLER_REPORT } from "@/lib/amazon-seller-report"
 import { amazonOrdersTotal } from "@/lib/amazon-sp-order-view"
+import { listAuszugReceiptLinks } from "@/lib/auszug-receipt-link-store"
 import { listAuszugLines } from "@/lib/finance-auszug-store"
 import { roundMoney, type Invoice } from "@/lib/invoice-math"
-import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals } from "@/lib/printen-finance"
+import { printenAccountEntries, printenAccountProfit, printenFinanceTotals } from "@/lib/printen-finance"
+import { listLedgerEntries } from "@/lib/printen-ledger"
 import { listReceipts } from "@/lib/receipt-store"
 
 export type AmazonSaleLine = {
@@ -61,6 +63,7 @@ export type PrintenProfit = {
   costs: number
   profit: number
   saleLines: AmazonSaleLine[]
+  ordersFromCache?: boolean
 }
 
 export function printenNetProfit(input: {
@@ -97,7 +100,7 @@ export function printenNetProfit(input: {
 }
 
 export async function loadPrintenProfit(): Promise<PrintenProfit> {
-  const totals = printenFinanceTotals(printenFinanceEntries(await listAuszugLines(), await listReceipts()))
+  const totals = printenFinanceTotals(printenAccountEntries(await listAuszugLines(), await listReceipts(), await listLedgerEntries(), await listAuszugReceiptLinks()))
   const amazon = await loadAmazonSpOrders()
   const sales = amazon.ok ? amazonOrdersTotal(amazon.orders) : 0
   const profit = printenNetProfit({
@@ -112,5 +115,6 @@ export async function loadPrintenProfit(): Promise<PrintenProfit> {
     income: sales,
     costs: totals.spent,
     profit: printenAccountProfit(sales, totals.spent),
+    ordersFromCache: amazon.ok ? amazon.fromCache === true : false,
   }
 }

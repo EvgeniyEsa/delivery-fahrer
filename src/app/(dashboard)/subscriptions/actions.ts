@@ -20,12 +20,13 @@ import { addPause, pauseWindow, removePause, validPauseRange } from "@/lib/subsc
 import type { SubscriberInput } from "@/lib/subscriber-types"
 import { requireOfficeSession } from "@/lib/office-session"
 
-export async function createSubscriber(input: SubscriberInput) {
+export async function createSubscriber(input: SubscriberInput, segment: "b2b" | "b2c" = "b2c") {
   await requireOfficeSession()
-  const result = await saveSubscriber(input)
+  const result = await saveSubscriber(input, segment)
 
   if (result.ok) {
     revalidatePath("/subscriptions")
+    revalidatePath("/b2b-access")
     revalidatePath("/b2c-access")
     refresh()
   }
@@ -39,6 +40,8 @@ export async function updateSubscriber(id: string, input: SubscriberInput) {
 
   if (result.ok) {
     revalidatePath("/subscriptions")
+    revalidatePath("/b2b-access")
+    revalidatePath("/b2c-access")
     refresh()
   }
 
@@ -51,6 +54,8 @@ export async function deleteSubscriber(id: string) {
 
   if (result.ok) {
     revalidatePath("/subscriptions")
+    revalidatePath("/b2b-access")
+    revalidatePath("/b2c-access")
     revalidatePath("/routes")
     revalidatePath("/driver")
     revalidatePath("/invoices")
@@ -76,6 +81,8 @@ export async function restoreSubscriber(id: string) {
 
 function revalidateSubscriberViews() {
   revalidatePath("/subscriptions")
+  revalidatePath("/b2b-access")
+  revalidatePath("/b2c-access")
   revalidatePath("/routes")
   revalidatePath("/driver")
   revalidatePath("/invoices")
@@ -168,6 +175,8 @@ export async function saveEveningOrder(
   const result = await storeEveningOrder(subscriberId, day, lines)
   if (result.ok) {
     revalidatePath("/subscriptions")
+    revalidatePath("/b2b-access")
+    revalidatePath("/b2c-access")
     revalidatePath("/driver")
     refresh()
     return { ok: true as const }
@@ -224,6 +233,8 @@ export async function saveClientDayOrder(
   const result = await storeEveningOrder(subscriberId, day, lines)
   if (result.ok) {
     revalidatePath("/subscriptions")
+    revalidatePath("/b2b-access")
+    revalidatePath("/b2c-access")
     revalidatePath("/routes")
     revalidatePath("/driver")
     revalidatePath("/invoices")

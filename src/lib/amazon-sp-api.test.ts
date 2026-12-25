@@ -2,7 +2,18 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { fillMissingOrderItems, getLwaAccessToken, getOrders, parseItemsCache, refreshMissingOrderItems } from "./amazon-sp-api.ts"
+import {
+  AMAZON_ORDERS_CACHE_MS,
+  fillMissingOrderItems,
+  getLwaAccessToken,
+  getOrders,
+  readSavedAmazonOrders,
+  parseItemsCache,
+  parseOrderCacheFile,
+  refreshMissingOrderItems,
+  type AmazonOrderCache,
+} from "./amazon-sp-api.ts"
+import { AMAZON_ORDERS_CACHE_NOTE } from "./amazon-sp-order-view.ts"
 
 const now = Date.parse("2026-12-18T17:00:00.000Z")
 const env = {
@@ -112,6 +123,163 @@ describe("amazon sp-api orders", () => {
     })
   })
 
+  it("keeps Amazon order requests on page load and reuses a cache younger than 15 minutes", () => {
+    const api = readFileSync(new URL("./amazon-sp-api.ts", import.meta.url), "utf8")
+    const profit = readFileSync(new URL("./printen-profit.ts", import.meta.url), "utf8")
+    const view = readFileSync(new URL("../components/printen-profit.tsx", import.meta.url), "utf8")
+    assert.equal(AMAZON_ORDERS_CACHE_MS, 15 * 60 * 1000)
+    assert.match(api, /amazon-sp-orders\.json/)
+    assert.match(api, /writeDataText\(ORDERS_OBJECT/)
+    assert.match(api, /readStoredText\(ORDERS_OBJECT\)/)
+    assert.match(api, /fromCache: true/)
+    assert.match(profit, /loadAmazonSpOrders/)
+    assert.match(profit, /ordersFromCache/)
+    assert.match(view, /AMAZON_ORDERS_CACHE_NOTE/)
+    assert.equal(AMAZON_ORDERS_CACHE_NOTE, "Данные из кеша. Amazon ограничил частоту запросов.")
+  })
+
+  it("reads a saved order cache and ignores an empty file", () => {
+    const saved = parseOrderCacheFile({
+      savedAt: now,
+      complete: true,
+      orders: [{ orderId: "305-1", date: "2026-12-01T10:00:00Z", status: "Shipped", amount: "18.40", currency: "EUR" }],
+    })
+    assert.equal(saved?.orders.length, 1)
+    assert.equal(saved?.orders[0]?.amount, "18.40")
+    assert.equal(parseOrderCacheFile({ savedAt: now, orders: [] }), null)
+    assert.equal(parseOrderCacheFile({ orders: [{ orderId: "305-1" }] }), null)
+  })
+
+  it("returns the saved orders when Amazon rate-limits the live request", async () => {
+    const saved: AmazonOrderCache = {
+      savedAt: now - AMAZON_ORDERS_CACHE_MS - 1,
+      complete: true,
+      orders: [{ orderId: "305-1", date: "2026-12-01T10:00:00Z", status: "Shipped", amount: "18.40", currency: "EUR" }],
+    }
+    let writes = 0
+    let orderCalls = 0
+    const started = Date.now()
+    const result = await getOrders(
+      env,
+      now,
+      async (url) => {
+        if (String(url).includes("/auth/o2/token")) return Response.json({ access_token: "access-token-value" })
+        orderCalls += 1
+        return Response.json({ errors: [{ code: "QuotaExceeded", message: "You exceeded your quota for the requested resource." }] }, { status: 429 })
+      },
+      {
+        read: async () => saved,
+        write: async () => {
+          writes += 1
+        },
+      },
+    )
+    assert.equal(result.ok, true)
+    if (result.ok) {
+      assert.equal(result.fromCache, true)
+      assert.equal(result.orders.length, 1)
+      assert.equal(result.orders[0]?.orderId, "305-1")
+    }
+    assert.equal(writes, 0)
+    assert.equal(orderCalls, 1)
+    assert.equal(Date.now() - started < 1500, true)
+  })
+
+  it("returns the saved orders without calling Amazon", async () => {
+    const result = await readSavedAmazonOrders({
+      read: async () => ({
+        savedAt: now - AMAZON_ORDERS_CACHE_MS - 1,
+        complete: true,
+        orders: [{ orderId: "305-8", date: "2026-12-01T10:00:00Z", status: "Shipped", amount: "18.40", currency: "EUR" }],
+      }),
+      write: async () => {
+        throw new Error("cache write should stay unused")
+      },
+    })
+    assert.equal(result.ok, true)
+    if (result.ok) {
+      assert.equal(result.fromCache, true)
+      assert.equal(result.orders[0]?.orderId, "305-8")
+    }
+  })
+
+  it("does not call Amazon while the saved cache is still fresh", async () => {
+    let calls = 0
+    const result = await getOrders(
+      env,
+      now,
+      async () => {
+        calls += 1
+        throw new Error("Amazon should stay unused")
+      },
+      {
+        read: async () => ({
+          savedAt: now - 60_000,
+          complete: true,
+          orders: [{ orderId: "305-9", date: "2026-11-02T10:00:00Z", status: "Shipped", amount: "11.00", currency: "EUR" }],
+        }),
+        write: async () => {},
+      },
+    )
+    assert.equal(calls, 0)
+    assert.equal(result.ok, true)
+    if (result.ok) {
+      assert.equal(result.fromCache, undefined)
+      assert.equal(result.orders[0]?.orderId, "305-9")
+    }
+  })
+
+  it("saves orders after a successful Amazon read and keeps the previous cache when the write is skipped", async () => {
+    const written: AmazonOrderCache[] = []
+    const result = await getOrders(
+      env,
+      now,
+      async (url) => {
+        if (String(url).includes("/auth/o2/token")) return Response.json({ access_token: "access-token-value" })
+        return Response.json({
+          payload: {
+            Orders: [
+              {
+                AmazonOrderId: "305-3",
+                PurchaseDate: "2026-12-10T10:00:00Z",
+                OrderStatus: "Shipped",
+                OrderTotal: { CurrencyCode: "EUR", Amount: "21.00" },
+              },
+            ],
+          },
+        })
+      },
+      {
+        read: async () => null,
+        write: async (cache) => {
+          written.push(cache)
+        },
+      },
+    )
+    assert.equal(result.ok, true)
+    if (result.ok) assert.equal(result.fromCache, undefined)
+    assert.equal(written.length, 1)
+    assert.equal(written[0]?.orders[0]?.orderId, "305-3")
+    assert.equal(written[0]?.savedAt, now)
+  })
+
+  it("still reports the Amazon limit when there is no saved cache", async () => {
+    const result = await getOrders(
+      env,
+      now,
+      async (url) => {
+        if (String(url).includes("/auth/o2/token")) return Response.json({ access_token: "access-token-value" })
+        return new Response("{}", { status: 429 })
+      },
+      {
+        read: async () => null,
+        write: async () => {},
+      },
+    )
+    assert.equal(result.ok, false)
+    if (!result.ok) assert.equal(result.error, "Amazon ограничил частоту запросов")
+  })
+
   it("hides the access token when the orders call fails", async () => {
     const result = await getOrders(env, now, async (url) => {
       if (String(url).includes("/auth/o2/token")) return Response.json({ access_token: "access-token-value" })
@@ -198,22 +366,21 @@ describe("amazon sp-api orders", () => {
     assert.equal(result.items.third, undefined)
   })
 
-  it("keeps the Shopify order page and shows the Amazon list on its own page", () => {
+  it("keeps the Shopify order page and the Amazon list off the office sidebar", () => {
     const shopify = readFileSync(new URL("../app/(dashboard)/orders/page.tsx", import.meta.url), "utf8")
-    const page = readFileSync(new URL("../app/(dashboard)/amazon/orders/page.tsx", import.meta.url), "utf8")
+    const ledger = readFileSync(new URL("../components/amazon-order-ledger.tsx", import.meta.url), "utf8")
     const table = readFileSync(new URL("../components/amazon-order-table.tsx", import.meta.url), "utf8")
     assert.match(shopify, /StoredOrdersCard/)
     assert.equal(shopify.includes("getOrders"), false)
     const sidebar = readFileSync(new URL("../components/app-sidebar.tsx", import.meta.url), "utf8")
-    assert.match(page, /loadAmazonSpOrders/)
-    assert.match(page, /loadOrderItems/)
-    assert.match(page, /AmazonItemsFill/)
-    assert.match(page, /AmazonOrderTable/)
+    assert.match(ledger, /loadAmazonSpOrders/)
+    assert.match(ledger, /loadOrderItems/)
+    assert.match(ledger, /AmazonItemsFill/)
+    assert.match(ledger, /AmazonOrderTable/)
     assert.match(table, /formatAmazonOrderItems\(items\[order\.orderId\]\)/)
     assert.match(table, /summary-zebra/)
     assert.match(table, /Всего/)
-    assert.match(page, /2010/)
-    assert.match(sidebar, /title: "Amazon Заказы"/)
-    assert.match(sidebar, /href: "\/amazon\/orders"/)
+    assert.equal(sidebar.includes('title: "Amazon Заказы"'), false)
+    assert.equal(sidebar.includes('href: "/amazon/orders"'), false)
   })
 })

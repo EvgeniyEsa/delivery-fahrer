@@ -25,6 +25,7 @@ import { LANDHAUS_SUBSCRIBER_ID, orderChangeIsLate, splitPrintedOrder } from "@/
 import { listProducts } from "@/lib/products"
 import { driverShelf, readBasketLines } from "@/lib/driver-basket"
 import { quoteBasket, type QuotedLine } from "@/lib/driver-basket-math"
+import { breadIsSliced, breadMergeKey, slicedBreadPrice } from "@/lib/bread-slice-price"
 import { expandForBakery } from "@/lib/set-parts"
 import { readCancelledOrders } from "@/lib/cancelled-orders"
 import { readPostalIds } from "@/lib/postal-shipments"
@@ -49,6 +50,7 @@ export type DriverItem = {
   quantity: number
   image: string
   amount?: number | null
+  price?: number | null
   bakery: DriverBakery | ""
   article: string
   addition?: boolean
@@ -117,6 +119,14 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
   const skuOf = productSkuLookup(catalog)
   const nameOf = catalogNameLookup(catalog)
   const bakeryOf = driverBakeryLookup(catalog)
+  const priceOf = (article: string, name: string, bakery: string) => {
+    const product = catalog.find(
+      (item) =>
+        item.vendor === bakery &&
+        ((article && item.sku.trim() === article) || item.name.trim() === name.replace(/\s+geschnitten$/i, "").trim()),
+    )
+    return slicedBreadPrice(product?.price ?? null, name)
+  }
   const partnerById = new Map(partners.map((partner) => [partner.id, partner]))
 
   const skippedIds = new Set(skipped.ids)
@@ -185,6 +195,7 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
           quantity: piece.quantity,
           image: photo({ name: piece.name, article: piece.article, vendor: piece.bakery }),
           amount: null,
+          price: priceOf(piece.article, piece.name, piece.bakery),
           bakery: piece.bakery,
           article: piece.article,
         })
@@ -338,6 +349,7 @@ export async function listDriverStops(day: string, options?: { includePostal?: b
     nameOf,
     skuOf,
     photo,
+    priceOf,
     day,
   )
   const mailed = new Set(postalIds)
@@ -526,6 +538,7 @@ function withBakeryInvoices(
   catalogName: (article: string, bakery: string) => string,
   articleForName: (input: { name: string; article?: string; bakery?: string }) => string,
   photo: (input: { name: string; article?: string; vendor?: string }) => string,
+  priceOf: (article: string, name: string, bakery: string) => number | null,
   deliveryDay: string,
 ) {
   const totals = new Map<DriverBakery, Map<string, DriverItem>>()
@@ -562,19 +575,18 @@ function withBakeryInvoices(
         if (isFridayOnlyBread(piece) && !isFriday(deliveryDay)) continue
         const rows = (item.addition ? extras : totals).get(piece.bakery) ?? new Map()
         const label = piece.article ? catalogName(piece.article, piece.bakery) : ""
-        const key = label
-          ? piece.article
-          : `${piece.article}|${piece.name.toLocaleLowerCase("de-DE")}`
+        const key = breadMergeKey(piece.bakery, piece.article, piece.name)
         const current = rows.get(key)
         if (current) {
           current.quantity += piece.quantity
           if (!current.article) current.article = piece.article
         } else {
           rows.set(key, {
-            name: label || piece.name,
+            name: breadIsSliced(piece.name) ? piece.name : label || piece.name,
             quantity: piece.quantity,
             image: photo({ name: piece.name, article: piece.article, vendor: piece.bakery }),
             amount: null,
+            price: priceOf(piece.article, piece.name, piece.bakery),
             bakery: piece.bakery,
             article: piece.article,
           })
@@ -602,9 +614,7 @@ function withBakeryInvoices(
 function mergeRolls(rows: DriverItem[]) {
   const merged = new Map<string, DriverItem>()
   for (const row of rows) {
-    const key = row.article
-      ? `${row.bakery}|${normalizeArticle(row.article)}`
-      : `${row.bakery}|${row.name.toLocaleLowerCase("de-DE")}`
+    const key = breadMergeKey(row.bakery, row.article ? normalizeArticle(row.article) : "", row.name)
     const current = merged.get(key)
     if (current) current.quantity += row.quantity
     else merged.set(key, { ...row })

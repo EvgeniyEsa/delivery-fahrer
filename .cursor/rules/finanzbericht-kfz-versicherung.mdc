@@ -1,0 +1,12 @@
+---
+description: Страховка машины в Finanzbericht — Betriebsausgabe, НДС 0
+alwaysApply: true
+---
+
+# Finanzbericht: страховка машины
+
+Платёж Kfz-Versicherung — Betriebsausgabe. НДС 0. Vorsteuer по нему нет.
+
+Так идут Württembergische, ежемесячно 131,12 € с Commerzbank, и HUK-Coburg, если в назначении стоит Kraftfahrt-Versicherung. Новые такие платежи тоже сразу Betriebsausgabe с НДС 0, без ставки 7 процентов.
+
+Частная ответственность, Rechtsschutz и прочие страховки без признака машины этим правилом не становятся страховкой машины.

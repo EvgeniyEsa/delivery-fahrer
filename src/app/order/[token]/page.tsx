@@ -8,6 +8,7 @@ import { B2bOrderForm } from "@/components/b2b-order-form"
 import { PauseRangeCalendar } from "@/components/pause-range-calendar"
 import { LieferscheinNote } from "@/components/lieferschein-note"
 import { OrderDocumentsMenu } from "@/components/order-documents-menu"
+import { PortalTour } from "@/components/portal-tour"
 import { OrderWhatsApp } from "@/components/order-whatsapp"
 import { OrderCalendar } from "@/components/order-calendar"
 import { TourProgress } from "@/components/tour-progress"
@@ -154,7 +155,15 @@ async function OrderBody({
 
   return (
     <main className={customerOrderShell}>
-      <OrderDocumentsMenu token={token} />
+      <OrderDocumentsMenu
+        token={token}
+        whatsappHref={orderWhatsAppHref({
+          number: slipNumber,
+          dayLabel: formatPortalDay(day),
+          name: subscriber.name,
+        })}
+      />
+      <PortalTour kind="order" />
       <div className="flex min-w-0 w-full max-w-2xl flex-1 flex-col gap-6">
       <div className="flex min-w-0 flex-col gap-1">
           <p className="text-sm text-muted-foreground">{portal.bakery} · Bestellung</p>

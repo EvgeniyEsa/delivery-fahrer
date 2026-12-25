@@ -9,23 +9,51 @@ import {
   listReminders,
   monthCells,
   reminderDue,
+  shiftMonths,
   type CalendarBook,
   type ReminderKind,
 } from "@/lib/office-calendar"
 import { cn } from "cn"
 
 const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]
+const MONTHS = [
+  "январь",
+  "февраль",
+  "март",
+  "апрель",
+  "май",
+  "июнь",
+  "июль",
+  "август",
+  "сентябрь",
+  "октябрь",
+  "ноябрь",
+  "декабрь",
+]
 
 export function OfficeCalendar({ book, today, month }: { book: CalendarBook; today: string; month: string }) {
   const [kind, setKind] = useState<ReminderKind>("gift")
   const [title, setTitle] = useState("")
   const [eventDate, setEventDate] = useState("")
+  const [shownMonth, setShownMonth] = useState(month)
   const [note, setNote] = useState("")
   const [url, setUrl] = useState("")
   const [error, setError] = useState("")
   const [pending, startTransition] = useTransition()
   const reminders = listReminders(book)
-  const cells = monthCells(month, reminders)
+  const cells = monthCells(shownMonth, reminders)
+  const monthIndex = Number(shownMonth.slice(5, 7)) - 1
+  const monthTitle = `${MONTHS[monthIndex] ?? shownMonth} ${shownMonth.slice(0, 4)}`
+
+  function chooseDay(on: string) {
+    setEventDate(on)
+    setShownMonth(on.slice(0, 7))
+  }
+
+  function moveMonth(step: number) {
+    const next = shiftMonths(`${shownMonth}-01`, step)
+    if (next) setShownMonth(next.slice(0, 7))
+  }
 
   function add(event: React.FormEvent) {
     event.preventDefault()
@@ -46,6 +74,25 @@ export function OfficeCalendar({ book, today, month }: { book: CalendarBook; tod
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            className="size-10 rounded-lg border text-xl"
+            aria-label="Предыдущий месяц"
+            onClick={() => moveMonth(-1)}
+          >
+            ‹
+          </button>
+          <h2 className="text-base font-semibold capitalize">{monthTitle}</h2>
+          <button
+            type="button"
+            className="size-10 rounded-lg border text-xl"
+            aria-label="Следующий месяц"
+            onClick={() => moveMonth(1)}
+          >
+            ›
+          </button>
+        </div>
         <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground">
           {WEEKDAYS.map((day) => (
             <div key={day}>{day}</div>
@@ -53,13 +100,18 @@ export function OfficeCalendar({ book, today, month }: { book: CalendarBook; tod
         </div>
         <div className="mt-2 grid grid-cols-7 gap-1">
           {cells.map((cell) => (
-            <div
+            <button
               key={cell.on}
+              type="button"
+              aria-pressed={cell.on === eventDate}
+              aria-label={cell.on.split("-").reverse().join(".")}
               className={cn(
                 "min-h-16 rounded-md px-1 py-1 text-left text-xs",
                 cell.inMonth ? "bg-background" : "text-muted-foreground",
                 cell.on === today && "ring-1 ring-foreground",
+                cell.on === eventDate && "bg-foreground text-background",
               )}
+              onClick={() => chooseDay(cell.on)}
             >
               <div>{Number(cell.on.slice(8))}</div>
               {cell.marks.slice(0, 2).map((mark) => (
@@ -67,7 +119,7 @@ export function OfficeCalendar({ book, today, month }: { book: CalendarBook; tod
                   {mark}
                 </p>
               ))}
-            </div>
+            </button>
           ))}
         </div>
       </section>
@@ -98,7 +150,11 @@ export function OfficeCalendar({ book, today, month }: { book: CalendarBook; tod
             type="date"
             className="h-10 rounded-lg border bg-background px-3"
             value={eventDate}
-            onChange={(event) => setEventDate(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value
+              setEventDate(next)
+              if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setShownMonth(next.slice(0, 7))
+            }}
             required
           />
         </label>

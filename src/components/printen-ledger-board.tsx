@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react"
 
 import { createPrintenProduct, deletePrintenProduct, renamePrintenStockName, setLedgerRemainder } from "@/app/(dashboard)/ledger/actions"
+import { AuszugCategorySelect } from "@/components/auszug-category-select"
 import { savePrintenStockOrder } from "@/app/printen/actions"
 import { DocumentCarousel, DocumentStage } from "@/components/document-carousel"
 import { PrintenDriverList } from "@/components/printen-driver-list"
@@ -14,6 +15,7 @@ import { printenReceiptVatTotal } from "@/lib/printen-finance"
 import { printenPeriodMonths, printenPeriodSummary, type PrintenPeriodOrder } from "@/lib/printen-period"
 import { Button } from "@/components/ui/button"
 import { hiddenPrintenKonfekt, type LedgerEntry, type LedgerKind, type StockRow } from "@/lib/printen-ledger-types"
+import type { AuszugLine } from "@/lib/finance-auszug"
 import type { PrintenPickupLine } from "@/lib/printen-pickup"
 import type { PrintenPrice } from "@/lib/printen-prices"
 import type { AmazonSaleLine } from "@/lib/printen-profit"
@@ -49,6 +51,8 @@ export function PrintenLedgerBoard({
   orders = null,
   photos = {},
   photoUpload = false,
+  categoryEdit = false,
+  categoryLines = {},
   amazonOrders = [],
   receiptVatRows = [],
   vatYear = 2026,
@@ -69,6 +73,8 @@ export function PrintenLedgerBoard({
   orders?: ReactNode
   photos?: Record<string, string>
   photoUpload?: boolean
+  categoryEdit?: boolean
+  categoryLines?: Record<string, Pick<AuszugLine, "private" | "investment" | "printenExpense" | "broetliExpense" | "softwareExpense" | "betriebsausgabeExpense" | "storno">>
   amazonOrders?: PrintenPeriodOrder[]
   receiptVatRows?: Array<{ date: string; category: string; gross: number }>
   vatYear?: number
@@ -363,6 +369,7 @@ export function PrintenLedgerBoard({
                     <th className="px-4 py-2 text-right font-medium">Шт.</th>
                     <th className="px-4 py-2 text-right font-medium">Цена</th>
                     <th className="px-4 py-2 text-right font-medium">Сумма</th>
+                    {categoryEdit ? <th className="px-4 py-2 font-medium">Категория</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -376,6 +383,11 @@ export function PrintenLedgerBoard({
                       <td className="px-4 py-2 text-right tabular-nums">{item.quantity ?? "—"}</td>
                       <td className="px-4 py-2 text-right tabular-nums">{item.unitPrice == null ? "—" : formatPrice(item.unitPrice)}</td>
                       <td className={`px-4 py-2 text-right tabular-nums ${MONEY_OUT}`}>{formatPrice(item.amount)}</td>
+                      {categoryEdit ? (
+                        <td className="px-4 py-2">
+                          {categoryLines[item.id] ? <AuszugCategorySelect id={item.id} line={categoryLines[item.id]} /> : null}
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>

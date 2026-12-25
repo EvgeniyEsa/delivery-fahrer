@@ -36,7 +36,7 @@ export function PrintenDriverList({ lines }: { lines: PrintenPickupLine[] }) {
 
   if (lines.length === 0) {
     return (
-      <p className="rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
+      <p data-driver-printen="" className="rounded-xl bg-card px-4 py-6 text-sm text-muted-foreground ring-1 ring-foreground/10">
         {t("printenEmpty")}
       </p>
     )
@@ -45,7 +45,7 @@ export function PrintenDriverList({ lines }: { lines: PrintenPickupLine[] }) {
   const groups = groupLines(lines)
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-driver-printen="" className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         {t("printenIntro")}
       </p>

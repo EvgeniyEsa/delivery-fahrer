@@ -4,6 +4,7 @@ import { Suspense } from "react"
 
 import { removeB2cAccess, removeB2cFromAbo, saveB2cAccess } from "@/app/(dashboard)/b2c-access/actions"
 import { B2bPasswordBoard, type B2bAccessClient } from "@/components/b2b-password-board"
+import { OfficeClientWorkspace } from "@/components/office-client-workspace"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { aboTokenFor } from "@/lib/abo-cabinet"
@@ -32,6 +33,9 @@ export default function B2cAccessPage() {
       </div>
       <Suspense fallback={<BoardFallback />}>
         <AccessBoard />
+      </Suspense>
+      <Suspense fallback={<BoardFallback />}>
+        <OfficeClientWorkspace segment="b2c" />
       </Suspense>
     </div>
   )
@@ -146,7 +150,7 @@ function cabinetRows(
         login: access?.login || email,
         password: access?.password ?? "",
         hasPassword: Boolean(access),
-        href: token ? `${origin}/abo/${token}` : `${origin}/order/login`,
+        href: token ? `${origin}/abo/${token}` : "",
         guide: guideFromStore(guides, group.map((client) => client.id), b2cGuide(canonical.id)),
         bakery: bakeryFromStore(bakeries, group.map((client) => client.id)),
         ready,

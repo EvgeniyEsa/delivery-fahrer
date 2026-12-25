@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import type { ClosureDay } from "@/lib/closure-mark"
 import { splitProductArticle } from "@/lib/product-article"
-import type { Subscriber } from "@/lib/subscriber-types"
+import type { Subscriber, SubscriberSegment } from "@/lib/subscriber-types"
 
 type ProductRow = {
   key: string
@@ -68,6 +68,7 @@ export function SubscriberForm({
   blocked = [],
   pauseMin,
   pauseMax,
+  segment = "b2c",
   onCancel,
   onSaved,
 }: {
@@ -76,6 +77,7 @@ export function SubscriberForm({
   blocked?: string[]
   pauseMin: string
   pauseMax: string
+  segment?: SubscriberSegment
   onCancel: () => void
   onSaved: () => void
 }) {
@@ -124,7 +126,7 @@ export function SubscriberForm({
     startTransition(async () => {
       const result = subscriber
         ? await updateSubscriber(subscriber.id, input)
-        : await createSubscriber(input)
+        : await createSubscriber(input, segment)
       if (!result.ok) {
         setError(result.error)
         return

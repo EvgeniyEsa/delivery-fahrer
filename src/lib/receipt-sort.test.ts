@@ -3,7 +3,7 @@ import { describe, it } from "node:test"
 
 import { readFileSync } from "node:fs"
 
-import { guessReceipt, isReceiptCategory, receiptCheck, receiptRecordDate, receiptVat, sortReceipts, uploadDay, vorsteuerFromPapers } from "./receipt-sort.ts"
+import { guessReceipt, isReceiptCategory, RECEIPT_LABELS, receiptCheck, receiptRecordDate, receiptVat, sortReceipts, uploadDay, vorsteuerFromPapers } from "./receipt-sort.ts"
 
 describe("receipt category", () => {
   it("reads a gas station receipt as fuel", () => {
@@ -47,6 +47,34 @@ describe("receipt category", () => {
     assert.equal(license.category, "lizenz")
     assert.equal(license.amount, 46.41)
     assert.equal(guessReceipt("DHL Deutsche Post\nRechnungsbetrag: 11,90").category, "versand")
+    const dhlTotal = guessReceipt("Deutsche Post AG\nGesamtsumme Netto 60,90 €\nUmsatzsteuer 0 % 0,00 €\nGesamtsumme Brutto 60,90 €\nDer Betrag von 60,90 € wird belastet.\nRechnungsdatum 23.12.2026")
+    assert.equal(dhlTotal.category, "versand")
+    assert.equal(dhlTotal.seller, "DHL")
+    assert.equal(dhlTotal.amount, 60.9)
+    assert.equal(dhlTotal.date, "2026-12-23")
+    assert.equal(guessReceipt("Deutsche Post AG\nGesamtsumme Netto 51,18 €\nGesamtsumme Brutto 60,90 €").amount, 60.9)
+    const coupon = guessReceipt("Deutsche Post AG\nDHL Online Frankierung\n2 kg - Paket 6,19 €\nCoupon eingelöst -6,19 €\nRechnungsbetrag: 0,00 €\nDie Bezahlung von 0,00 € ist bereits erfolgt.\n16.12.2026")
+    assert.equal(coupon.category, "versand")
+    assert.equal(coupon.seller, "DHL")
+    assert.equal(coupon.amount, 0)
+    assert.equal(coupon.date, "2026-12-16")
+    const paket = guessReceipt(
+      [
+        "DHL Paket GmbH",
+        "Rechnung",
+        "Rechnungsdatum: 30.11.2026",
+        "Rechnungsbetrag (ohne Umsatzsteuer) 7,95 EUR",
+        "Umsatzsteuer (C1) 19% von 7,95 EUR 1,51 EUR",
+        "Rechnungsbetrag (inklusive Umsatzsteuer) 9,46 EUR",
+        "Monatspauschale Tarif S 1 C1 7,95",
+        "Rechnungsbetrag (ohne Umsatzsteuer): 7,95",
+      ].join("\n"),
+    )
+    assert.equal(paket.category, "versand")
+    assert.equal(paket.seller, "DHL")
+    assert.equal(paket.amount, 9.46)
+    assert.equal(paket.date, "2026-11-30")
+    assert.deepEqual(receiptVat(paket.amount ?? 0, "versand"), { rate: 19, net: 7.95, vat: 1.51, counted: true })
     assert.equal(guessReceipt("Amazon Verkaufsgebühr\nSumme: 20,00").category, "gebuehr")
     assert.equal(guessReceipt("Verpackung\nFolding Box\nSumme: 226,60").category, "verpackung")
     assert.equal(guessReceipt("Kräuterprinten\nMandel-Nougat\n2er Holzkiste\nSumme: 160,79").category, "printen")
@@ -81,8 +109,21 @@ describe("receipt category", () => {
 
   it("lets the Printen receipt form choose Lizenz and the other Printen expenses", () => {
     const inbox = readFileSync(new URL("../components/receipt-inbox.tsx", import.meta.url), "utf8")
-    assert.match(inbox, /printen: \["printen", "lizenz", "versand", "verpackung", "gebuehr", "werbung"\]/)
-    assert.match(inbox, /lieferung: \["fuel", "ads", "broetli", "other"\]/)
+    assert.match(inbox, /printen: \["printen", "lizenz", "versand", "verpackung", "gebuehr", "werbung", "fba"\]/)
+    assert.equal(isReceiptCategory("fba"), true)
+    assert.equal(isReceiptCategory("payout"), true)
+    assert.equal(isReceiptCategory("amazon_sale"), true)
+    assert.match(inbox, /lieferung: \["fuel", "ads", "broetli", "software", "other"\]/)
+    assert.equal(isReceiptCategory("software"), true)
+    assert.equal(RECEIPT_LABELS.software, "Софт")
+    assert.match(inbox, /Mehrwertsteuer по загруженным чекам/)
+    assert.equal(inbox.includes("DATEV, Kz 66"), false)
+    assert.equal(inbox.includes("Разница:"), false)
+    assert.match(inbox, /name="vatRate"/)
+    assert.match(inbox, /0%/)
+    assert.match(inbox, /7%/)
+    assert.match(inbox, /19%/)
+    assert.equal(inbox.includes('category === "software"'), false)
     assert.match(inbox, /RECEIPT_LABELS/)
     assert.equal(inbox.includes('printen: ["printen"]'), false)
     assert.equal(isReceiptCategory("lizenz"), true)
@@ -96,6 +137,22 @@ describe("receipt category", () => {
     const guess = guessReceipt("Total: 15,00\nStar Markt")
     assert.equal(guess.category, null)
     assert.equal(guess.sure, false)
+  })
+
+  it("reads a German thousands amount on a Gartenarbeit invoice as 2000.99", () => {
+    const guess = guessReceipt(
+      [
+        "Rechnung",
+        "Gesamtbetrag (netto) 1.681,50 EUR",
+        "319,49",
+        "Gesamtbetrag (brutto) 2.000,99 EUR",
+        "29.10.2026",
+        "Gartenarbeit 88,5 Std 19 EUR 1.681,50 EUR",
+        "USt. 19%",
+      ].join("\n"),
+    )
+    assert.equal(guess.amount, 2000.99)
+    assert.equal(guess.date, "2026-10-29")
   })
 
   it("reads the baker invoice total written with a euro sign", () => {
@@ -119,6 +176,35 @@ describe("receipt category", () => {
     assert.equal(guess.category, null)
     assert.equal(guess.amount, 179.47)
     assert.equal(guess.date, "2026-12-10")
+  })
+
+  it("reads an X software invoice as software without inventing VAT", () => {
+    const guess = guessReceipt("X Subscription Corp.\nInvoice\nTotal in EUR €115.50\nInvoice date Nov 28, 2026")
+    assert.equal(guess.category, "software")
+    assert.equal(guess.sure, true)
+    assert.equal(guess.amount, 115.5)
+    assert.equal(guess.date, "2026-11-28")
+    assert.deepEqual(receiptVat(guess.amount ?? 0, "software"), { rate: 0, net: 115.5, vat: 0, counted: false })
+  })
+
+  it("reads an English subscription invoice total and invoice date", () => {
+    const guess = guessReceipt(
+      [
+        "X Subscription Corp.",
+        "Invoice",
+        "Invoice reference: TESTREF123",
+        "Subscription Ultra (monthly)",
+        "Renews on Dec 28, 2026",
+        "Billing period Nov 28, 2026 – Dec 28, 2026",
+        "Invoice date Nov 28, 2026",
+        "Subtotal in EUR €115.50",
+        "Total in EUR €115.50",
+        "Paid in full on Nov 28, 2026.",
+      ].join("\n"),
+    )
+    assert.equal(guess.seller, "X Subscription Corp.")
+    assert.equal(guess.amount, 115.5)
+    assert.equal(guess.date, "2026-11-28")
   })
 
   it("does not take Brötli Lieferdienst as the seller", () => {
@@ -156,18 +242,20 @@ describe("receipt date", () => {
     assert.deepEqual(receiptRecordDate("12.03.2026", "2026-12-17"), { date: "2026-12-17", recognized: false })
   })
 
-  it("sorts the list by the receipt date, newest first", () => {
+  it("puts the last uploaded receipt first, even when its date is older", () => {
     const sorted = sortReceipts([
-      { date: "2026-03-12", savedAt: "2026-12-17T01:00:00.000Z" },
       { date: "2026-12-17", savedAt: "2026-12-17T02:00:00.000Z" },
-      { date: "2026-03-12", savedAt: "2026-12-17T03:00:00.000Z" },
+      { date: "2026-03-12", savedAt: "2026-12-23T21:10:00.000Z" },
+      { date: "2026-11-30", savedAt: "2026-12-20T01:00:00.000Z" },
+      { date: "2026-12-01" },
     ])
     assert.deepEqual(
-      sorted.map((row) => `${row.date} ${row.savedAt}`),
+      sorted.map((row) => `${row.date} ${row.savedAt ?? ""}`),
       [
+        "2026-03-12 2026-12-23T21:10:00.000Z",
+        "2026-11-30 2026-12-20T01:00:00.000Z",
         "2026-12-17 2026-12-17T02:00:00.000Z",
-        "2026-03-12 2026-12-17T03:00:00.000Z",
-        "2026-03-12 2026-12-17T01:00:00.000Z",
+        "2026-12-01 ",
       ],
     )
   })
@@ -187,6 +275,10 @@ describe("receipt vat check", () => {
     assert.deepEqual(receiptVat(107, "printen"), { rate: 7, net: 100, vat: 7, counted: true })
     assert.deepEqual(receiptVat(107, "broetli"), { rate: 7, net: 100, vat: 7, counted: true })
     assert.deepEqual(receiptVat(46.41, "lizenz"), { rate: 19, net: 39, vat: 7.41, counted: true })
+    assert.deepEqual(receiptVat(115.5, "software"), { rate: 0, net: 115.5, vat: 0, counted: false })
+    assert.deepEqual(receiptVat(107, "broetli", 0), { rate: 0, net: 107, vat: 0, counted: false })
+    assert.deepEqual(receiptVat(107, "other", 7), { rate: 7, net: 100, vat: 7, counted: true })
+    assert.deepEqual(receiptVat(119, "software", 19), { rate: 19, net: 100, vat: 19, counted: true })
     assert.equal(receiptVat(119, "versand").rate, 19)
     assert.equal(receiptVat(119, "verpackung").rate, 19)
     assert.equal(receiptVat(119, "gebuehr").rate, 19)

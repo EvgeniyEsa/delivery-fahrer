@@ -18,11 +18,12 @@ const legacyWorker = readFileSync(new URL("../../public/driver/sw.js", import.me
 describe("driver first screen", () => {
   it("renders the Fahrer shell before clients, tours and the calendar data arrive", () => {
     const pageFn = page.slice(page.indexOf("export default function DriverPage"), page.indexOf("async function DriverToday"))
-    assert.match(pageFn, /<DriverShell/)
+    assert.doesNotMatch(pageFn, /<DriverShell/)
     assert.doesNotMatch(pageFn, /listDriverStops/)
     assert.doesNotMatch(pageFn, /readDriverDays/)
     assert.doesNotMatch(pageFn, /listStoredOrders/)
-    assert.match(page, /fallback=\{<DriverShell/)
+    assert.doesNotMatch(page, /fallback=\{<DriverShell/)
+    assert.match(loading, /<DriverShell/)
     assert.match(shell, /data-driver-shell/)
     assert.match(shell, /Arbeitstage|workDays/)
     assert.match(shell, /data-driver-days-toggle/)
@@ -35,9 +36,9 @@ describe("driver first screen", () => {
   })
 
   it("never leaves a blank black screen while Fahrer is opening", () => {
-    assert.match(layout, /<DriverShell/)
+    assert.doesNotMatch(layout, /<DriverShell/)
     assert.match(layout, /fallback=/)
-    assert.doesNotMatch(layout, /DriverSplash/)
+    assert.match(layout, /DriverSplash/)
     assert.match(loading, /DriverShell/)
     assert.doesNotMatch(page, /DriverSplash/)
     assert.doesNotMatch(morning, /phase === "check"/)
@@ -47,6 +48,8 @@ describe("driver first screen", () => {
     assert.doesNotMatch(worker, /sleep\(6000\)/)
     assert.doesNotMatch(worker, /response\.blob\(\)/)
     assert.doesNotMatch(worker, /background:#3c3f46/)
+    assert.match(worker, /const online = await load\(request, cache, url, true\)/)
+    assert.match(worker, /if \(cached\) \{/)
     assert.match(worker, /Загрузка тура/)
     assert.doesNotMatch(legacyWorker, /sleep\(6000\)/)
     assert.doesNotMatch(legacyWorker, /background:#3c3f46/)

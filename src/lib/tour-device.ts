@@ -237,8 +237,8 @@ export function releaseScreen() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("driver-live"))
 }
 
-const OFFLINE_PREFIXES = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "driver-scroll:", "tour-acked:", "tour-radius:"]
-const TOUR_CACHE = "driver-tour-v41"
+const OFFLINE_PREFIXES = ["tour-deliveries:", "tour-picks:", "collected-goods:", "driver-corrections:", "driver-screen:", "driver-scroll:", "tour-acked:", "tour-radius:", "driver-tour-snapshot"]
+const TOUR_CACHE = "driver-tour"
 const KEPT_STORES = ["driver-fuel", "driver-day-settle", "driver-pay.json", "driver-days.json", "delivery-proofs"]
 
 export function shiftEndKeeps(store: string) {
@@ -259,7 +259,7 @@ export function shiftEndClears(kind: "local" | "session" | "indexeddb" | "cache"
     return key.startsWith("tour-leg:") || key === SCREEN_HOLD || key === "driver-screen-day"
   }
   if (kind === "indexeddb") return key === "driver-tour"
-  return key === TOUR_CACHE
+  return key === TOUR_CACHE || key.startsWith("driver-tour-")
 }
 
 export async function clearOfflineCache() {
@@ -305,7 +305,11 @@ export async function clearOfflineCache() {
     // The photos stay until the next end of shift.
   }
   try {
-    if (typeof caches !== "undefined") await caches.delete(TOUR_CACHE)
+    if (typeof caches !== "undefined") {
+      for (const key of await caches.keys()) {
+        if (shiftEndClears("cache", key)) await caches.delete(key)
+      }
+    }
   } catch {
     // The service worker keeps the last stored tour.
   }

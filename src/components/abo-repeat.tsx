@@ -6,6 +6,7 @@ type RepeatApi = {
   picking: boolean
   repeats: string[]
   begin: () => void
+  showChoices: () => void
   cancel: () => void
   toggle: (day: string) => void
 }
@@ -37,6 +38,7 @@ export function AboRepeatProvider({
       document.getElementById("abo-calendar")?.scrollIntoView({ behavior: "smooth", block: "start" })
     })
   }, [])
+  const showChoices = useCallback(() => setPicking(true), [])
   const cancel = useCallback(() => setPicking(false), [])
   const toggle = useCallback(
     (date: string) => {
@@ -48,8 +50,8 @@ export function AboRepeatProvider({
     [day, min, max],
   )
   const value = useMemo(
-    () => ({ picking, repeats, begin, cancel, toggle }),
-    [picking, repeats, begin, cancel, toggle],
+    () => ({ picking, repeats, begin, showChoices, cancel, toggle }),
+    [picking, repeats, begin, showChoices, cancel, toggle],
   )
 
   return <RepeatContext.Provider value={value}>{children}</RepeatContext.Provider>

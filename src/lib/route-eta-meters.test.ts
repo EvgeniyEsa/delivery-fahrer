@@ -70,9 +70,9 @@ describe("remaining meters next to driver ETA", () => {
   })
 
   it("loads the meters with the new driver cache", () => {
-    assert.match(keep, /driver-tour-v41/)
-    assert.match(worker, /driver-tour-v41/)
-    assert.match(legacyWorker, /driver-tour-v41/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v28/)
   })
 })

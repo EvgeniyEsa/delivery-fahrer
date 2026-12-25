@@ -2,7 +2,9 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { auszugReplacementsForUpload, type AuszugReplacement } from "@/lib/auszug-replace"
-import { applyAuszugInvestment, applyAuszugPrivate, auszugBookingKey, auszugIsInvestment, preserveAuszugInvestment, preserveAuszugPrivate, type AuszugLine } from "@/lib/finance-auszug"
+import { applyAuszugCategory, applyAuszugInvestment, applyAuszugPrivate, auszugBookingKey, collapseAuszugPaymentDupes, decodeAuszugBytes, isAuszugCategory, missingAuszugLines, parseAuszug, projectAuszugLines, preserveAuszugCategory, preserveAuszugPrivate, type AuszugCategory, type AuszugLine } from "@/lib/finance-auszug"
+import { expenseUploadKind } from "@/lib/printen-expense-file"
+import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
 import {
   auszugMonth,
   auszugMonthsToReplace,
@@ -37,7 +39,7 @@ export async function listAuszugLines(): Promise<AuszugLine[]> {
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { lines?: unknown }).lines)) return []
     return (parsed as { lines: unknown[] }).lines.flatMap((row) =>
       isLine(row)
-        ? [{ ...row, private: row.private === true, investment: auszugIsInvestment(row), bank: row.bank, column: row.column ?? (row.bank ? undefined : "lieferung") }]
+        ? [{ ...row, private: row.private === true, investment: row.investment === true, printenExpense: row.printenExpense === true, broetliExpense: row.broetliExpense === true, softwareExpense: row.softwareExpense === true, betriebsausgabeExpense: row.betriebsausgabeExpense === true, storno: row.storno === true, bank: row.bank, column: row.column ?? (row.bank ? undefined : "lieferung") }]
         : [],
     )
   } catch {
@@ -66,7 +68,7 @@ export async function saveAuszug(input: {
       bank: input.bank,
       column,
     }))
-  const lines = [...kept, ...preserveAuszugInvestment(current, preserveAuszugPrivate(current, incoming))].sort((left, right) => right.date.localeCompare(left.date) || left.id.localeCompare(right.id))
+  const lines = collapseAuszugPaymentDupes([...kept, ...preserveAuszugCategory(current, preserveAuszugPrivate(current, incoming))]).sort((left, right) => right.date.localeCompare(left.date) || left.id.localeCompare(right.id))
   const fileKey = `finance-auszug/${Date.now()}-${safeName(input.fileName)}`
   const uploadedAt = new Date().toISOString()
   const book = await readBookObject()
@@ -107,6 +109,43 @@ export async function saveAuszug(input: {
   if (!written) return { ok: false as const, error: "Не удалось сохранить выписку." }
   await writeStoredBytes(fileKey, input.bytes, "application/octet-stream")
   return { ok: true as const, added: input.lines.length, kept: kept.length, replaced: fresh }
+}
+
+export async function restoreMissingAuszugLines() {
+  const current = await listAuszugLines()
+  const files = await listAuszugFiles()
+  const sources: { column: NonNullable<AuszugLine["column"]>; bank: NonNullable<AuszugLine["bank"]>; lines: AuszugLine[] }[] = []
+  for (const file of files) {
+    const bytes = await readStoredBytes(file.fileKey)
+    if (!bytes) continue
+    const text = await storedAuszugText(bytes)
+    if (!text) continue
+    sources.push({ column: file.column, bank: file.bank, lines: parseAuszug(text) })
+  }
+  if (sources.length === 0) return { added: 0 }
+  const covered = new Set(sources.map((source) => `${source.column}|${source.bank}`))
+  const lineBank = (line: AuszugLine) => {
+    const column = line.column ?? "lieferung"
+    return `${column}|${line.bank ?? (column === "garten" ? "first" : column === "printen" ? "revolut" : "commerzbank")}`
+  }
+  const untouched = current.filter((line) => !covered.has(lineBank(line)))
+  const projected = [...untouched, ...projectAuszugLines(current.filter((line) => covered.has(lineBank(line))), sources)]
+  const added = Math.max(0, projected.length - current.length)
+  if (projected.length === current.length && projected.every((line) => current.some((item) => item.id === line.id))) return { added: 0 }
+  const lines = projected.sort((left, right) => right.date.localeCompare(left.date) || left.id.localeCompare(right.id))
+  const written = await writeLines(lines)
+  if (!written) return { added: 0 }
+  return { added }
+}
+
+async function storedAuszugText(bytes: Uint8Array) {
+  const kind = expenseUploadKind(bytes)
+  if (kind === "jpeg" || kind === "png" || kind === "heic") return ""
+  try {
+    return kind === "pdf" ? (await invoiceRowsFromPdf(bytes)).join("\n") : decodeAuszugBytes(bytes)
+  } catch {
+    return ""
+  }
 }
 
 export async function listAuszugFiles() {
@@ -257,6 +296,16 @@ export async function setAuszugInvestment(id: string, value: boolean) {
   return { ok: true as const }
 }
 
+export async function setAuszugCategory(id: string, category: AuszugCategory) {
+  if (!isAuszugCategory(category)) return { ok: false as const, error: "Нет такой категории." }
+  const current = await listAuszugLines()
+  if (!current.some((line) => line.id === id)) return { ok: false as const, error: "Проводка не найдена." }
+  const lines = applyAuszugCategory(current, id, category)
+  const written = await writeLines(lines)
+  if (!written) return { ok: false as const, error: "Не удалось сохранить категорию." }
+  return { ok: true as const }
+}
+
 async function writeLines(lines: AuszugLine[]) {
   const book = (await readBookObject()) ?? {}
   return writeBook(JSON.stringify({ ...book, uploadedAt: new Date().toISOString(), lines }, null, 2))
@@ -312,7 +361,13 @@ function isLine(value: unknown): value is AuszugLine {
     (row.reference === undefined || typeof row.reference === "string") &&
     (row.private === undefined || typeof row.private === "boolean") &&
     (row.investment === undefined || typeof row.investment === "boolean") &&
+    (row.printenExpense === undefined || typeof row.printenExpense === "boolean") &&
+    (row.broetliExpense === undefined || typeof row.broetliExpense === "boolean") &&
+    (row.softwareExpense === undefined || typeof row.softwareExpense === "boolean") &&
+    (row.betriebsausgabeExpense === undefined || typeof row.betriebsausgabeExpense === "boolean") &&
+    (row.storno === undefined || typeof row.storno === "boolean") &&
     (row.bank === undefined || row.bank === "commerzbank" || row.bank === "paypal" || row.bank === "first" || row.bank === "revolut") &&
-    (row.column === undefined || row.column === "lieferung" || row.column === "garten" || row.column === "printen")
+    (row.column === undefined || row.column === "lieferung" || row.column === "garten" || row.column === "printen") &&
+    (row.bankLabel === undefined || typeof row.bankLabel === "string")
   )
 }

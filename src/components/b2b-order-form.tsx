@@ -3,15 +3,19 @@
 import { Fragment, useActionState, useEffect, useRef, useState } from "react"
 
 import { submitB2bOrder, type PortalOrderState } from "@/app/order/[token]/actions"
+import { remainingWeekdayLabel } from "@/lib/abo-weekday-repeat"
+import { isBioBrotchen } from "@/lib/portal-bio-brotchen"
+import { PORTAL_TOUR_REPEAT_CLOSE, PORTAL_TOUR_REPEAT_OPEN } from "@/lib/portal-tour"
 import { useAboRepeat } from "@/components/abo-repeat"
 import { LieferscheinNote, type SlipChange } from "@/components/lieferschein-note"
 import { DriverPhoto } from "@/components/driver-photo"
 import { Button } from "@/components/ui/button"
 import { bakeriesInButtonOrder, bakeriesInLines, breadCanSlice, lineBakery, lineMatchesRoll, orderedBreadName } from "@/lib/delivery-bakeries"
+import { slicedBreadPrice } from "@/lib/bread-slice-price"
 import { formatEuro } from "@/lib/invoice-math"
 import { OrderPrices } from "@/components/order-prices"
 import { formatOrderClock, orderChangeIsLate, splitPrintedOrder, type OrderVersion } from "@/lib/order-changes"
-import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
+import { nachbestellungChargeIsLate, nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
 
 type Roll = {
   id: string
@@ -97,7 +101,7 @@ export function B2bOrderForm({
     if (quantity <= 0) return []
     const name = orderedBreadName(roll.name, roll.group, Boolean(sliced[roll.id]), roll.bakery)
     const bakery = lineBakery({ name, article: roll.sku, bakery: roll.bakery })
-    return [{ name, quantity, unitPrice: roll.price, bakery: bakery || undefined }]
+    return [{ name, quantity, unitPrice: slicedBreadPrice(roll.price, name), bakery: bakery || undefined }]
   })
   const history = state?.ok ? state.versions : versions
   const savedAt = history.at(-1)?.at
@@ -147,6 +151,18 @@ export function B2bOrderForm({
       repeat?.cancel()
     }
   }, [state, repeat])
+
+  useEffect(() => {
+    if (!repeatOrder || !repeat) return
+    const openChoices = () => repeat.showChoices()
+    const closeChoices = () => repeat.cancel()
+    window.addEventListener(PORTAL_TOUR_REPEAT_OPEN, openChoices)
+    window.addEventListener(PORTAL_TOUR_REPEAT_CLOSE, closeChoices)
+    return () => {
+      window.removeEventListener(PORTAL_TOUR_REPEAT_OPEN, openChoices)
+      window.removeEventListener(PORTAL_TOUR_REPEAT_CLOSE, closeChoices)
+    }
+  }, [repeatOrder, repeat])
 
   useEffect(() => {
     if (!state) return
@@ -214,7 +230,7 @@ export function B2bOrderForm({
           <input key={`slice-${roll.id}`} type="hidden" name={`slice-${roll.id}`} value={sliced[roll.id] ? "1" : ""} />
         ))}
       {bakeries.length > 1 ? (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <div data-tour="bakery" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {bakeries.map((name) => (
             <button
               key={name}
@@ -237,7 +253,7 @@ export function B2bOrderForm({
           {closedMessages[bakery]}
         </p>
       ) : null}
-      <div ref={orderList} className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      <div ref={orderList} data-tour="quantity" className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
         <table className="w-full text-left">
           <thead className="bg-muted/60 text-sm">
             <tr>
@@ -262,9 +278,13 @@ export function B2bOrderForm({
                         <div className="flex items-center gap-3">
                           <DriverPhoto src={roll.image} name={roll.name} box="size-16" />
                           <span className="flex min-w-0 flex-col">
-                            <span className="font-medium">{roll.name}</span>
+                            <span className="font-medium" data-portal-bio={isBioBrotchen(roll.name) ? "" : undefined}>
+                              {roll.name}
+                            </span>
                             {typeof roll.price === "number" ? (
-                              <span className="text-sm tabular-nums text-muted-foreground">{formatEuro(roll.price)}</span>
+                              <span className="text-sm tabular-nums text-muted-foreground">
+                                {formatEuro(slicedBreadPrice(roll.price, orderedBreadName(roll.name, roll.group, Boolean(sliced[roll.id]), roll.bakery)) ?? roll.price)}
+                              </span>
                             ) : null}
                           </span>
                         </div>
@@ -314,9 +334,11 @@ export function B2bOrderForm({
         discountPercent={discountPercent}
         gebuehr={nachbestellungGebuehr({
           hasLines: lines.length > 0,
-          late:
-            nachbestellungLateNow ||
-            history.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+          late: nachbestellungChargeIsLate({
+            savedLate: history.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+            lateNow: nachbestellungLateNow,
+            unchangedSavedOrder: hasLieferschein && !editing,
+          }),
           extraDay: !standingDelivery,
           portalOrder,
         })}
@@ -361,23 +383,23 @@ export function B2bOrderForm({
       {repeatOrder && repeat?.picking ? (
         <div className="fixed inset-x-0 bottom-0 z-50 border-t bg-card px-4 py-4 shadow-lg">
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
-            <p className="text-lg font-semibold">Diese Bestellung wiederholen?</p>
+            <p className="text-lg font-semibold">Nur diesen Tag oder alle weiteren gleichen Wochentage?</p>
             <p className="text-sm text-muted-foreground">
-              Im Kalender werden die Tage angetippt. Speichern merkt sich dieselbe Menge an jedem blauen Tag.
+              Dieselbe Menge bleibt nur an diesem Tag oder geht auf alle weiteren gleichen Wochentage.
             </p>
-            <p className="text-sm">
-              {repeat.repeats.length === 0
-                ? "Noch keine weiteren Tage gewählt."
-                : repeat.repeats.length === 1
-                  ? "1 weiterer Tag gewählt."
-                  : `${repeat.repeats.length} weitere Tage gewählt.`}
-            </p>
-            <Button type="submit" name="scope" value="all" size="lg" className="h-12 w-full text-base" disabled={pending}>
-              {repeat.repeats.length > 0 ? "An allen gewählten Tagen speichern" : "Nur diesen Tag speichern"}
+            <div data-tour="repeat" className="flex flex-col gap-3">
+            <Button type="submit" name="scope" value="one" size="lg" className="h-12 w-full text-base" disabled={pending}>
+              Nur diesen Tag speichern
             </Button>
+            <Button type="submit" name="scope" value="weekday" variant="outline" size="lg" className="h-12 w-full text-base" disabled={pending}>
+              {remainingWeekdayLabel(day)}
+            </Button>
+            </div>
             {repeat.repeats.length > 0 ? (
-              <Button type="submit" name="scope" value="one" variant="outline" size="lg" className="h-12 w-full text-base" disabled={pending}>
-                Nur diesen Tag speichern
+              <Button type="submit" name="scope" value="all" variant="outline" size="lg" className="h-12 w-full text-base" disabled={pending}>
+                {repeat.repeats.length === 1
+                  ? "An dem gewählten Tag speichern"
+                  : `An ${repeat.repeats.length} gewählten Tagen speichern`}
               </Button>
             ) : null}
             <button type="button" className="h-11 text-sm text-muted-foreground" onClick={() => repeat.cancel()}>
@@ -386,7 +408,7 @@ export function B2bOrderForm({
           </div>
         </div>
       ) : null}
-      <div ref={changeButton}>
+      <div ref={changeButton} data-tour="send">
       <Button
         type={review || !orderOpen || (armed && !editing) || (repeatOrder && repeat?.picking) ? "button" : "submit"}
         size="lg"

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import { receiptInvoiceNumber } from "./receipt-number.ts"
-import { findDuplicateReceipt, receiptDuplicateWarning, receiptSellerName } from "./receipt-duplicate.ts"
+import { findDuplicateReceipt, receiptDuplicateIds, receiptDuplicateWarning, receiptSellerName } from "./receipt-duplicate.ts"
 
 const stored = [
   { id: "moss-1", date: "2026-11-20", category: "printen", gross: 166.4, seller: "Moss" },
@@ -58,8 +58,22 @@ describe("receipt duplicate", () => {
       findDuplicateReceipt(
         [{ id: "a", date: "2026-11-20", category: "printen", gross: 166.4, seller: "Moss", invoiceNumber: "SR23222" }],
         { date: "2026-11-20", category: "printen", gross: 166.4, seller: "Moss", invoiceNumber: "SR23223" },
-      )?.id,
-      "a",
+      ),
+      null,
+    )
+    assert.equal(
+      findDuplicateReceipt(
+        [{ id: "old-dhl", date: "2026-12-23", category: "versand", gross: 60.9, seller: "DHL" }],
+        { date: "2026-12-23", category: "versand", gross: 60.9, seller: "DHL", invoiceNumber: "DOF-261209ZA8FPAGUENBR-0062279125" },
+      ),
+      null,
+    )
+    assert.equal(
+      receiptDuplicateIds([
+        { id: "old-dhl", date: "2026-12-23", category: "versand", gross: 60.9, seller: "DHL" },
+        { id: "new-dhl", date: "2026-12-23", category: "versand", gross: 60.9, seller: "DHL", invoiceNumber: "DOF-261209ZA8FPAGUENBR-0062279125" },
+      ]).size,
+      0,
     )
     assert.equal(
       findDuplicateReceipt(
@@ -90,7 +104,13 @@ describe("receipt duplicate", () => {
   it("reads Kockartz, Heidbüchel and Scherpel invoice numbers", () => {
     assert.equal(receiptInvoiceNumber("Rechnung 202/5350/13832", "20250085_00238_160125131717.PDF"), "202/5350/13832")
     assert.equal(receiptInvoiceNumber("Rechnungsnummer: 3023 23.11.2026", "Rechnung 3023.pdf"), "3023")
+    assert.equal(receiptInvoiceNumber("DHL Paket GmbH\nRechnungsnummer: 1815224760", "1815224760 (1).pdf"), "1815224760")
     assert.equal(receiptInvoiceNumber("Rechnung VK-RE-25-0000001197", "Rechnung VK-RE-25-0000001197.pdf"), "VK-RE-25-1197")
+    assert.equal(
+      receiptInvoiceNumber("Rechnungsnummer E006FFB231", "DOF-261209ZA8FPAGUENBR-0062279125 Kopie.pdf"),
+      "DOF-261209ZA8FPAGUENBR-0062279125",
+    )
+    assert.equal(receiptInvoiceNumber("Invoice reference: TESTREF123", "invoice.pdf"), "TESTREF123")
   })
 
   it("shows the duplicate in bright red before and after upload and on the receipt list", () => {

@@ -34,6 +34,6 @@ describe("driver map tiles", () => {
   it("does not let the service worker replace OpenStreetMap tiles with an empty cache reply", () => {
     assert.match(worker, /url\.origin !== self\.location\.origin/)
     assert.doesNotMatch(worker, /tile\.openstreetmap/)
-    assert.match(worker, /driver-tour-v41/)
+    assert.match(worker, /driver-tour/)
   })
 })

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import L from "leaflet"
 
 import { DRIVER_STOP_MAP_RESTORE } from "@/lib/confirm-too-far"
-import { DRIVER_MARK_ANCHOR } from "@/lib/driver-mark-center"
+import { driverMarkAnchor } from "@/lib/driver-mark-center"
 import { DRIVER_MAP_HOME_ZOOM, DRIVER_MAP_RECENTER, mapHomeView } from "@/lib/driver-map-recenter"
 import { osrmDrivingPath } from "@/lib/osrm"
 import { followDriverCenter, keepRoadLine, pathIsStraight, routeHoldKey } from "@/lib/route-line"
@@ -71,14 +71,17 @@ function markerIcon(point: RouteMapPoint, shift: [number, number] = [0, 0], rota
   const upright = rotation ? `transform:rotate(${-rotation}deg);` : ""
   if (point.id === "driver") {
     const size = 36
-    const box = 44
+    const box = 64
+    const anchor = driverMarkAnchor(rotation, box)
     const outline =
       "drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / 45%))"
+    const halo =
+      "radial-gradient(circle, #3a3d42 0%, #3a3d42 38%, rgb(58 61 66 / 62%) 58%, rgb(58 61 66 / 0%) 78%)"
     return L.divIcon({
       className: "route-marker",
       iconSize: [box, box],
-      iconAnchor: [DRIVER_MARK_ANCHOR[0] - shift[0], DRIVER_MARK_ANCHOR[1] - shift[1]],
-      html: `<span data-driver-mark-outline="" style="display:flex;width:${box}px;height:${box}px;align-items:center;justify-content:center;${upright}"><img data-driver-mark="" src="/brand/brotli-mark.png" alt="" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;object-fit:contain;filter:${outline}" /></span>`,
+      iconAnchor: [anchor[0] - shift[0], anchor[1] - shift[1]],
+      html: `<span data-driver-mark-outline="" data-driver-mark-halo="" data-driver-mark-offset="" style="display:flex;width:${box}px;height:${box}px;align-items:center;justify-content:center;border-radius:9999px;background:${halo};${upright}"><img data-driver-mark="" src="/brand/brotli-mark.png" alt="" width="${size}" height="${size}" style="display:block;width:${size}px;height:${size}px;object-fit:contain;filter:${outline}" /></span>`,
     })
   }
   const size = point.kind === "home" || point.kind === "depot" ? 34 : 28
@@ -310,6 +313,7 @@ export function RouteMap({
   follow = null,
   pageScroll = false,
   otherPaths = [],
+  onTilesReady,
 }: {
   points: RouteMapPoint[]
   path: Array<[number, number]>
@@ -324,6 +328,7 @@ export function RouteMap({
   follow?: { latitude: number; longitude: number } | null
   pageScroll?: boolean
   otherPaths?: Array<Array<[number, number]>>
+  onTilesReady?: () => void
 }) {
   const yieldScroll = pageScroll || !interactive || Boolean(follow) || rotation !== 0
   const followed = followDriverCenter(follow)
@@ -379,6 +384,7 @@ export function RouteMap({
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
           url="https://tile.openstreetmap.de/{z}/{x}/{y}.png"
+          eventHandlers={onTilesReady ? { load: onTilesReady } : undefined}
         />
         <FitMapSize />
         {follow ? <FollowDriver at={follow} /> : null}

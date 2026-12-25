@@ -17,11 +17,11 @@ describe("Finanzbericht document preview", () => {
   })
 
   it("points a receipt and the statement at the finance file", () => {
-    assert.equal(financeFileHref("receipt", "abc"), "/finance-file?kind=receipt&id=abc")
-    assert.equal(financeFileHref("auszug"), "/finance-file?kind=auszug")
-    assert.equal(financeFileHref("auszug", "finance-auszug/oct.csv"), "/finance-file?kind=auszug&id=finance-auszug%2Foct.csv")
-    assert.equal(financeFileHref("auszug", "", true), "/finance-file?kind=auszug&preview=1")
-    const route = readFileSync(new URL("../app/finance-file/route.ts", import.meta.url), "utf8")
+    assert.equal(financeFileHref("receipt", "abc"), "/finance/file?kind=receipt&id=abc")
+    assert.equal(financeFileHref("auszug"), "/finance/file?kind=auszug")
+    assert.equal(financeFileHref("auszug", "finance-auszug/oct.csv"), "/finance/file?kind=auszug&id=finance-auszug%2Foct.csv")
+    assert.equal(financeFileHref("auszug", "", true), "/finance/file?kind=auszug&preview=1")
+    const route = readFileSync(new URL("../app/(dashboard)/finance/file/route.ts", import.meta.url), "utf8")
     assert.match(route, /preview/)
     assert.match(route, /renderPageAsImage/)
     assert.match(route, /image\/png/)
@@ -33,13 +33,15 @@ describe("Finanzbericht document preview", () => {
   })
 
   it("keeps the receipt file route so a saved PDF can open after Finanzbericht is unlocked", () => {
-    const route = readFileSync(new URL("../app/finance-file/route.ts", import.meta.url), "utf8")
+    const route = readFileSync(new URL("../app/(dashboard)/finance/file/route.ts", import.meta.url), "utf8")
+    const legacy = readFileSync(new URL("../app/finance-file/route.ts", import.meta.url), "utf8")
     const preview = readFileSync(new URL("../components/finance-preview.tsx", import.meta.url), "utf8")
     assert.match(route, /kind === "receipt"/)
     assert.match(route, /application\/pdf/)
+    assert.match(legacy, /finance\/file\/route/)
     assert.match(preview, /iframe/)
     assert.match(preview, /Открыть/)
-    assert.equal(financeFileHref("receipt", "00000000-0000-4000-8000-000000000000").startsWith("/finance-file?"), true)
+    assert.equal(financeFileHref("receipt", "00000000-0000-4000-8000-000000000000").startsWith("/finance/file?"), true)
   })
 
   it("shows a clickable thumbnail in each Finanzbericht column and opens the full file", () => {
@@ -59,8 +61,9 @@ describe("Finanzbericht document preview", () => {
     assert.match(preview, /view=Fit/)
     assert.equal(preview.includes("toolbar=0"), false)
     const carousel = readFileSync(new URL("../components/receipt-carousel.tsx", import.meta.url), "utf8")
-    assert.match(carousel, /overflow-hidden/)
-    assert.match(carousel, /translateX/)
+    assert.match(carousel, /overflow-visible/)
+    assert.match(carousel, /flex flex-row/)
+    assert.match(carousel, /Чек \{current \+ 1\} из \{items\.length\}/)
     assert.equal(preview.includes("scale-[0.25]"), false)
     assert.equal(preview.includes("scale-[0.4]"), false)
     assert.match(receipts, /FinancePreview/)

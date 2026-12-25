@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
 import {
+  FINANCE_OPEN_COOKIE,
   financeColumnShown,
   financeColumnsClass,
+  financeOpenCookie,
   nextFinanceOpen,
+  rememberedFinanceOpen,
 } from "./finance-expand.ts"
 
 describe("Finanzbericht column expand", () => {
@@ -41,6 +44,7 @@ describe("Finanzbericht column expand", () => {
   it("puts Раскрыть on Brötli, Gartenarbeit and Brötli Printen", () => {
     const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
     const columns = readFileSync(new URL("../components/finance-columns.tsx", import.meta.url), "utf8")
+    assert.match(page, /FinanceExpand/)
     assert.match(page, /FinanceColumns/)
     assert.match(page, /FinanceColumnHead/)
     assert.match(page, /column="lieferung"/)
@@ -51,5 +55,24 @@ describe("Finanzbericht column expand", () => {
     assert.match(columns, /data-finance-expand/)
     assert.match(columns, /financeColumnShown/)
     assert.equal(columns.includes("paypal"), false)
+  })
+
+  it("keeps the last opened column after a page refresh", () => {
+    assert.equal(rememberedFinanceOpen("printen"), "printen")
+    assert.equal(rememberedFinanceOpen("lieferung"), "lieferung")
+    assert.equal(rememberedFinanceOpen("garten"), "garten")
+    assert.equal(rememberedFinanceOpen(""), null)
+    assert.equal(rememberedFinanceOpen("all"), null)
+    assert.equal(rememberedFinanceOpen("paypal"), null)
+    assert.match(financeOpenCookie("printen"), new RegExp(`${FINANCE_OPEN_COOKIE}=printen`))
+    assert.match(financeOpenCookie(null), new RegExp(`${FINANCE_OPEN_COOKIE}=`))
+    const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
+    const columns = readFileSync(new URL("../components/finance-columns.tsx", import.meta.url), "utf8")
+    assert.match(page, /FINANCE_OPEN_COOKIE/)
+    assert.match(page, /rememberedFinanceOpen/)
+    assert.match(page, /initialOpen=/)
+    assert.match(columns, /initialOpen/)
+    assert.match(columns, /financeOpenCookie/)
+    assert.match(columns, /document\.cookie/)
   })
 })

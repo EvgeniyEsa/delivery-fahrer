@@ -23,6 +23,56 @@ describe("driver day stats", () => {
     assert.equal(stats.days[0]?.deliveries, 28)
   })
 
+  it("shows earned pay, tips and Punkten from the closed day and the morning start", () => {
+    const stats = driverDayStats({
+      ...empty,
+      days: { "2026-12-03": { minutes: 43, km: 96, deliveries: 28, earned: 54.2, tips: 6.5 } },
+      starts: { "2026-12-03": { at: "2026-12-03T06:40:00.000Z", points: 3 } },
+    })
+    assert.equal(stats.days[0]?.earned, 47.7)
+    assert.equal(stats.days[0]?.tips, 6.5)
+    assert.equal(stats.days[0]?.withTips, 54.2)
+    assert.equal(stats.days[0]?.points, 3)
+    assert.equal(stats.total.earned, 47.7)
+    assert.equal(stats.total.tips, 6.5)
+    assert.equal(stats.total.withTips, 54.2)
+    assert.equal(stats.total.points, 3)
+    const open = driverDayStats({
+      ...empty,
+      starts: { "2026-12-10": { at: "2026-12-10T07:00:00.000Z", until: "2026-12-10T09:19:00.000Z", points: 1 } },
+    })
+    assert.equal(open.days[0]?.earned, null)
+    assert.equal(open.days[0]?.tips, null)
+    assert.equal(open.days[0]?.withTips, null)
+    assert.equal(open.days[0]?.points, 1)
+  })
+
+  it("keeps earnings when tips were not recorded, and adds known tips into the bottom total", () => {
+    const stats = driverDayStats({
+      ...empty,
+      days: {
+        "2026-12-03": { minutes: 43, km: 96, deliveries: 28, earned: 2, tips: null },
+        "2026-12-17": { minutes: 135, km: 88, deliveries: 26, earned: 35.75, tips: 2 },
+        "2026-12-23": { minutes: 295, km: 122, deliveries: 30, earned: 73.75, tips: 0 },
+      },
+    })
+    assert.equal(stats.days[0]?.earned, 2)
+    assert.equal(stats.days[0]?.tips, null)
+    assert.equal(stats.days[0]?.withTips, 2)
+    assert.equal(stats.days[1]?.earned, 33.75)
+    assert.equal(stats.days[1]?.tips, 2)
+    assert.equal(stats.days[1]?.withTips, 35.75)
+    assert.equal(stats.days[2]?.earned, 73.75)
+    assert.equal(stats.days[2]?.tips, 0)
+    assert.equal(stats.days[2]?.withTips, 73.75)
+    assert.equal(stats.total.earned, 109.5)
+    assert.equal(stats.total.tips, 2)
+    assert.equal(stats.total.withTips, 111.5)
+    const december = filterDriverStats(stats, { month: "12", day: "17" })
+    assert.equal(december.total.earned, 33.75)
+    assert.equal(december.total.withTips, 35.75)
+  })
+
   it("leaves kilometers empty when the day has no recorded distance", () => {
     const stats = driverDayStats({
       ...empty,
@@ -174,9 +224,19 @@ describe("driver day stats", () => {
     assert.doesNotMatch(sidebar, /title: "Оплата"/)
     assert.match(sidebar, /SidebarMenuSub/)
     assert.match(statsPage, /summary-zebra/)
+    assert.match(statsPage, /Заработал/)
+    assert.match(statsPage, /Чаевые/)
+    assert.match(statsPage, /Punkten/)
+    assert.match(statsPage, /Insgesamt: Einnahmen mit Trinkgeld/)
+    assert.match(statsPage, /stats\.total\.withTips/)
     assert.match(statsPage, /Все дни/)
-    assert.match(statsPage, /name="month"/)
-    assert.match(statsPage, /name="day"/)
+    assert.match(statsPage, /DriverStatsFilter/)
+    const filter = read("src/components/driver-stats-filter.tsx")
+    assert.match(filter, /name="month"/)
+    assert.match(filter, /name="day"/)
+    assert.match(filter, /requestSubmit/)
+    assert.doesNotMatch(filter, /Показать/)
+    assert.doesNotMatch(statsPage, /Показать/)
     assert.doesNotMatch(statsPage, />Доставки</)
     assert.doesNotMatch(statsPage, />Остановки</)
     assert.match(statsPage, /readDriverPay/)

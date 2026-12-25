@@ -7,10 +7,11 @@ import { LieferscheinNote } from "@/components/lieferschein-note"
 import { DriverPhoto } from "@/components/driver-photo"
 import { Button } from "@/components/ui/button"
 import { bakeriesInButtonOrder, bakeriesInLines, breadCanSlice, lineBakery, orderedBreadName } from "@/lib/delivery-bakeries"
+import { isBioBrotchen } from "@/lib/portal-bio-brotchen"
 import { formatEuro } from "@/lib/invoice-math"
 import { OrderPrices } from "@/components/order-prices"
 import { formatOrderClock, orderChangeIsLate, type OrderVersion } from "@/lib/order-changes"
-import { nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
+import { nachbestellungChargeIsLate, nachbestellungGebuehr } from "@/lib/nachbestellung-fee"
 
 type Roll = {
   id: string
@@ -180,7 +181,7 @@ export function B2bAddressOrders({
         </div>
       </div>
       {bakeries.length > 1 ? (
-        <div className="grid grid-cols-3 gap-2">
+        <div data-tour="bakery" className="grid grid-cols-3 gap-2">
           {bakeries.map((name) => (
             <button
               key={name}
@@ -239,7 +240,10 @@ export function B2bAddressOrders({
                   />
                 ))}
               <h2 className="text-lg font-semibold tracking-tight">{address.address}</h2>
-              <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+              <div
+                data-tour={address.subscriberId === shown[0]?.subscriberId ? "quantity" : undefined}
+                className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10"
+              >
                 <table className="w-full text-left">
                   <thead className="bg-muted/60 text-sm">
                     <tr>
@@ -264,7 +268,9 @@ export function B2bAddressOrders({
                                 <div className="flex items-center gap-3">
                                   <DriverPhoto src={roll.image} name={roll.name} box="size-16" />
                                   <span className="flex min-w-0 flex-col">
-                                    <span className="font-medium">{roll.name}</span>
+                                    <span className="font-medium" data-portal-bio={isBioBrotchen(roll.name) ? "" : undefined}>
+                                      {roll.name}
+                                    </span>
                                     {typeof roll.price === "number" ? (
                                       <span className="text-sm tabular-nums text-muted-foreground">{formatEuro(roll.price)}</span>
                                     ) : null}
@@ -329,9 +335,14 @@ export function B2bAddressOrders({
                 discountPercent={discountPercent}
                 gebuehr={nachbestellungGebuehr({
                   hasLines: lines.length > 0,
-                  late:
-                    nachbestellungLateNow ||
-                    address.versions.some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+                  late: nachbestellungChargeIsLate({
+                    savedLate: (histories[address.subscriberId] ?? address.versions).some((version) => Boolean(version.at && orderChangeIsLate(day, version.at))),
+                    lateNow: nachbestellungLateNow,
+                    unchangedSavedOrder:
+                      (histories[address.subscriberId] ?? address.versions).length > 0 &&
+                      !quantitiesDiffer(rolls, quantities[address.subscriberId] ?? {}, saved[address.subscriberId] ?? {}) &&
+                      !slicesDiffer(rolls, slices[address.subscriberId] ?? {}, savedSlices[address.subscriberId] ?? {}),
+                  }),
                   extraDay: false,
                   portalOrder: true,
                 })}
@@ -380,7 +391,7 @@ export function B2bAddressOrders({
           Der Lieferschein ist schon erstellt. Zum Ändern bitte „Lieferschein ändern“ tippen.
         </p>
       ) : null}
-      <div ref={changeButton}>
+      <div ref={changeButton} data-tour="send">
         <Button
           type={review || !orderOpen || (armed && !editing) ? "button" : "submit"}
           size="lg"

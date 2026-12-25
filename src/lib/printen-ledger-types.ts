@@ -30,4 +30,4 @@ export function hiddenPrintenKonfekt(item: string) {
   return key.includes("printenkonf") && key.includes("300")
 }
 
-export const EXPENSE_PARTIES = ["Verpackung", "Комиссия Amazon", "Реклама Amazon", "Лицензия", "DHL", "Прочее"] as const
+export const EXPENSE_PARTIES = ["Verpackung", "Комиссия Amazon", "Реклама Amazon", "FBA", "Лицензия", "DHL", "Прочее"] as const

@@ -5,6 +5,7 @@ import { AmazonItemsFill } from "@/components/amazon-items-fill"
 import { AmazonOrderTable } from "@/components/amazon-order-table"
 import { AmazonOrdersRefresh } from "@/components/amazon-orders-refresh"
 import { loadOrderItems } from "@/lib/amazon-sp-api"
+import { AMAZON_ORDERS_CACHE_NOTE } from "@/lib/amazon-sp-order-view"
 
 export async function AmazonOrderLedger() {
   await connection()
@@ -24,6 +25,7 @@ export async function AmazonOrderLedger() {
       <AmazonOrdersRefresh />
       {result.ok ? (
         <>
+          {result.fromCache ? <p className="text-sm text-amber-800">{AMAZON_ORDERS_CACHE_NOTE}</p> : null}
           <AmazonItemsFill orderIds={result.orders.map((order) => order.orderId)} missing={missing} />
           <AmazonOrderTable orders={result.orders} items={items} complete={result.complete} />
         </>

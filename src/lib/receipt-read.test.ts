@@ -17,6 +17,16 @@ describe("receipt read preview", () => {
     assert.match(actions, /catch \{/)
   })
 
+  it("keeps a recognized zero amount and still rejects an empty amount", () => {
+    const inbox = readFileSync(new URL("../components/receipt-inbox.tsx", import.meta.url), "utf8")
+    const actions = readFileSync(new URL("../app/(dashboard)/finance/actions.ts", import.meta.url), "utf8")
+    assert.match(inbox, /read\.amount == null \? "" : String\(read\.amount\)/)
+    assert.match(actions, /amountText/)
+    assert.match(actions, /Math\.abs\(gross\) > 100000/)
+    assert.equal(actions.includes("gross < 0"), false)
+    assert.equal(actions.includes("gross <= 0"), false)
+  })
+
   it("does not crash the duplicate check when the seller is missing", () => {
     assert.equal(receiptSellerName(undefined as unknown as string), "Без названия")
   })

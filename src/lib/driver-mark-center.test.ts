@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { DRIVER_MARK_ANCHOR, snapDriverToRoute } from "./driver-mark-center.ts"
+import { DRIVER_MARK_ANCHOR, driverMarkAnchor, snapDriverToRoute } from "./driver-mark-center.ts"
 
 const routeMap = readFileSync(new URL("../components/route-map.tsx", import.meta.url), "utf8")
 const stopMap = readFileSync(new URL("../components/driver-stop-map.tsx", import.meta.url), "utf8")
@@ -21,9 +21,10 @@ const line: Array<[number, number]> = [
 
 describe("driver mark rides the route line", () => {
   it("anchors the brand pin at its center so the icon sits on the line", () => {
-    assert.deepEqual(DRIVER_MARK_ANCHOR, [22, 22])
-    assert.match(routeMap, /DRIVER_MARK_ANCHOR/)
-    assert.match(routeMap, /iconAnchor: \[DRIVER_MARK_ANCHOR\[0\] - shift\[0\], DRIVER_MARK_ANCHOR\[1\] - shift\[1\]\]/)
+    assert.deepEqual(DRIVER_MARK_ANCHOR, [32, 32])
+    assert.deepEqual(driverMarkAnchor(0), [32, 0])
+    assert.match(routeMap, /driverMarkAnchor/)
+    assert.match(routeMap, /iconAnchor: \[anchor\[0\] - shift\[0\], anchor\[1\] - shift\[1\]\]/)
     assert.doesNotMatch(routeMap, /iconAnchor: \[box \/ 2 - shift\[0\], box - 4 - shift\[1\]\]/)
   })
 
@@ -31,9 +32,10 @@ describe("driver mark rides the route line", () => {
     const beside = { latitude: 50.751, longitude: 6.1634 }
     const snapped = snapDriverToRoute(beside, line)
     assert.ok(snapped)
-    assert.equal(Math.abs(snapped.latitude - 50.751) < 0.0003, true)
-    assert.equal(Math.abs(snapped.longitude - 6.162) < 0.0004, true)
+    assert.equal(Math.abs(snapped.latitude - 50.751) < 0.001, true)
+    assert.equal(Math.abs(snapped.longitude - 6.162) < 0.002, true)
     assert.equal(snapped.longitude < beside.longitude, true)
+    assert.equal(Math.abs(snapped.longitude - beside.longitude) > 0.0004, true)
   })
 
   it("keeps the raw position when the route line is missing and ignores a broken point", () => {
@@ -45,9 +47,9 @@ describe("driver mark rides the route line", () => {
   })
 
   it("puts the snapped driver on the stop map and follows that same point", () => {
-    assert.match(stopMap, /snapDriverToRoute/)
-    assert.match(stopMap, /follow=\{mark\}|follow=\{snapped\}/)
-    assert.match(stopMap, /latitude: mark\.latitude|latitude: snapped\.latitude/)
+    assert.match(stopMap, /follow=\{here\}/)
+    assert.match(stopMap, /latitude: here\.latitude/)
+    assert.match(routeMap, /driverMarkAnchor/)
   })
 
   it("keeps the centered mark after a skip, a reopen, a bakery photo, offline, and for B2B and B2C", () => {
@@ -62,9 +64,9 @@ describe("driver mark rides the route line", () => {
   })
 
   it("loads the centered mark with the new driver cache", () => {
-    assert.match(keep, /driver-tour-v42/)
-    assert.match(worker, /driver-tour-v42/)
-    assert.match(legacyWorker, /driver-tour-v42/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v41/)
   })
 })

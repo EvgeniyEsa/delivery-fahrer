@@ -1,5 +1,6 @@
-import { applyBilledPeriod, mergeSameArticle, purchaseRowFromText } from "./printen-article"
-import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry } from "./printen-ledger-types"
+import { receiptInvoiceNumber } from "./receipt-number.ts"
+import { applyBilledPeriod, mergeSameArticle, purchaseRowFromText } from "./printen-article.ts"
+import { EXPENSE_PARTIES, LEDGER_PARTIES, type LedgerEntry } from "./printen-ledger-types.ts"
 
 export type InvoiceParty = (typeof LEDGER_PARTIES)[number]
 
@@ -69,8 +70,8 @@ export function parseBillExpense(rows: string[]): { ok: true; expense: ExpenseDr
   const amount = billTotal(rows)
   if (amount == null) return { ok: false, error: "В счёте нет итоговой суммы." }
   const party = billParty(text)
-  const number = text.match(/(?:Rechnung(?:snummer)?|Invoice|Beleg)\s*(?:Nr\.?|no\.?)?\s*[:#]?\s*([A-Z0-9][A-Z0-9/-]{2,})/i)
-  const item = (number ? `Счёт ${number[1]}` : billTitle(rows)).slice(0, 120)
+  const number = billNumber(text)
+  const item = (number ? `Счёт ${number}` : billTitle(rows)).slice(0, 120)
   const shown = `${chosen.day}.${chosen.month}.${chosen.year}`
   const note = paid
     ? `Дата оплаты ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € входит в расходы этого месяца.`
@@ -94,10 +95,11 @@ export function parseDhlExpense(
     firstNumericDate(text)
   const chosen = paid ?? issued
   if (!chosen) return { ok: false, error: "В счёте DHL нет даты." }
-  const amount = billTotal(rows) ?? moneyAfterLabel(text, /rechnungsbetrag|zahlbetrag|endbetrag|gesamtbetrag|bruttobetrag|zu zahlen|amount due|total/i) ?? largestMoney(rows)
+  const amount = dhlInvoiceTotal(rows) ?? billTotal(rows) ?? moneyAfterLabel(text, /rechnungsbetrag|zahlbetrag|endbetrag|gesamtbetrag|bruttobetrag|zu zahlen|amount due|total/i) ?? largestMoney(rows)
   if (amount == null) return { ok: false, error: "В счёте DHL нет итоговой суммы." }
-  const number = text.match(/(?:Rechnungsnummer|Rechnungs-Nr\.?|Invoice(?:\s+(?:no|number))?|Belegnummer|Sendungsnummer)\s*[:.#]?\s*([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)/i)
-  const item = (number ? `Отправка DHL ${number[1]}` : "Отправка DHL").slice(0, 120)
+  const labeled = text.match(/(?:Rechnungsnummer|Rechnungs-Nr\.?|Invoice(?:\s+(?:no|number))?|Belegnummer|Sendungsnummer)\s*[:.#]?\s*([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)/i)
+  const number = receiptInvoiceNumber(rows.join("\n"), fileName) || labeled?.[1] || ""
+  const item = (number ? `Отправка DHL ${number}` : "Отправка DHL").slice(0, 120)
   const shown = `${chosen.day}.${chosen.month}.${chosen.year}`
   const note = paid
     ? `Дата оплаты ${shown}. Сумма ${amount.toFixed(2).replace(".", ",")} € — отправка посылок, входит в расходы этого месяца.`
@@ -124,15 +126,44 @@ function billTitle(rows: string[]) {
   return line?.replace(/\s+/g, " ").trim().slice(0, 120) || "Счёт"
 }
 
+export function samePrintenExpense(
+  entry: { kind: string; party: string; sort: string; amount: number },
+  expense: { party: string; date: string; amount: number },
+) {
+  return entry.kind === "expense" && entry.party === expense.party && entry.sort === expense.date && entry.amount === expense.amount
+}
+
+function billNumber(text: string) {
+  const labeled = text.match(
+    /(?:Rechnungsnummer|Rechnungs-Nr\.?|Invoice(?:\s+(?:no|number))?|Belegnummer)\s*[:.#]?\s*([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)/i,
+  )
+  if (labeled) return labeled[1]
+  const fallback = text.match(/(?:Rechnung|Invoice|Beleg)\s*(?:Nr\.?|no\.?)?\s*[:#]?\s*([A-Z0-9][A-Z0-9/-]*\d[A-Z0-9/-]*)/i)
+  return fallback?.[1] ?? null
+}
+
+function dhlInvoiceTotal(rows: string[]) {
+  const text = rows.join("\n")
+  const gross = text.match(/Rechnungsbetrag\s*\(\s*inklusive[^)]*\)\s*:?\s*(\d{1,5}(?:[.,]\d{2})?)\s*(?:€|EUR)/i)
+  const labeled = gross ?? text.match(/(?:Gesamtsumme Brutto|Rechnungsbetrag)\s*:?\s*(\d{1,5}(?:[.,]\d{2})?)\s*(?:€|EUR)/i)
+  if (!labeled?.[1]) return null
+  const amount = Number(labeled[1].replace(",", "."))
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100000) return null
+  return Math.round(amount * 100) / 100
+}
+
 function billTotal(rows: string[]) {
   const groups = [
     /rechnungsbetrag|zahlbetrag|endbetrag|amount due|zu zahlen|invoice total/i,
-    /gesamtkosten|gesamtbetrag|bruttobetrag/i,
-    /\b(?:gesamt|summe|total)\b/i,
+    /gesamtsumme|gesamtkosten|gesamtbetrag|bruttobetrag/i,
+    /\b(?:gesamt|summe|total|betrag)\b/i,
   ]
   for (const label of groups) {
     for (let index = rows.length - 1; index >= 0; index -= 1) {
       if (!label.test(rows[index])) continue
+      if (/\b(?:ust|mwst|vat|netto|ohne)\b/i.test(rows[index]) && !/inklusive|gesamt|brutto|zahlbetrag|invoice total|amount due|zu zahlen/i.test(rows[index])) {
+        continue
+      }
       for (const line of [rows[index], rows[index + 1], rows[index + 2]]) {
         if (!line) continue
         const money = lastMoney(line)
@@ -140,7 +171,39 @@ function billTotal(rows: string[]) {
       }
     }
   }
+  return vatGross(rows) ?? columnGross(rows)
+}
+
+function vatGross(rows: string[]) {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const line = rows[index]
+    if (!/19(?:[.,]00)?\s*%/.test(line)) continue
+    const amounts = moneyList(line)
+    if (amounts.length < 2) continue
+    return amounts[amounts.length - 1]
+  }
   return null
+}
+
+function columnGross(rows: string[]) {
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const amounts = moneyList(rows[index])
+    if (amounts.length < 3) continue
+    return amounts[amounts.length - 1]
+  }
+  return null
+}
+
+function moneyList(line: string) {
+  const amounts: number[] = []
+  for (const match of line.matchAll(/(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,3}(?:,\d{3})+\.\d{2}|\d+[.,]\d{2})/g)) {
+    const end = (match.index ?? 0) + match[1].length
+    if (/^[./]\d{2,4}/.test(line.slice(end, end + 5))) continue
+    if (line.slice(end, end + 1) === "%") continue
+    const amount = lastMoney(match[1])
+    if (amount != null) amounts.push(amount)
+  }
+  return amounts
 }
 
 function moneyAfterLabel(text: string, label: RegExp) {

@@ -12,8 +12,9 @@ import { PrintenOrders } from "@/components/printen-orders"
 import { orderPrintenRows, readPrintenItemOrder } from "@/lib/printen-day-orders"
 import { omitHiddenPrinten, readHiddenPrinten } from "@/lib/printen-hidden"
 import { applyPrintenNames, readPrintenNames } from "@/lib/printen-names"
+import { listAuszugReceiptLinks } from "@/lib/auszug-receipt-link-store"
 import { listAuszugLines } from "@/lib/finance-auszug-store"
-import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
+import { printenAccountEntries, printenAccountProfit, printenAccountVatRows, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
 import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
 import { amazonSaleLines } from "@/lib/printen-profit"
 import { expandBakeryReceipts } from "@/lib/receipt-split-store"
@@ -57,7 +58,7 @@ async function PrintenBody({
 
   const ledger = await listLedgerEntries()
   const receipts = await expandBakeryReceipts(await listReceipts())
-  const entries = printenFinanceEntries(await listAuszugLines(), receipts)
+  const entries = printenAccountEntries(await listAuszugLines(), receipts, ledger, await listAuszugReceiptLinks())
     .map((item, index) => ({ item, index }))
     .sort((left, right) => right.item.sort.localeCompare(left.item.sort) || left.index - right.index)
     .map(({ item }) => item)
@@ -102,7 +103,7 @@ async function PrintenBody({
         expenses={totals.expenses}
         sales={amazonSales}
         amazonOrders={amazonOrders?.ok ? amazonOrders.orders : []}
-        receiptVatRows={receipts}
+        receiptVatRows={printenAccountVatRows(receipts, ledger)}
         vatYear={printenVatYear()}
         netProfit={printenAccountProfit(amazonSales, totals.spent)}
         saleRows={amazonSaleLines()}

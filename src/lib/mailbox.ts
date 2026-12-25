@@ -607,8 +607,9 @@ function latin1Bytes(value: string): Uint8Array {
 
 function decodeTransfer(value: string, encoding: string): Uint8Array {
   const compact = value.replace(/\r\n/g, "\n")
-  if (encoding.toLowerCase() === "base64") return decodeBase64(compact.replace(/\s/g, ""))
-  if (encoding.toLowerCase() !== "quoted-printable") return latin1Bytes(compact)
+  const kind = encoding.toLowerCase() || guessedTransfer(compact)
+  if (kind === "base64") return decodeBase64(compact.replace(/\s/g, ""))
+  if (kind !== "quoted-printable") return latin1Bytes(compact)
   const bytes: number[] = []
   for (let index = 0; index < compact.length; index += 1) {
     const char = compact[index]
@@ -626,17 +627,55 @@ function decodeTransfer(value: string, encoding: string): Uint8Array {
 }
 
 function charsetName(header: string): string {
-  return /charset="?([^";\s]+)/i.exec(header)?.[1] || "utf-8"
+  return normalizeCharset(/charset="?([^";\s]+)/i.exec(header)?.[1] || "utf-8")
+}
+
+function normalizeCharset(value: string) {
+  const name = value.trim().toLowerCase().replace(/_/g, "-")
+  if (name === "utf8" || name === "utf-8") return "utf-8"
+  if (name === "latin1" || name === "latin-1" || name === "iso8859-1" || name === "iso-8859-1" || name === "cp1252" || name === "windows-1252") return "windows-1252"
+  if (name === "cp1251" || name === "windows-1251") return "windows-1251"
+  if (name === "koi8r" || name === "koi8-r") return "koi8-r"
+  return name
 }
 
 function textFromBytes(bytes: Uint8Array, charset: string, html: boolean): string {
-  let text = ""
-  try {
-    text = new TextDecoder(charset).decode(bytes)
-  } catch {
-    text = new TextDecoder().decode(bytes)
+  return readableLetter(decodeMailBytes(bytes, charset), html)
+}
+
+function decodeMailBytes(bytes: Uint8Array, charset: string) {
+  const primary = decodeCharset(bytes, charset)
+  if (!looksBroken(primary)) return primary
+  for (const next of ["utf-8", "windows-1251", "windows-1252", "koi8-r"]) {
+    if (next === charset) continue
+    const text = decodeCharset(bytes, next)
+    if (!looksBroken(text)) return text
   }
-  return readableLetter(text, html)
+  return primary
+}
+
+function decodeCharset(bytes: Uint8Array, charset: string) {
+  try {
+    return new TextDecoder(charset).decode(bytes)
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes)
+  }
+}
+
+function looksBroken(text: string) {
+  if (!text) return false
+  if (text.includes("\uFFFD")) return true
+  const marks = text.match(/Ã.|Â.|Ð.|Ñ.|â€/g)?.length ?? 0
+  return marks >= 2
+}
+
+function guessedTransfer(value: string) {
+  const compact = value.replace(/\s/g, "")
+  const lines = value.trim().split("\n")
+  const base64Lines = lines.every((line) => /^[A-Za-z0-9+/]+={0,2}$/.test(line.trim()) && line.trim().length >= 16)
+  if (base64Lines && compact.length % 4 === 0 && /[+/=]/.test(compact)) return "base64"
+  if (/=[0-9A-Fa-f]{2}/.test(value) && (value.match(/=[0-9A-Fa-f]{2}/g)?.length ?? 0) >= 2) return "quoted-printable"
+  return ""
 }
 
 const NAMED_MARKS: Record<string, string> = {
@@ -654,10 +693,15 @@ const NAMED_MARKS: Record<string, string> = {
   Uuml: "Ü",
   szlig: "ß",
   euro: "€",
+  zwnj: "",
+  zwj: "",
+  shy: "",
+  ndash: "–",
+  mdash: "—",
 }
 
 export function readableLetter(text: string, html = false): string {
-  const marked = html || /<\/?[a-z][^>\n]*>/i.test(text)
+  const marked = html || /<\/?[a-z][^>\n]*>/i.test(text) || /&(#x?[0-9a-f]+|[a-z]+);/i.test(text)
   if (!marked) return text.trim()
   const plain = text
     .replace(/<script[\s\S]*?<\/script>/gi, "")

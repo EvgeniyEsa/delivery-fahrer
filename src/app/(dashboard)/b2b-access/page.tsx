@@ -3,6 +3,7 @@ import { connection } from "next/server"
 import { Suspense } from "react"
 
 import { B2bPasswordBoard } from "@/components/b2b-password-board"
+import { OfficeClientWorkspace } from "@/components/office-client-workspace"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { portalBakeryFromCard } from "@/lib/b2b-portal-create"
@@ -28,6 +29,9 @@ export default function B2bAccessPage() {
       </div>
       <Suspense fallback={<BoardFallback />}>
         <AccessBoard />
+      </Suspense>
+      <Suspense fallback={<BoardFallback />}>
+        <OfficeClientWorkspace segment="b2b" />
       </Suspense>
     </div>
   )
@@ -103,6 +107,8 @@ async function AccessBoard() {
       const subscriber = subscriberById.get(client.id)
       const needsPortal = !pathById.has(client.id)
       const bakery = bakeryById.get(client.id) ?? (subscriber ? portalBakeryFromCard(subscriber) : "")
+      const portalPath =
+        pathById.get(client.id) ?? pathByName.get(client.name.trim().toLocaleLowerCase("ru")) ?? ""
       return {
         id: client.id,
         name: client.name,
@@ -111,7 +117,7 @@ async function AccessBoard() {
         login: passwords[client.id]?.login || (sharedEmail.has(client.email) ? "" : client.email),
         password: passwords[client.id]?.password ?? "",
         hasPassword: Boolean(passwords[client.id]),
-        href: `${origin}${pathById.get(client.id) ?? pathByName.get(client.name.trim().toLocaleLowerCase("ru")) ?? "/order/login"}`,
+        href: portalPath ? `${origin}${portalPath}` : "",
         guide: guideFromStore(
           guides,
           [client.id],

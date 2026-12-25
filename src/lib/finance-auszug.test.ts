@@ -10,15 +10,25 @@ import {
   auszugAmountTone,
   AUSZUG_FLASH_MS,
   auszugDisplayDate,
+  auszugShownPurpose,
+  auszugDhlOrderDate,
   auszugDocumentMark,
   auszugIsInvestment,
+  auszugShowsInvestmentControl,
   auszugLineSelector,
   auszugSellerMatches,
   matchAuszug,
+  missingAuszugLines,
+  auszugAmountQuery,
+  auszugLineMatchesAmount,
   matchedAuszugLineId,
+  matchedAuszugLineIdForReceipt,
+  isFinanceAuszugTable,
   parseAuszug,
   preserveAuszugInvestment,
   preserveAuszugPrivate,
+  collapseAuszugPaymentDupes,
+  projectAuszugLines,
 } from "./finance-auszug.ts"
 
 const sparkasse = [
@@ -29,6 +39,14 @@ const sparkasse = [
 ].join("\n")
 
 describe("Finanzbericht Auszug", () => {
+  it("keeps bank and PayPal tables and drops order reports from a mixed ZIP", () => {
+    assert.equal(isFinanceAuszugTable(sparkasse), true)
+    assert.equal(isFinanceAuszugTable("Buchungstag;Betrag;Verwendungszweck\n01.12.2026;-12,50;Brot"), true)
+    assert.equal(isFinanceAuszugTable("PayPal-Kontoauszug\nKontobericht von 01.12.2026 bis 31.12.2026"), true)
+    assert.equal(isFinanceAuszugTable("order-id,sku,quantity,item-price\n123,ABC,1,12.50"), false)
+    assert.equal(isFinanceAuszugTable("Datum;USt;Netto\n01.12.2026;1,90;10,00"), false)
+  })
+
   it("reads a Sparkasse CSV with German dates and signed comma amounts", () => {
     const lines = parseAuszug(sparkasse)
     assert.deepEqual(
@@ -41,6 +59,30 @@ describe("Finanzbericht Auszug", () => {
     )
   })
 
+  it("reads Commerzbank amounts with one decimal, whole euros and zero", () => {
+    const csv = [
+      "Buchungstag;Wertstellung;Umsatzart;Buchungstext;Betrag;Währung;IBAN Kontoinhaber;Kategorie;Sender;Empfänger;Verwendungszweck",
+      "02.01.2026;02.01.2026;Lastschrift;Kartenzahlung;-53,3;EUR;;;Baecker;Baecker;Brot",
+      "03.01.2026;03.01.2026;Überweisung;Gutschrift;84;EUR;;;Kunde;;Abo",
+      "04.01.2026;04.01.2026;Zinsen/Entgelte;Entgelt;0;EUR;;;;;",
+      "05.01.2026;05.01.2026;Lastschrift;Kartenzahlung;-1.234,5;EUR;;;Grosshandel;Grosshandel;Rechnung",
+      "06.01.2026;06.01.2026;Überweisung;Gutschrift;12,5;EUR;;;Kunde;;Nachzahlung",
+      "07.01.2026;07.01.2026;Lastschrift;Kartenzahlung;-12,50;EUR;;;Laden;Laden;Einkauf",
+    ].join("\n")
+    const lines = parseAuszug(csv)
+    assert.deepEqual(
+      lines.map((line) => [line.date, line.signed, line.amount]),
+      [
+        ["2026-01-02", -53.3, 53.3],
+        ["2026-01-03", 84, 84],
+        ["2026-01-04", 0, 0],
+        ["2026-01-05", -1234.5, 1234.5],
+        ["2026-01-06", 12.5, 12.5],
+        ["2026-01-07", -12.5, 12.5],
+      ],
+    )
+  })
+
   it("reads a plain CSV and a text row from a PDF", () => {
     const plain = parseAuszug("2025-03-12;-40.00;Aral;Diesel\n12.03.2025 Aral Tankstelle -40,00 EUR\n")
     assert.equal(plain[0]?.date, "2025-03-12")
@@ -49,6 +91,11 @@ describe("Finanzbericht Auszug", () => {
     assert.equal(plain[1]?.date, "2025-03-12")
     assert.equal(plain[1]?.amount, 40)
     assert.equal(plain[1]?.direction, "out")
+    const short = parseAuszug("12.03.2026 Baecker -53,3 EUR\n13.03.2026 Kunde 84 EUR")
+    assert.equal(short[0]?.date, "2026-03-12")
+    assert.equal(short[0]?.signed, -53.3)
+    assert.equal(short[1]?.date, "2026-03-13")
+    assert.equal(short[1]?.amount, 84)
   })
 
   it("does not invent bookings from a file without dates and amounts", () => {
@@ -94,9 +141,9 @@ describe("Finanzbericht Auszug", () => {
     assert.deepEqual(
       lines.map((line) => [line.date, line.counterparty, line.signed]),
       [
-        ["2026-11-30", "DHL", -28.98],
-        ["2026-11-30", "DHL", -75.39],
-        ["2026-11-30", "AliExpress", -36.94],
+        ["2026-12-01", "DHL", -28.98],
+        ["2026-12-01", "DHL", -75.39],
+        ["2026-12-01", "AliExpress", -36.94],
         ["2026-12-01", "To Kockartz AG", -901],
       ],
     )
@@ -322,12 +369,136 @@ describe("Finanzbericht Auszug", () => {
     assert.match(inbox, /matchedAuszugLine|auszugLineId/)
     assert.match(inbox, /scrollIntoView/)
     assert.match(inbox, /data-auszug-flash/)
+    assert.match(inbox, /data-auszug-jump/)
+    assert.match(inbox, /match\.status === "matched" && match\.lineId/)
+    assert.match(inbox, /scrollToAuszugLine\(match\.lineId/)
+    assert.match(inbox, /data-commerzbank-notice/)
+    assert.match(inbox, /rememberAuszugJumpTarget/)
+    assert.equal(inbox.includes("scrollToAuszugLine(id, column)"), false)
     assert.match(inbox, /AUSZUG_FLASH_MS/)
     assert.match(table, /data-auszug-line=\{line\.id\}/)
     assert.match(css, /data-auszug-flash/)
     assert.match(css, /auszug-line-flash/)
     assert.match(actions, /matchedAuszugLineId/)
+    assert.match(actions, /matchedAuszugLineIdForReceipt/)
+    assert.match(actions, /listReceipts/)
     assert.match(actions, /auszugLineId/)
+    const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
+    const store = readFileSync(new URL("./finance-auszug-store.ts", import.meta.url), "utf8")
+    assert.match(page, /fileName: row\.fileName/)
+    assert.match(page, /invoiceNumber: row\.invoiceNumber/)
+    assert.match(page, /restoreMissingAuszugLines/)
+    assert.match(store, /export async function restoreMissingAuszugLines/)
+    assert.match(store, /missingAuszugLines/)
+  })
+
+  it("keeps two DHL invoices of the same day and amount on their own order-day payments", () => {
+    assert.equal(auszugDhlOrderDate({ fileName: "DOF-261210XMCDZY9MTUQL-0062279212 Kopie.pdf" }), "2026-12-10")
+    assert.equal(auszugDhlOrderDate({ invoiceNumber: "DOF-261222X67Q63HMPMUL-0062278482" }), "2026-12-22")
+    const lines = parseAuszug([
+      "2026-12-22;-60,90;DHL;DHL",
+      "2026-12-10;-60,90;DHL;DHL",
+    ].join("\n"))
+    const receipts = [
+      { id: "later-invoice", date: "2026-12-23", dateRecognized: true, gross: 60.9, seller: "DHL", fileName: "DOF-261210XMCDZY9MTUQL-0062279212 Kopie.pdf" },
+      { id: "order-day", date: "2026-12-23", dateRecognized: true, gross: 60.9, seller: "DHL", invoiceNumber: "DOF-261222X67Q63HMPMUL-0062278482", fileName: "DOF-261222X67Q63HMPMUL-0062278482 (1).pdf" },
+    ]
+    const matched = matchAuszug(lines, receipts)
+    const first = matched.receipts.find((row) => row.receiptId === "later-invoice")
+    const second = matched.receipts.find((row) => row.receiptId === "order-day")
+    assert.equal(first?.status, "matched")
+    assert.equal(second?.status, "matched")
+    assert.equal(first?.note, "Совпадает с проводкой 10.12.2026, -60,90 €")
+    assert.equal(second?.note, "Совпадает с проводкой 22.12.2026, -60,90 €")
+    assert.notEqual(first?.lineId, second?.lineId)
+    assert.equal(matched.lines.filter((line) => line.status === "matched").length, 2)
+    assert.equal(matchedAuszugLineId(lines, [receipts[1]!]), second?.lineId)
+    assert.equal(matchedAuszugLineIdForReceipt(lines, receipts, "order-day"), second?.lineId)
+    assert.equal(matchedAuszugLineIdForReceipt(lines, receipts, "later-invoice"), first?.lineId)
+  })
+
+  it("matches a DHL Paket invoice to the later debit of the gross amount", () => {
+    const lines = parseAuszug("2026-12-04;-9,46;DHL;Lastschrift\n")
+    const matched = matchAuszug(lines, [
+      { id: "paket", date: "2026-11-30", dateRecognized: true, gross: 9.46, seller: "DHL" },
+    ])
+    assert.equal(matched.lines[0]?.status, "matched")
+    assert.equal(matched.receipts[0]?.status, "matched")
+  })
+
+  it("restores a one-decimal Commerzbank payment that the saved book dropped", () => {
+    const parsed = parseAuszug([
+      "Buchungstag;Wertstellung;Umsatzart;Buchungstext;Betrag;Währung;IBAN Kontoinhaber;Kategorie;Sender;Empfänger;Verwendungszweck",
+      "15.01.2026;15.01.2026;Überweisung;Überweisung;-712,8;EUR;;;Kockartz;Kockartz;Rechnung",
+      "16.01.2026;16.01.2026;Lastschrift;Lastschrift;-460,53;EUR;;;Baecker;Baecker;Brot",
+    ].join("\n"))
+    const saved = parsed
+      .filter((line) => line.signed !== -712.8)
+      .map((line, index) => ({ ...line, id: `lieferung-2026-01-16-${index + 1}`, column: "lieferung" as const, bank: "commerzbank" as const }))
+    const missing = missingAuszugLines(saved, parsed, "lieferung", "commerzbank")
+    assert.equal(saved.some((line) => line.signed === -712.8), false)
+    assert.equal(missing.length, 1)
+    assert.equal(missing[0]?.date, "2026-01-15")
+    assert.equal(missing[0]?.signed, -712.8)
+    assert.equal(missing[0]?.id.startsWith("lieferung-2026-01-15"), true)
+    assert.equal(saved[0]?.id, "lieferung-2026-01-16-1")
+    const restored = [...saved, ...missing]
+    const matched = matchAuszug(restored, [
+      { id: "kockartz-jan", date: "2026-01-15", dateRecognized: true, gross: 712.8, seller: "Kockartz" },
+    ])
+    assert.equal(matched.receipts[0]?.status, "matched")
+    assert.equal(matched.receipts[0]?.note, "Совпадает с проводкой 15.01.2026, -712,80 €")
+    assert.equal(auszugDocumentMark(matched.lines.find((line) => line.signed === -712.8)?.status ?? "open"), "✓")
+  })
+
+  it("matches a split bakery invoice by the full sum, not by one half", () => {
+    const lines = parseAuszug("2026-11-13;-223,59;Moss;Rechnung\n2026-11-26;-320,24;Moss;Rechnung\n2026-11-14;-153,89;Moss;Haelfte\n")
+    const receipts = [
+      { id: "moss-broet", date: "2026-11-10", dateRecognized: true, gross: 153.89, seller: "Moss", category: "broetli", invoiceNumber: "A" },
+      { id: "moss-print", date: "2026-11-10", dateRecognized: true, gross: 69.7, seller: "Moss", category: "printen", invoiceNumber: "A" },
+      { id: "moss-broet-2", date: "2026-11-20", dateRecognized: true, gross: 153.84, seller: "Moss", category: "broetli", invoiceNumber: "B" },
+      { id: "moss-print-2", date: "2026-11-20", dateRecognized: true, gross: 166.4, seller: "Moss", category: "printen", invoiceNumber: "B" },
+    ]
+    const matched = matchAuszug(lines, receipts)
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-broet")?.status, "matched")
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-print")?.status, "matched")
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-broet")?.lineId, matched.lines.find((line) => line.amount === 223.59)?.id)
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-print")?.lineId, matched.receipts.find((row) => row.receiptId === "moss-broet")?.lineId)
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-broet-2")?.status, "matched")
+    assert.equal(matched.receipts.find((row) => row.receiptId === "moss-print-2")?.lineId, matched.lines.find((line) => line.amount === 320.24)?.id)
+    assert.equal(matched.lines.find((line) => line.amount === 153.89)?.status, "open")
+    assert.match(matched.receipts.find((row) => row.receiptId === "moss-broet")?.note ?? "", /223,59/)
+    const halfOnly = matchAuszug(parseAuszug("2026-11-13;-153,89;Moss;Haelfte\n"), receipts.slice(0, 2))
+    assert.equal(halfOnly.receipts.every((row) => row.status === "open"), true)
+    assert.equal(halfOnly.receipts[0]?.note, "В Auszug нет такой проводки")
+    const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
+    assert.match(page, /category: row\.category/)
+  })
+
+  it("matches an o2 receipt to the Telefonica booking inside 15 days", () => {
+    const lines = parseAuszug("2026-01-12;-39,60;Telefonica Germany;Rechnung\n2026-02-03;-39,60;Andere Firma;Rechnung\n")
+    const matched = matchAuszug(lines, [
+      { id: "o2-jan", date: "2026-01-02", dateRecognized: true, gross: 39.6, seller: "o2" },
+    ])
+    assert.equal(auszugSellerMatches({ counterparty: "Telefonica Germany", purpose: "Rechnung" }, "o2"), true)
+    assert.equal(auszugSellerMatches({ counterparty: "Telefonica Germany", purpose: "Rechnung" }, "O2"), true)
+    assert.equal(auszugSellerMatches({ counterparty: "Andere Firma", purpose: "Rechnung" }, "o2"), false)
+    assert.equal(matched.receipts[0]?.status, "matched")
+    assert.equal(matched.receipts[0]?.lineId, matched.lines.find((line) => line.date === "2026-01-12")?.id)
+    assert.match(matched.receipts[0]?.note ?? "", /39,60/)
+    const upper = matchAuszug(lines, [
+      { id: "o2-upper", date: "2026-01-02", dateRecognized: true, gross: 39.6, seller: "O2" },
+    ])
+    assert.equal(upper.receipts[0]?.status, "matched")
+    const late = matchAuszug(parseAuszug("2026-02-03;-39,60;Telefonica Germany;Rechnung\n"), [
+      { id: "o2-late", date: "2026-01-02", dateRecognized: true, gross: 39.6, seller: "o2" },
+    ])
+    assert.equal(late.receipts[0]?.status, "amount")
+    const other = matchAuszug(parseAuszug("2026-01-12;-39,60;Andere Firma;Rechnung\n"), [
+      { id: "o2-other", date: "2026-01-02", dateRecognized: true, gross: 39.6, seller: "o2" },
+    ])
+    assert.equal(other.receipts[0]?.status, "open")
+    assert.equal(other.receipts[0]?.note, "В Auszug нет такой проводки")
   })
 
   it("matches a bakery payment that left the account eight days after the invoice date", () => {
@@ -339,10 +510,34 @@ describe("Finanzbericht Auszug", () => {
     assert.equal(auszugDocumentMark(matched.lines[0]?.status ?? "open"), "✓")
   })
 
-  it("shows date, counterparty and the colored amount, without movement or purpose columns", () => {
+  it("finds an Auszug line by the amount typed above the sum column", () => {
+    assert.equal(auszugAmountQuery("712,80"), 712.8)
+    assert.equal(auszugAmountQuery("712.80"), 712.8)
+    assert.equal(auszugAmountQuery("712,8"), 712.8)
+    assert.equal(auszugAmountQuery("-712,80"), 712.8)
+    assert.equal(auszugAmountQuery(" 712,80 € "), 712.8)
+    assert.equal(auszugAmountQuery(""), null)
+    assert.equal(auszugAmountQuery("Kockartz"), null)
+    const payment = { amount: 712.8, signed: -712.8, purpose: "Rechnung" }
+    const other = { amount: 460.53, signed: -460.53, purpose: "Brot" }
+    assert.equal(auszugLineMatchesAmount(payment, "712,80"), true)
+    assert.equal(auszugLineMatchesAmount(payment, "712,8"), true)
+    assert.equal(auszugLineMatchesAmount(other, "712,80"), false)
+    assert.equal(auszugLineMatchesAmount(payment, ""), true)
+    const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
+    const table = inbox.slice(inbox.indexOf("function AuszugTable"), inbox.indexOf("function AuszugRow"))
+    assert.match(inbox, /Поиск по сумме/)
+    assert.match(inbox, /data-auszug-amount-search/)
+    assert.match(inbox, /auszugLineMatchesAmount/)
+    assert.equal(table.indexOf("Поиск по сумме") > 0 && table.indexOf("Поиск по сумме") < table.indexOf(">Сумма<"), true)
+  })
+
+  it("shows date, purpose and the colored amount, without a Who column or a movement column", () => {
     const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
     assert.match(inbox, />Дата</)
-    assert.match(inbox, />Кто</)
+    assert.equal(inbox.includes(">Кто<"), false)
+    assert.match(inbox, />Назначение</)
+    assert.match(inbox, /data-auszug-purpose/)
     assert.match(inbox, />Сумма</)
     assert.match(inbox, /auszugAmountTone\(line\.signed\)/)
     assert.match(inbox, /auszugDisplayDate\(line\.date\)/)
@@ -350,7 +545,6 @@ describe("Finanzbericht Auszug", () => {
     assert.equal(inbox.includes("truncate"), false)
     assert.equal(inbox.includes("{line.date}"), false)
     assert.equal(inbox.includes(">Движение<"), false)
-    assert.equal(inbox.includes(">Назначение<"), false)
     assert.equal(inbox.includes(">Документ<"), false)
     assert.equal(inbox.includes("Поступление"), false)
     assert.equal(inbox.includes("Списание"), false)
@@ -360,8 +554,8 @@ describe("Finanzbericht Auszug", () => {
     assert.equal(board.includes("auszugAmountTone"), false)
   })
 
-  it("marks a booking as приват and keeps that mark when the same year is uploaded again", () => {
-    assert.equal(AUSZUG_PRIVATE_LABEL, "приват")
+  it("marks a booking as Privat and keeps that mark when the same year is uploaded again", () => {
+    assert.equal(AUSZUG_PRIVATE_LABEL, "Privat")
     const lines = parseAuszug(sparkasse)
     assert.equal(lines.every((line) => line.private !== true), true)
     const marked = applyAuszugPrivate(lines, lines[0]?.id ?? "", true)
@@ -378,41 +572,49 @@ describe("Finanzbericht Auszug", () => {
     assert.equal(preserveAuszugPrivate(marked, other)[0]?.private, false)
   })
 
-  it("reads owner deposits for DHL as investment, not as income", () => {
-    assert.equal(AUSZUG_INVESTMENT_LABEL, "инвестиция")
+  it("does not mark owner deposits as investment until the user chooses that category", () => {
+    assert.equal(AUSZUG_INVESTMENT_LABEL, "Investition")
     const google = parseAuszug("2026-07-28;49,33;Google Pay Einzahlung von *6504;Google Pay")
     const own = parseAuszug("2026-09-26;100,00;Zahlung von EVGENII ESAULKO;Zahlung")
     const sale = parseAuszug("2026-12-14;2985,69;Amazon Payments;Auszahlung")
-    assert.equal(auszugIsInvestment(google[0]!), true)
-    assert.equal(auszugIsInvestment(own[0]!), true)
+    assert.equal(auszugIsInvestment(google[0]!), false)
+    assert.equal(auszugIsInvestment(own[0]!), false)
     assert.equal(auszugIsInvestment(sale[0]!), false)
-    const cleared = applyAuszugInvestment([{ ...own[0]!, investment: true }], own[0]!.id, false)
+    const marked = applyAuszugInvestment(own, own[0]!.id, true)
+    assert.equal(auszugIsInvestment(marked[0]!), true)
+    const cleared = applyAuszugInvestment(marked, own[0]!.id, false)
     assert.equal(cleared[0]?.investment, false)
     assert.equal(auszugIsInvestment(cleared[0]!), false)
     const again = parseAuszug("2026-09-26;100,00;Zahlung von EVGENII ESAULKO;Zahlung").map((line) => ({ ...line, id: "again" }))
     assert.equal(preserveAuszugInvestment(cleared, again)[0]?.investment, false)
-    const marked = applyAuszugInvestment([{ ...sale[0]!, investment: false }], sale[0]!.id, true)
-    assert.equal(auszugIsInvestment(marked[0]!), true)
+    assert.equal(preserveAuszugInvestment(marked, again)[0]?.investment, true)
+    assert.equal(auszugShowsInvestmentControl(sale[0]!), true)
   })
 
-  it("shows the инвестиция control on incoming Auszug rows", () => {
+  it("keeps a manual investment mark on Amazon, eBay and DHL credits", () => {
+    const amazon = parseAuszug("2026-12-14;2985,69;Zahlung von AMAZON PAYMENTS EUROPE S.C.A.;Auszahlung")
+    const ebay = parseAuszug("2026-12-21;9,52;Zahlung von EBAY S.A.R.L.;Auszahlung")
+    const dhl = parseAuszug("2026-11-30;30,11;DHL;Gutschrift")
+    assert.equal(auszugIsInvestment({ ...amazon[0]!, investment: true }), true)
+    assert.equal(auszugIsInvestment({ ...ebay[0]!, investment: true }), true)
+    assert.equal(auszugIsInvestment({ ...dhl[0]!, investment: true }), true)
     const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
     const page = readFileSync(new URL("../app/(dashboard)/finance/page.tsx", import.meta.url), "utf8")
-    assert.match(inbox, /AUSZUG_INVESTMENT_LABEL/)
-    assert.match(inbox, /line\.signed > 0/)
+    assert.match(inbox, /AuszugCategorySelect/)
+    assert.equal(inbox.includes("InvestmentToggle"), false)
     assert.match(page, /Инвестиция/)
   })
 
-  it("shows the приват control and keeps dates as day, month and year", () => {
+  it("shows the category control and keeps dates as day, month and year", () => {
     const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
     const lib = readFileSync(new URL("./finance-auszug.ts", import.meta.url), "utf8")
-    assert.match(inbox, /AUSZUG_PRIVATE_LABEL/)
+    assert.match(inbox, /AuszugCategorySelect/)
     assert.match(inbox, /italic/)
     assert.match(inbox, /auszugDisplayDate\(line\.date\)/)
-    assert.match(lib, /AUSZUG_PRIVATE_LABEL = "приват"/)
+    assert.match(lib, /AUSZUG_PRIVATE_LABEL = "Privat"/)
     assert.equal(inbox.includes(">private<"), false)
     assert.equal(inbox.includes(">Private<"), false)
-    assert.equal(inbox.includes("{AUSZUG_PRIVATE_LABEL}"), true)
+    assert.equal(inbox.includes("InvestmentToggle"), false)
     const actions = readFileSync(new URL("../app/(dashboard)/finance/actions.ts", import.meta.url), "utf8")
     const store = readFileSync(new URL("./finance-auszug-store.ts", import.meta.url), "utf8")
     assert.match(actions, /setFinanceAuszugPrivate/)
@@ -464,5 +666,148 @@ describe("Finanzbericht Auszug", () => {
     assert.match(inbox, /auszugMonthGroups/)
     assert.match(receipts, /Чеки/)
     assert.equal(page.includes("<AuszugInbox year={selected} lines={auszug.lines} />"), false)
+  })
+
+  it("keeps one Revolut payment when CSV has a start date and PDF has the completion date", () => {
+    const csv = parseAuszug([
+      "Art,Produkt,Datum des Beginns,Datum des Abschlusses,Beschreibung,Betrag,Gebühr,Währung,Status,Kontostand",
+      "Kartenbezahlung,Giro,2026-12-21 20:29:54,2026-12-22 10:53:55,IPS Karton.eu,-295.12,0,EUR,ABGESCHLOSSEN,386.76",
+      "Kartenbezahlung,Giro,2026-12-19 9:41:25,2026-12-20 10:48:18,AliExpress,-38.94,0,EUR,ABGESCHLOSSEN,827.28",
+    ].join("\n")).map((line, index) => ({ ...line, id: `csv-${index + 1}`, column: "printen" as const, bank: "revolut" as const }))
+    const pdf = parseAuszug([
+      "Datum Beschreibung Geldausgang Geldeingang Kontostand",
+      "22.12.2026 IPS Karton.eu 295,12€ 386,76€",
+      "20.12.2026 AliExpress 38,94€ 827,28€",
+    ].join("\n")).map((line, index) => ({ ...line, id: `pdf-${index + 1}`, column: "printen" as const, bank: "revolut" as const }))
+    assert.deepEqual(
+      csv.map((line) => [line.date, line.counterparty, line.signed]),
+      [
+        ["2026-12-22", "IPS Karton.eu", -295.12],
+        ["2026-12-20", "AliExpress", -38.94],
+      ],
+    )
+    const collapsed = collapseAuszugPaymentDupes([...csv, ...pdf])
+    assert.equal(collapsed.filter((line) => line.counterparty === "IPS Karton.eu").length, 1)
+    assert.equal(collapsed.filter((line) => line.counterparty === "AliExpress").length, 1)
+    assert.equal(collapsed.find((line) => line.counterparty === "IPS Karton.eu")?.date, "2026-12-22")
+    assert.equal(collapsed.find((line) => line.counterparty === "AliExpress")?.date, "2026-12-20")
+  })
+
+  it("collapses the saved start-date copy of a Revolut payment and keeps two real same-amount charges", () => {
+    const lines = collapseAuszugPaymentDupes([
+      { id: "printen-2026-12-21-43", date: "2026-12-21", amount: 295.12, signed: -295.12, direction: "out" as const, counterparty: "IPS Karton.eu", purpose: "IPS Karton.eu", column: "printen" as const, bank: "revolut" as const, betriebsausgabeExpense: true },
+      { id: "printen-2026-12-22-r41", date: "2026-12-22", amount: 295.12, signed: -295.12, direction: "out" as const, counterparty: "IPS Karton.eu", purpose: "", column: "printen" as const, bank: "revolut" as const, betriebsausgabeExpense: true },
+      { id: "printen-2026-12-19-37", date: "2026-12-19", amount: 38.94, signed: -38.94, direction: "out" as const, counterparty: "AliExpress", purpose: "AliExpress", column: "printen" as const, bank: "revolut" as const },
+      { id: "printen-2026-12-20-r35", date: "2026-12-20", amount: 38.94, signed: -38.94, direction: "out" as const, counterparty: "AliExpress", purpose: "", column: "printen" as const, bank: "revolut" as const },
+      { id: "printen-2026-12-20-r155", date: "2026-12-20", amount: 38.94, signed: -38.94, direction: "out" as const, counterparty: "AliExpress", purpose: "Händler", column: "printen" as const, bank: "revolut" as const },
+      { id: "printen-2026-11-26-113", date: "2026-11-26", amount: 75.39, signed: -75.39, direction: "out" as const, counterparty: "DHL", purpose: "Händler", column: "printen" as const, bank: "revolut" as const },
+      { id: "printen-2026-11-27-114", date: "2026-11-27", amount: 75.39, signed: -75.39, direction: "out" as const, counterparty: "DHL", purpose: "Händler", column: "printen" as const, bank: "revolut" as const },
+    ])
+    assert.deepEqual(
+      lines.map((line) => [line.date, line.counterparty, line.signed]),
+      [
+        ["2026-12-22", "IPS Karton.eu", -295.12],
+        ["2026-12-20", "AliExpress", -38.94],
+        ["2026-11-26", "DHL", -75.39],
+        ["2026-11-27", "DHL", -75.39],
+      ],
+    )
+    assert.equal(lines.find((line) => line.counterparty === "IPS Karton.eu")?.betriebsausgabeExpense, true)
+  })
+
+  it("keeps two same-day Revolut charges when every statement lists both", () => {
+    const payment = (date: string, purpose: string, id: string) => ({
+      id,
+      date,
+      amount: 60.9,
+      signed: -60.9,
+      direction: "out" as const,
+      counterparty: "DHL",
+      purpose,
+      column: "printen" as const,
+      bank: "revolut" as const,
+    })
+    const source = [
+      payment("2026-12-15", "DHL", "a"),
+      payment("2026-12-15", "DHL", "b"),
+    ]
+    const projected = projectAuszugLines(
+      [
+        payment("2026-12-14", "DHL", "start-1"),
+        payment("2026-12-14", "DHL", "start-2"),
+        payment("2026-12-15", "", "pdf-1"),
+        payment("2026-12-15", "Händler", "sheet-1"),
+      ],
+      [
+        { column: "printen", bank: "revolut", lines: source },
+        { column: "printen", bank: "revolut", lines: [payment("2026-12-15", "", "pdf-a"), payment("2026-12-15", "", "pdf-b")] },
+      ],
+    )
+    assert.equal(projected.filter((line) => line.date === "2026-12-15").length, 2)
+    assert.equal(projected.some((line) => line.date === "2026-12-14"), false)
+  })
+
+  it("keeps two same-day Revolut charges of the same amount when the PDF lists both", () => {
+    const pdf = parseAuszug([
+      "15.12.2026 DHL 60,90€ 2.985,54€",
+      "15.12.2026 DHL 60,90€ 2.924,64€",
+    ].join("\n"))
+    assert.equal(pdf.length, 2)
+    const collapsed = collapseAuszugPaymentDupes([
+      { id: "start-1", date: "2026-12-14", amount: 60.9, signed: -60.9, direction: "out" as const, counterparty: "DHL", purpose: "DHL", column: "printen" as const, bank: "revolut" as const },
+      { id: "start-2", date: "2026-12-14", amount: 60.9, signed: -60.9, direction: "out" as const, counterparty: "DHL", purpose: "DHL", column: "printen" as const, bank: "revolut" as const },
+      { id: "pdf-1", date: "2026-12-15", amount: 60.9, signed: -60.9, direction: "out" as const, counterparty: "DHL", purpose: "", column: "printen" as const, bank: "revolut" as const },
+      { id: "pdf-2", date: "2026-12-15", amount: 60.9, signed: -60.9, direction: "out" as const, counterparty: "DHL", purpose: "", column: "printen" as const, bank: "revolut" as const },
+    ])
+    assert.equal(collapsed.length, 2)
+    assert.deepEqual(collapsed.map((line) => line.date), ["2026-12-15", "2026-12-15"])
+  })
+
+  it("keeps two identical Commerzbank charges that the bank statement lists twice", () => {
+    const lines = collapseAuszugPaymentDupes([
+      { id: "lieferung-1", date: "2026-11-11", amount: 3.99, signed: -3.99, direction: "out" as const, counterparty: "Revolut", purpose: "Revolut", column: "lieferung" as const, bank: "commerzbank" as const },
+      { id: "lieferung-2", date: "2026-11-11", amount: 3.99, signed: -3.99, direction: "out" as const, counterparty: "Revolut", purpose: "Revolut", column: "lieferung" as const, bank: "commerzbank" as const },
+    ])
+    assert.equal(lines.length, 2)
+  })
+
+  it("keeps the completion date and the category when the start-date copy is removed", () => {
+    const source = parseAuszug([
+      "Art,Produkt,Datum des Beginns,Datum des Abschlusses,Beschreibung,Betrag,Gebühr,Währung,Status,Kontostand",
+      "Kartenbezahlung,Giro,2026-12-21 20:29:54,2026-12-22 10:53:55,IPS Karton.eu,-295.12,0,EUR,ABGESCHLOSSEN,386.76",
+    ].join("\n")).map((line, index) => ({ ...line, id: `src-${index + 1}`, column: "printen" as const, bank: "revolut" as const }))
+    const projected = projectAuszugLines(
+      [
+        { id: "printen-2026-12-21-43", date: "2026-12-21", amount: 295.12, signed: -295.12, direction: "out" as const, counterparty: "IPS Karton.eu", purpose: "IPS Karton.eu", column: "printen" as const, bank: "revolut" as const, betriebsausgabeExpense: true },
+        { id: "printen-2026-12-22-r41", date: "2026-12-22", amount: 295.12, signed: -295.12, direction: "out" as const, counterparty: "IPS Karton.eu", purpose: "", column: "printen" as const, bank: "revolut" as const },
+        { id: "printen-2026-11-30-15", date: "2026-11-30", amount: 30.11, signed: 30.11, direction: "in" as const, counterparty: "Referenz: DHL", purpose: "", column: "printen" as const, bank: "revolut" as const },
+        { id: "printen-2026-11-30-amazon-fee", date: "2026-11-30", amount: 1045.06, signed: -1045.06, direction: "out" as const, counterparty: "Amazon", purpose: "Amazon", column: "printen" as const },
+      ],
+      [{ column: "printen", bank: "revolut", lines: source }],
+    )
+    assert.equal(projected.filter((line) => line.counterparty === "IPS Karton.eu").length, 1)
+    assert.equal(projected.find((line) => line.counterparty === "IPS Karton.eu")?.date, "2026-12-22")
+    assert.equal(projected.find((line) => line.counterparty === "IPS Karton.eu")?.betriebsausgabeExpense, true)
+    assert.equal(projected.some((line) => /^referenz:/i.test(line.counterparty)), false)
+    assert.equal(projected.some((line) => line.id === "printen-2026-11-30-amazon-fee"), true)
+  })
+
+  it("does not restore a PDF copy of a Revolut payment that is already in the book", () => {
+    const saved = parseAuszug([
+      "Art,Produkt,Datum des Beginns,Datum des Abschlusses,Beschreibung,Betrag,Gebühr,Währung,Status,Kontostand",
+      "Kartenbezahlung,Giro,2026-12-21 20:29:54,2026-12-22 10:53:55,IPS Karton.eu,-295.12,0,EUR,ABGESCHLOSSEN,386.76",
+    ].join("\n")).map((line, index) => ({ ...line, id: `printen-2026-12-22-${index + 1}`, column: "printen" as const, bank: "revolut" as const }))
+    const pdf = parseAuszug("22.12.2026 IPS Karton.eu 295,12€ 386,76€")
+    const missing = missingAuszugLines(saved, pdf, "printen", "revolut")
+    assert.equal(missing.length, 0)
+    const store = readFileSync(new URL("./finance-auszug-store.ts", import.meta.url), "utf8")
+    assert.match(store, /projectAuszugLines/)
+  })
+
+  it("shows the merchant name when Revolut purpose is only Händler", () => {
+    assert.equal(auszugShownPurpose({ counterparty: "DHL", purpose: "Händler" }), "DHL")
+    assert.equal(auszugShownPurpose({ counterparty: "Amazon", purpose: "Händler" }), "Amazon")
+    assert.equal(auszugShownPurpose({ counterparty: "DHL", purpose: "Paket" }), "Paket")
+    assert.equal(auszugShownPurpose({ counterparty: "", purpose: "Geld einzahlen" }), "Geld einzahlen")
   })
 })

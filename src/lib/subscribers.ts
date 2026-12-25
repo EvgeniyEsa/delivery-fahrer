@@ -176,6 +176,7 @@ export async function listSubscribers(options?: {
 async function insertOpenedSubscriber(
   rows: Subscriber[],
   prepared: Exclude<ReturnType<typeof prepareSubscriber>, { ok: false }>,
+  segment: Subscriber["segment"] = "b2c",
 ): Promise<SaveSubscriberResult> {
   const openedAt = new Date().toISOString()
   rows.unshift({
@@ -184,7 +185,7 @@ async function insertOpenedSubscriber(
     phone: prepared.phone,
     email: prepared.email,
     address: prepared.address,
-    segment: "b2c",
+    segment,
     comment: prepared.comment,
     products: prepared.products,
     deliveryDates: prepared.deliveryDates,
@@ -247,12 +248,13 @@ async function persistCoordinates(subscribers: Subscriber[]) {
 
 export async function createSubscriber(
   input: SubscriberInput,
+  segment: Subscriber["segment"] = "b2c",
 ): Promise<SaveSubscriberResult> {
   const prepared = prepareSubscriber(input)
   if (!prepared.ok) return prepared
 
   const rows = await readLocalSubscribers()
-  if (rows.length > 0) return insertOpenedSubscriber(rows, prepared)
+  if (rows.length > 0) return insertOpenedSubscriber(rows, prepared, segment)
 
   const supabase = createSubscribersClient()
   const { error } = await supabase.from("subscribers").insert({
@@ -266,7 +268,7 @@ export async function createSubscriber(
     if (!isMissingTable(error.code, error.message)) {
       return { ok: false, error: readableDatabaseError(error.message, error.code) }
     }
-    return insertOpenedSubscriber([], prepared)
+    return insertOpenedSubscriber([], prepared, segment)
   }
 
   return { ok: true }

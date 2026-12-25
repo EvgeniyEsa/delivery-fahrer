@@ -3,14 +3,23 @@ import { readFileSync } from "node:fs"
 import { crc32, deflateRawSync } from "node:zlib"
 import { describe, it } from "node:test"
 
-import { FINANCE_ZIP_MAX_UNPACKED, unpackFinanceZip } from "./finance-zip.ts"
+import {
+  FINANCE_ZIP_MAX_FILES,
+  FINANCE_ZIP_MAX_UNPACKED,
+  FINANCE_ZIP_MAX_UPLOAD,
+  listFinanceZip,
+  readFinanceZipFile,
+  unpackFinanceZip,
+} from "./finance-zip.ts"
 
 const pdf = new TextEncoder().encode("%PDF-1.4 receipt")
 const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46])
 const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00])
 const csv = new TextEncoder().encode("Datum;Betrag\n01.12.2026;-12,50")
 const text = new TextEncoder().encode("Kontoauszug")
+const xml = new TextEncoder().encode("<?xml version=\"1.0\"?><root/>")
 const docx = new TextEncoder().encode("PK not a receipt")
+const amazon = new TextEncoder().encode("Datum,Transaktionstyp,Produktdetails,Summe (EUR)\n01.12.2026,Bestellung,Printen,12,50")
 
 describe("Finanzbericht ZIP upload", () => {
   it("unpacks receipt files in PDF, JPEG and PNG", () => {
@@ -45,20 +54,117 @@ describe("Finanzbericht ZIP upload", () => {
     )
   })
 
-  it("rejects unsupported files inside the archive", () => {
+  it("opens a stored receipt by its unique file name", () => {
+    const zip = makeZip([
+      { name: "januar/eins.pdf", bytes: pdf },
+      { name: "februar/zwei.jpg", bytes: jpeg },
+    ])
+    const byPath = readFinanceZipFile(zip, "januar/eins.pdf")
+    const byName = readFinanceZipFile(zip, "eins.pdf")
+    assert.equal(byPath?.name, "januar/eins.pdf")
+    assert.equal(byName?.name, "januar/eins.pdf")
+    assert.equal(byName?.bytes[0], 0x25)
+    assert.equal(readFinanceZipFile(zip, "fehlt.pdf"), null)
+  })
+
+  it("keeps Amazon CSV in a receipt archive", () => {
+    const zip = makeZip([
+      { name: "beleg.pdf", bytes: pdf },
+      { name: "amazon.csv", bytes: amazon },
+    ])
+    const unpacked = unpackFinanceZip(zip, "receipt")
+    assert.equal(unpacked.ok, true)
+    if (!unpacked.ok) return
+    assert.deepEqual(
+      unpacked.files.map((file) => file.name),
+      ["beleg.pdf", "amazon.csv"],
+    )
+  })
+
+  it("skips foreign files and keeps the documents that belong to the column", () => {
     const receiptZip = makeZip([
       { name: "beleg.pdf", bytes: pdf },
+      { name: "konto.csv", bytes: csv },
+      { name: "hinweis.xml", bytes: xml },
       { name: "notiz.docx", bytes: docx },
+      { name: "foto.jpg", bytes: jpeg },
     ])
     const auszugZip = makeZip([
       { name: "konto.csv", bytes: csv },
       { name: "foto.jpg", bytes: jpeg },
+      { name: "scan.png", bytes: png },
+      { name: "hinweis.xml", bytes: xml },
+      { name: "amazon.csv", bytes: amazon },
+      { name: "auszug.pdf", bytes: pdf },
+    ])
+    const nested = makeZip([
+      { name: "innen.zip", bytes: makeZip([{ name: "beleg.pdf", bytes: pdf }]) },
+      { name: "beleg.pdf", bytes: pdf },
+    ])
+    const receipts = unpackFinanceZip(receiptZip, "receipt")
+    const auszug = unpackFinanceZip(auszugZip, "auszug")
+    const withNested = unpackFinanceZip(nested, "receipt")
+    assert.equal(receipts.ok, true)
+    assert.equal(auszug.ok, true)
+    assert.equal(withNested.ok, true)
+    if (!receipts.ok || !auszug.ok || !withNested.ok) return
+    assert.deepEqual(
+      receipts.files.map((file) => file.name),
+      ["beleg.pdf", "foto.jpg"],
+    )
+    assert.deepEqual(
+      auszug.files.map((file) => file.name),
+      ["konto.csv", "auszug.pdf"],
+    )
+    assert.deepEqual(
+      withNested.files.map((file) => file.name),
+      ["beleg.pdf"],
+    )
+  })
+
+  it("rejects an archive that has no readable files for the column", () => {
+    const receiptZip = makeZip([
+      { name: "konto.csv", bytes: csv },
+      { name: "notiz.docx", bytes: docx },
+    ])
+    const auszugZip = makeZip([
+      { name: "foto.jpg", bytes: jpeg },
+      { name: "hinweis.xml", bytes: xml },
     ])
     const nested = makeZip([{ name: "innen.zip", bytes: makeZip([{ name: "beleg.pdf", bytes: pdf }]) }])
     assert.equal(unpackFinanceZip(receiptZip, "receipt").ok, false)
     assert.equal(unpackFinanceZip(auszugZip, "auszug").ok, false)
     assert.equal(unpackFinanceZip(nested, "receipt").ok, false)
     assert.match(unpackFinanceZip(receiptZip, "receipt").ok ? "" : unpackFinanceZip(receiptZip, "receipt").error, /PDF, JPEG или PNG/)
+  })
+
+  it("accepts a full-year archive with more than 20 files and more than 32 MB", () => {
+    const many = unpackFinanceZip(
+      makeZip(Array.from({ length: 25 }, (_, index) => ({ name: `beleg-${index + 1}.pdf`, bytes: pdf }))),
+      "receipt",
+    )
+    assert.equal(many.ok, true)
+    if (!many.ok) return
+    assert.equal(many.files.length, 25)
+
+    const part = new Uint8Array(7 * 1024 * 1024)
+    part.set(pdf)
+    const wide = unpackFinanceZip(
+      makeZip([
+        { name: "a.pdf", bytes: part, deflate: true },
+        { name: "b.pdf", bytes: part, deflate: true },
+        { name: "c.pdf", bytes: part, deflate: true },
+        { name: "d.pdf", bytes: part, deflate: true },
+        { name: "e.pdf", bytes: part, deflate: true },
+      ]),
+      "receipt",
+    )
+    assert.equal(wide.ok, true)
+    if (!wide.ok) return
+    assert.equal(wide.files.length, 5)
+    assert.equal(FINANCE_ZIP_MAX_UPLOAD >= 218 * 1024 * 1024, true)
+    assert.equal(FINANCE_ZIP_MAX_UNPACKED >= 208 * 1024 * 1024, true)
+    assert.equal(FINANCE_ZIP_MAX_FILES >= 1104, true)
   })
 
   it("rejects an archive whose unpacked size is over the limit", () => {
@@ -69,31 +175,40 @@ describe("Finanzbericht ZIP upload", () => {
     if (one.ok) return
     assert.match(one.error, /8 МБ/)
 
-    const part = new Uint8Array(7 * 1024 * 1024)
-    part.set(pdf)
-    const many = unpackFinanceZip(
-      makeZip([
-        { name: "a.pdf", bytes: part, deflate: true },
-        { name: "b.pdf", bytes: part, deflate: true },
-        { name: "c.pdf", bytes: part, deflate: true },
-        { name: "d.pdf", bytes: part, deflate: true },
-        { name: "e.pdf", bytes: part, deflate: true },
-      ]),
+    const tooMany = unpackFinanceZip(
+      makeZip(Array.from({ length: FINANCE_ZIP_MAX_FILES + 1 }, (_, index) => ({ name: `beleg-${index + 1}.pdf`, bytes: pdf }))),
       "receipt",
     )
-    assert.equal(many.ok, false)
-    if (many.ok) return
-    assert.match(many.error, /лимит/)
-    assert.equal(FINANCE_ZIP_MAX_UNPACKED, 32 * 1024 * 1024)
+    assert.equal(tooMany.ok, false)
+    if (tooMany.ok) return
+    assert.match(tooMany.error, /файлов/)
+  })
+
+  it("lists receipt names in a mixed archive without opening every file first", () => {
+    const zip = makeZip([
+      { name: "beleg.pdf", bytes: pdf },
+      { name: "konto.csv", bytes: csv },
+      { name: "foto.jpg", bytes: jpeg },
+      { name: "amazon.csv", bytes: amazon },
+    ])
+    const listed = listFinanceZip(zip, "receipt")
+    assert.equal(listed.ok, true)
+    if (!listed.ok) return
+    assert.deepEqual(listed.files, ["beleg.pdf", "foto.jpg", "amazon.csv"])
   })
 
   it("lets the receipt and Auszug forms choose a ZIP", () => {
     const receipts = readFileSync(new URL("../components/receipt-inbox.tsx", import.meta.url), "utf8")
     const auszug = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
     const actions = readFileSync(new URL("../app/(dashboard)/finance/actions.ts", import.meta.url), "utf8")
+    const nextConfig = readFileSync(new URL("../../next.config.ts", import.meta.url), "utf8")
     assert.match(receipts, /\.zip/)
     assert.match(auszug, /\.zip/)
     assert.match(actions, /unpackFinanceZip/)
+    assert.match(receipts, /zipUploadId|financeZipNeedsChunks|uploadFinanceZip/)
+    assert.match(auszug, /zipUploadId|financeZipNeedsChunks|uploadFinanceZip/)
+    assert.match(actions, /readFinanceReceiptEntry/)
+    assert.match(nextConfig, /bodySizeLimit:\s*"(1[6-9]|[2-9]\d|\d{3,})mb"/)
   })
 })
 

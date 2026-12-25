@@ -4,6 +4,7 @@ import path from "node:path"
 
 import { normalizeCabinetLogin } from "@/lib/cabinet-login"
 import { hasB2bSession } from "@/lib/b2b-session"
+import { hasOfficeSession } from "@/lib/office-session"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
 import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
@@ -34,7 +35,8 @@ export async function b2bPasswordFor(subscriberId: string) {
 export async function portalSessionMatches(subscriberId: string) {
   const record = await b2bPasswordFor(subscriberId)
   if (!record) return true
-  return hasB2bSession(subscriberId)
+  if (await hasB2bSession(subscriberId)) return true
+  return hasOfficeSession()
 }
 
 export async function saveB2bPassword(input: {

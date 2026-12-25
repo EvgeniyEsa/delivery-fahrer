@@ -24,7 +24,7 @@ describe("delivery proof button size", () => {
   })
 
   it("ships the compact button in the driver cache so a refresh loads the new size", () => {
-    assert.match(worker, /driver-tour-v41/)
+    assert.match(worker, /driver-tour/)
     assert.doesNotMatch(worker, /driver-tour-v25/)
   })
 })

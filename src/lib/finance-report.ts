@@ -66,7 +66,9 @@ export const FINANCE_LABELS = {
 const CATEGORY_DE: Record<string, string> = {
   "Комиссия Amazon": "Amazon-Gebühren",
   "Реклама Amazon": "Amazon-Werbung",
+  FBA: "Amazon-FBA",
   "Лицензия": "Lizenz",
+  "Софт": "Software",
   "Прочее": "Sonstige",
 }
 
@@ -91,13 +93,65 @@ export function selectedFinanceYear(value: string | undefined) {
 export function rememberedFinanceYear(value: string | undefined, stored: string | undefined) {
   const year = Number(value)
   if ((FINANCE_YEARS as readonly number[]).includes(year)) return year
-  const saved = Number(stored)
-  if ((FINANCE_YEARS as readonly number[]).includes(saved)) return saved
+  void stored
   return FINANCE_DEFAULT_YEAR
 }
 
 export function financeYearCookie(year: number) {
   return `${FINANCE_YEAR_COOKIE}=${year}; Path=/; Max-Age=31536000; SameSite=Lax`
+}
+
+export const AMAZON_BOOK_PARTY = "Amazon"
+
+export function amazonFinanceBooks(input: {
+  receipts: readonly { date: string; category: string; gross: number; seller?: string }[]
+  invoices: readonly { source: string; periodTo?: string; issuedOn?: string; lines: readonly { name?: string; amount?: number | null }[] }[]
+}) {
+  const lieferung: FinanceEntry[] = []
+  const printen: FinanceEntry[] = []
+  const put = (column: "lieferung" | "printen", sort: string, amount: number) => {
+    if (!DAY.test(sort) || !Number.isFinite(amount) || amount === 0) return
+    const entry: FinanceEntry = { kind: "sale", sort, party: AMAZON_BOOK_PARTY, amount }
+    ;(column === "lieferung" ? lieferung : printen).push(entry)
+  }
+  for (const receipt of input.receipts) {
+    if (receipt.category !== "amazon_sale") continue
+    put(amazonGoodsColumn(receipt.seller ?? ""), receipt.date, receipt.gross)
+  }
+  for (const invoice of input.invoices) {
+    if (invoice.source !== "amazon") continue
+    const sort = DAY.test(invoice.periodTo ?? "") ? invoice.periodTo ?? "" : DAY.test(invoice.issuedOn ?? "") ? invoice.issuedOn ?? "" : ""
+    const goods = invoice.lines.filter((line) => !amazonShippingName(line.name ?? ""))
+    const shipping = invoice.lines.filter((line) => amazonShippingName(line.name ?? ""))
+    const goodsGross = goods.reduce((sum, line) => sum + (line.amount ?? 0), 0)
+    for (const line of goods) put(amazonGoodsColumn(line.name ?? ""), sort, line.amount ?? 0)
+    const shippingGross = shipping.reduce((sum, line) => sum + (line.amount ?? 0), 0)
+    if (!shippingGross || !goodsGross) {
+      put(goods.some((line) => amazonGoodsColumn(line.name ?? "") === "lieferung") ? "lieferung" : "printen", sort, shippingGross)
+      continue
+    }
+    let assigned = 0
+    const columns = ["lieferung", "printen"] as const
+    columns.forEach((column, index) => {
+      const share = goods.filter((line) => amazonGoodsColumn(line.name ?? "") === column).reduce((sum, line) => sum + (line.amount ?? 0), 0)
+      if (!share) return
+      const amount = index === columns.length - 1 ? roundMoney(shippingGross - assigned) : roundMoney(shippingGross * share / goodsGross)
+      assigned = roundMoney(assigned + amount)
+      put(column, sort, amount)
+    })
+  }
+  return { lieferung, printen }
+}
+
+function amazonGoodsColumn(text: string) {
+  const folded = text.toLowerCase().replaceAll("ö", "o").replaceAll("ä", "a").replaceAll("ü", "u").replaceAll("ß", "ss")
+  const broetli = /brotchen|broetli|croissant|baguette/.test(folded)
+  const printen = /printen|lebkuchen|spekulatius|kockartz/.test(folded)
+  return broetli && !printen ? "lieferung" : "printen"
+}
+
+function amazonShippingName(name: string) {
+  return /\b(versand|shipping|porto)\b/i.test(name)
 }
 
 export function financeReport(entries: readonly FinanceEntry[], period: FinancePeriod): FinanceReport {
@@ -134,6 +188,46 @@ export function financeReport(entries: readonly FinanceEntry[], period: FinanceP
     vatPayable: balance > 0 ? balance : 0,
     vatSurplus: balance < 0 ? roundMoney(-balance) : 0,
   }
+}
+
+export function matchedAuszugExpenseEntries(
+  lines: readonly {
+    date: string
+    signed: number
+    status?: string
+    private?: boolean
+    investment?: boolean
+    counterparty?: string
+    purpose?: string
+  }[],
+  existing: readonly FinanceEntry[],
+  period: FinancePeriod,
+) {
+  const taken = new Set(
+    existing
+      .filter((entry) => entry.kind === "expense" || entry.kind === "purchase")
+      .map((entry) => `${entry.sort}|${roundMoney(entry.amount)}`),
+  )
+  const entries: FinanceEntry[] = []
+  for (const line of lines) {
+    if (line.status !== "matched" || !(line.signed < 0) || line.private === true || line.investment === true) continue
+    if (!financeDateInPeriodSafe(line.date, period)) continue
+    const amount = roundMoney(Math.abs(line.signed))
+    const key = `${line.date}|${amount}`
+    if (!(amount > 0) || taken.has(key)) continue
+    taken.add(key)
+    entries.push({
+      kind: "expense",
+      sort: line.date,
+      party: (line.counterparty || line.purpose || "Sonstige").trim(),
+      amount,
+    })
+  }
+  return entries
+}
+
+function financeDateInPeriodSafe(date: string, period: FinancePeriod) {
+  return date >= period.from && date <= period.to
 }
 
 export function combinedFinance(parts: readonly FinanceReport[]): FinanceReport {

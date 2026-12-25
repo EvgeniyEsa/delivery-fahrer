@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
-import { orderWhatsAppHref, orderWhatsAppText } from "./order-whatsapp.ts"
+import { orderWhatsAppHref, orderWhatsAppText, portalWhatsAppHref } from "./order-whatsapp.ts"
 
 const order = {
   number: "26/352",
@@ -38,6 +38,11 @@ describe("WhatsApp button on the order page", () => {
     assert.equal(text.includes("Bestellnummer"), false)
     assert.equal(text.includes("Lieferdatum: Freitag, 19. Dezember"), true)
     assert.equal(text.includes("Name: Maria Kehren"), true)
+  })
+
+  it("opens the same owner chat from the portal menu", () => {
+    assert.equal(portalWhatsAppHref(), "https://wa.me/4924195874000")
+    assert.equal(orderWhatsAppHref(order).startsWith(portalWhatsAppHref()), true)
   })
 
   it("keeps an umlaut in the name inside the link", () => {

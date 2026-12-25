@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   const id = printenDocumentId(new URL(request.url).searchParams.get("id") ?? "")
   if (!id) return new Response("Документ не найден.", { status: 404 })
   const entry = (await listLedgerEntries()).find((item) => item.documentId === id)
-  const receipt = entry ? null : (await expandBakeryReceipts(await listReceipts())).find((item) => item.id === id && printenReceiptVisible(item.category))
+  const receipt = entry ? null : (await expandBakeryReceipts(await listReceipts())).find((item) => item.id === id && printenReceiptVisible(item.category, item.column))
   if (!entry && !receipt) return new Response("Документ не найден.", { status: 404 })
   const stored = receipt ? await readReceiptFile(receipt.id) : null
   const bytes = entry ? await loadPrintenDocument(id) : stored?.bytes ?? null

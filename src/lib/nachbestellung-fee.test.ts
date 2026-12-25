@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { NACHBESTELLUNG_GEBUEHR, nachbestellungGebuehr } from "./nachbestellung-fee.ts"
+import { NACHBESTELLUNG_GEBUEHR, nachbestellungChargeIsLate, nachbestellungGebuehr } from "./nachbestellung-fee.ts"
 
 const feeSource = readFileSync(new URL("./nachbestellung-fee.ts", import.meta.url), "utf8")
 const changeSource = readFileSync(new URL("./order-changes.ts", import.meta.url), "utf8")
@@ -70,6 +70,56 @@ describe("Nachbestellung Gebühr", () => {
     assert.doesNotMatch(feeSource, /extraDay && !input\.portalOrder/)
     assert.match(changeSource, /ORDER_CHANGE_DEADLINE_HOUR = 17/)
     assert.match(changeSource, /clock\.hour > ORDER_CHANGE_DEADLINE_HOUR/)
+    const form = readFileSync(new URL("../components/b2b-order-form.tsx", import.meta.url), "utf8")
+    const addresses = readFileSync(new URL("../components/b2b-address-orders.tsx", import.meta.url), "utf8")
+    assert.match(form, /nachbestellungChargeIsLate/)
+    assert.match(form, /unchangedSavedOrder: hasLieferschein && !editing/)
+    assert.equal(form.includes("nachbestellungLateNow ||"), false)
+    assert.match(addresses, /nachbestellungChargeIsLate/)
+    assert.equal(addresses.includes("nachbestellungLateNow ||"), false)
+  })
+
+  it("does not charge a 14:18 order that is only opened again after 17:00", () => {
+    assert.equal(berlinHour("2026-12-23T13:18:00.000Z"), 14)
+    assert.equal(berlinHour("2026-12-23T18:57:00.000Z"), 19)
+    assert.match(changeSource, /timeZone: "Europe\/Berlin"/)
+    const late = nachbestellungChargeIsLate({
+      savedLate: false,
+      lateNow: true,
+      unchangedSavedOrder: true,
+    })
+    assert.equal(late, false)
+    assert.equal(
+      nachbestellungGebuehr({ hasLines: true, late, extraDay: true, portalOrder: false }),
+      0,
+    )
+  })
+
+  it("charges the fee when the saved order is changed after 17:00", () => {
+    const late = nachbestellungChargeIsLate({
+      savedLate: false,
+      lateNow: true,
+      unchangedSavedOrder: false,
+    })
+    assert.equal(late, true)
+    assert.equal(
+      nachbestellungGebuehr({ hasLines: true, late, extraDay: true, portalOrder: false }),
+      1.5,
+    )
+  })
+
+  it("charges the fee for a new order placed after 17:00", () => {
+    assert.equal(
+      nachbestellungChargeIsLate({ savedLate: false, lateNow: true, unchangedSavedOrder: false }),
+      true,
+    )
+  })
+
+  it("keeps the fee on an order that was already saved after 17:00", () => {
+    assert.equal(
+      nachbestellungChargeIsLate({ savedLate: true, lateNow: true, unchangedSavedOrder: true }),
+      true,
+    )
   })
 
   it("charges the fee once and does not change the card delivery price", () => {
@@ -80,3 +130,12 @@ describe("Nachbestellung Gebühr", () => {
     assert.equal(deliveryPrice + fee, 3.5)
   })
 })
+
+function berlinHour(iso: string) {
+  const hour = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Berlin",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso))
+  return Number(hour)
+}

@@ -43,7 +43,7 @@ function threadAccent(index: number) {
   return THREAD_ACCENTS[index % THREAD_ACCENTS.length]
 }
 
-function MailAttachments({
+export function MailAttachments({
   user,
   folder,
   uid,

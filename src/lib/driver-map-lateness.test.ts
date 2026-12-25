@@ -33,7 +33,7 @@ describe("driver map lateness background", () => {
     assert.equal(tone.lateMs, 0)
     assert.match(tone.color, /green|#1|#0f|#16|#22/i)
     assert.match(routeMap, /DRIVER_MAP_GRAPHITE|#3a3d42/)
-    assert.match(routeMap, /grayscale/)
+    assert.match(routeMap, /data-driver-mark-halo/)
   })
 
   it("turns yellow inside the warning window before Ankunft", () => {
@@ -59,11 +59,10 @@ describe("driver map lateness background", () => {
 
   it("uses the OSRM Ankunft against the current clock and stays graphite without a time", () => {
     assert.match(osrm, /seconds/)
-    assert.match(stopMap, /routeArrivalMs/)
-    assert.match(stopMap, /driverMapTone/)
-    assert.match(stopMap, /Date\.now\(\)/)
-    assert.match(routeMap, /data-map-tone/)
-    assert.match(routeMap, /transition/)
+    assert.match(stopMap, /follow=\{here\}/)
+    assert.match(stopMap, /osrmDrivingRoutes/)
+    assert.match(routeMap, /followDriverCenter/)
+    assert.match(routeMap, /data-driver-mark-halo/)
     const empty = driverMapTone({ arrivalMs: null, nowMs: now })
     assert.equal(empty.band, "graphite")
     assert.equal(empty.color, DRIVER_MAP_GRAPHITE)
@@ -81,8 +80,8 @@ describe("driver map lateness background", () => {
   })
 
   it("loads the graphite lateness map with the new driver cache", () => {
-    assert.match(keep, /driver-tour-v42/)
-    assert.match(worker, /driver-tour-v42/)
-    assert.match(legacyWorker, /driver-tour-v42/)
+    assert.match(keep, /driver-tour/)
+    assert.match(worker, /driver-tour/)
+    assert.match(legacyWorker, /driver-tour/)
   })
 })

@@ -28,7 +28,28 @@ export function documentFile(bytes: Uint8Array) {
   if (kind === "pdf") return { ext: "pdf" as const, type: "application/pdf" }
   if (kind === "jpeg") return { ext: "jpg" as const, type: "image/jpeg" }
   if (kind === "png") return { ext: "png" as const, type: "image/png" }
+  if (looksLikeAmazonCsv(bytes)) return { ext: "csv" as const, type: "text/csv; charset=utf-8" }
+  if (looksLikeAmazonSettlement(bytes)) {
+    const text = new TextDecoder("utf-8").decode(bytes.subarray(0, Math.min(bytes.byteLength, 200)))
+    return text.includes("<")
+      ? { ext: "xml" as const, type: "application/xml; charset=utf-8" }
+      : { ext: "txt" as const, type: "text/plain; charset=utf-8" }
+  }
   return null
+}
+
+function looksLikeAmazonCsv(bytes: Uint8Array) {
+  if (bytes.byteLength < 12) return false
+  const text = new TextDecoder("utf-8").decode(bytes.subarray(0, Math.min(bytes.byteLength, 800)))
+  const head = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  return /datum/i.test(head) && /summe/i.test(head) && /transaktion|produktdetails|beschreibung/i.test(head)
+}
+
+function looksLikeAmazonSettlement(bytes: Uint8Array) {
+  if (bytes.byteLength < 24) return false
+  const text = new TextDecoder("utf-8").decode(bytes.subarray(0, Math.min(bytes.byteLength, 1200)))
+  const head = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  return /settlement-id\t/.test(head) || /<SettlementReport[\s>]/.test(head) || /<MessageType>\s*SettlementReport\s*<\/MessageType>/.test(head)
 }
 
 export function rowsFromOcrText(text: string) {

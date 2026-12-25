@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { bakerySplitDisplay, receiptSplitDisplay } from "./bakery-split-display.ts"
+import { bakerySplitDisplay, receiptCardGross, receiptSplitBreakdown, receiptSplitDisplay } from "./bakery-split-display.ts"
 
 describe("bakery split display", () => {
   it("shows the Printen-only sum separately from the Brötchen portion", () => {
@@ -57,5 +57,33 @@ describe("bakery split display", () => {
     const previewAt = inbox.indexOf("data-receipt-split-preview")
     const confirmAt = inbox.indexOf("Подтвердить и записать")
     assert.equal(previewAt > 0 && previewAt < confirmAt, true)
+  })
+
+  it("shows the full split invoice on the card and names where each part goes", () => {
+    const november = [
+      { id: "moss-a", seller: "Moss", invoiceNumber: "A", category: "broetli", gross: 153.89 },
+      { id: "moss-b", seller: "Moss", invoiceNumber: "A", category: "printen", gross: 69.7 },
+    ]
+    const later = [
+      { id: "moss-c", seller: "Moss", invoiceNumber: "B", category: "broetli", gross: 153.84 },
+      { id: "moss-d", seller: "Moss", invoiceNumber: "B", category: "printen", gross: 166.4 },
+    ]
+    assert.equal(receiptCardGross(november, november[0]!), 223.59)
+    assert.equal(receiptCardGross(november, november[1]!), 223.59)
+    assert.equal(receiptCardGross(later, later[0]!), 320.24)
+    assert.equal(receiptCardGross([{ id: "plain", seller: "Aral", category: "fuel", gross: 40 }], { id: "plain", seller: "Aral", category: "fuel", gross: 40 }), 40)
+    assert.deepEqual(receiptSplitBreakdown(november, november[0]!), [
+      "Brötchen 153,89 — доставка Brötli",
+      "Printen 69,70 — Printen",
+    ])
+    assert.deepEqual(receiptSplitBreakdown(later, later[1]!), [
+      "Brötchen 153,84 — доставка Brötli",
+      "Printen 166,40 — Printen",
+    ])
+    assert.deepEqual(receiptSplitBreakdown([{ id: "plain", seller: "Moss", category: "broetli", gross: 153.89 }], { id: "plain", seller: "Moss", category: "broetli", gross: 153.89 }), [])
+    const inbox = readFileSync(new URL("../components/receipt-inbox.tsx", import.meta.url), "utf8")
+    assert.match(inbox, /receiptCardGross/)
+    assert.match(inbox, /receiptSplitBreakdown/)
+    assert.match(inbox, /data-receipt-split-breakdown/)
   })
 })

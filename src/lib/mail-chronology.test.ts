@@ -4,9 +4,11 @@ import { describe, it } from "node:test"
 
 import {
   correspondentAddress,
+  filterLettersBySearch,
   groupConversation,
   groupLettersByCorrespondent,
   groupLettersByDay,
+  senderLetterCount,
   threadsForFolder,
   threadHasHiddenLetters,
   visibleThreadLetters,
@@ -216,5 +218,66 @@ describe("letter chronology", () => {
     assert.match(printen, /loadConversation/)
     assert.match(pane, /letterKey/)
     assert.match(pane, /letterFolder\(row\)/)
+  })
+
+  it("counts the letters of a sender thread", () => {
+    assert.equal(senderLetterCount([{ uid: "1" }, { uid: "2" }, { uid: "3" }]), 3)
+    assert.equal(senderLetterCount([{ uid: "1" }]), 1)
+    assert.equal(senderLetterCount([]), 0)
+  })
+
+  it("finds letters by sender and by subject", () => {
+    const letters = [
+      { from: "Railway <noreply@railway.app>", to: "info@broetli.com", subject: "Build failed", uid: "1" },
+      { from: "eBay <mail@ebay.com>", to: "info@broetli.com", subject: "Frage zu Artikelnr", uid: "2" },
+      { from: "info@broetli.com", to: "Ada <ada@example.com>", subject: "Re: Bestellung", uid: "3" },
+    ]
+    assert.deepEqual(
+      filterLettersBySearch(letters, "railway").map((letter) => letter.uid),
+      ["1"],
+    )
+    assert.deepEqual(
+      filterLettersBySearch(letters, "bestellung").map((letter) => letter.uid),
+      ["3"],
+    )
+    assert.deepEqual(
+      filterLettersBySearch(letters, "ada@example.com").map((letter) => letter.uid),
+      ["3"],
+    )
+    assert.equal(filterLettersBySearch(letters, "  ").length, 3)
+    assert.equal(filterLettersBySearch(letters, "нет такого").length, 0)
+  })
+
+  it("puts office mail in three columns and leaves Taras mail on the old pane", () => {
+    const office = readFileSync(new URL("../app/(dashboard)/mail/page.tsx", import.meta.url), "utf8")
+    const printen = readFileSync(new URL("../app/printen/mail/page.tsx", import.meta.url), "utf8")
+    const officePane = readFileSync(new URL("../components/mail-office-pane.tsx", import.meta.url), "utf8")
+    assert.match(office, /data-mail-layout/)
+    assert.match(office, /data-mail-folders/)
+    assert.match(office, /data-mail-list/)
+    assert.match(office, /data-mail-preview/)
+    assert.match(office, /MailOfficePane/)
+    assert.match(officePane, /data-mail-sender-count/)
+    assert.match(officePane, /senderLetterCount/)
+    assert.match(officePane, /filterLettersBySearch/)
+    assert.match(officePane, /visibleThreadLetters/)
+    assert.match(officePane, /data-mail-thread-open/)
+    assert.match(officePane, /openLetter\(row/)
+    assert.equal(officePane.includes("revealThread(threadKey)"), false)
+    assert.match(printen, /MailPane/)
+    assert.equal(printen.includes("MailOfficePane"), false)
+    assert.equal(printen.includes("data-mail-layout"), false)
+    assert.match(printen, /lettersForTaras/)
+  })
+
+  it("keeps an office chain collapsed until the sender row is opened", () => {
+    const officePane = readFileSync(new URL("../components/mail-office-pane.tsx", import.meta.url), "utf8")
+    assert.match(officePane, /openThreads/)
+    assert.match(officePane, /revealThread/)
+    assert.match(officePane, /hideThread/)
+    assert.match(officePane, /visibleThreadLetters\(thread\.letters/)
+    assert.match(officePane, /data-mail-preview/)
+    const openLetter = officePane.slice(officePane.indexOf("function openLetter"), officePane.indexOf("function openLetter") + 500)
+    assert.equal(openLetter.includes("revealThread"), false)
   })
 })

@@ -3,7 +3,6 @@ import Link from "next/link"
 import { Suspense } from "react"
 
 import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
-import { AmazonOrderLedger } from "@/components/amazon-order-ledger"
 import { amazonOrdersTotal } from "@/lib/amazon-sp-order-view"
 import { PrintenInvoiceImport } from "@/components/printen-invoice-import"
 import { PrintenLedgerBoard } from "@/components/printen-ledger-board"
@@ -13,8 +12,9 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { orderPrintenRows, readPrintenItemOrder } from "@/lib/printen-day-orders"
 import { omitHiddenPrinten, readHiddenPrinten } from "@/lib/printen-hidden"
 import { applyPrintenNames, readPrintenNames } from "@/lib/printen-names"
+import { listAuszugReceiptLinks } from "@/lib/auszug-receipt-link-store"
 import { listAuszugLines } from "@/lib/finance-auszug-store"
-import { printenAccountProfit, printenFinanceEntries, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
+import { printenAccountEntries, printenAccountProfit, printenAccountVatRows, printenFinanceTotals, printenVatYear } from "@/lib/printen-finance"
 import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
 import { amazonSaleLines } from "@/lib/printen-profit"
 import { expandBakeryReceipts } from "@/lib/receipt-split-store"
@@ -54,7 +54,6 @@ export default function LedgerPage() {
           </Button>
         </div>
       </div>
-      <AmazonOrderLedger />
       <PrintenInvoiceImport />
       <Suspense fallback={<LedgerFallback />}>
         <LedgerWorkspace />
@@ -66,7 +65,8 @@ export default function LedgerPage() {
 async function LedgerWorkspace() {
   const ledger = await listLedgerEntries()
   const receipts = await expandBakeryReceipts(await listReceipts())
-  const entries = printenFinanceEntries(await listAuszugLines(), receipts)
+  const auszugLines = await listAuszugLines()
+  const entries = printenAccountEntries(auszugLines, receipts, ledger, await listAuszugReceiptLinks())
     .map((item, index) => ({ item, index }))
     .sort((left, right) => right.item.sort.localeCompare(left.item.sort) || left.index - right.index)
     .map(({ item }) => item)
@@ -81,13 +81,15 @@ async function LedgerWorkspace() {
   )
   return (
     <PrintenLedgerBoard
+      categoryEdit
+      categoryLines={Object.fromEntries(auszugLines.map((line) => [line.id, { private: line.private, investment: line.investment, printenExpense: line.printenExpense, broetliExpense: line.broetliExpense, softwareExpense: line.softwareExpense, betriebsausgabeExpense: line.betriebsausgabeExpense, storno: line.storno }]))}
       entries={entries}
       stock={stock}
       purchases={totals.purchases}
       expenses={totals.expenses}
       sales={amazonSales}
       amazonOrders={amazonOrders.ok ? amazonOrders.orders : []}
-      receiptVatRows={receipts}
+      receiptVatRows={printenAccountVatRows(receipts, ledger)}
       vatYear={printenVatYear()}
       netProfit={printenAccountProfit(amazonSales, totals.spent)}
       saleRows={amazonSaleLines()}

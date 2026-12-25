@@ -1,4 +1,5 @@
 export const AMAZON_ORDERS_REFRESH_MS = 60_000
+export const AMAZON_ORDERS_CACHE_NOTE = "Данные из кеша. Amazon ограничил частоту запросов."
 
 const STATUS_LABELS: Record<string, string> = {
   Pending: "ожидает",

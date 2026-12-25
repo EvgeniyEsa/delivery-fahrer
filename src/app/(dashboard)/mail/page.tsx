@@ -26,7 +26,7 @@ import { loadMailAddressHints } from "@/lib/mail-address-hints-load"
 import { loadConversation, loadOpenedLetter, openedMailboxView, unreadCounts } from "@/lib/mailbox-read"
 
 import { MailIconBadge } from "@/components/mail-icon-badge"
-import { MailPane } from "@/components/mail-pane"
+import { MailOfficePane } from "@/components/mail-office-pane"
 import { ComposeForm } from "./compose-form"
 import { MailRefresh } from "./mail-refresh"
 
@@ -46,15 +46,35 @@ export default function MailPage({
   }>
 }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div className="fixed inset-0 z-50 flex flex-col gap-4 overflow-auto bg-background p-4 md:p-6" data-mail-overlay="">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Почта</h1>
-          <p className="text-sm text-muted-foreground">
-            Полученные и отправленные письма ящиков broetli.com.
-          </p>
+        <div className="flex items-start gap-3">
+          <a
+            href="/dashboard"
+            data-mail-close=""
+            aria-label="Закрыть почту"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border text-lg"
+          >
+            ←
+          </a>
+          <div className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight">Почта</h1>
+            <p className="text-sm text-muted-foreground">
+              Полученные и отправленные письма ящиков broetli.com.
+            </p>
+          </div>
         </div>
-        <MailRefresh />
+        <div className="flex items-center gap-2">
+          <MailRefresh />
+          <a
+            href="/dashboard"
+            data-mail-close=""
+            aria-label="Закрыть почту"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border text-lg"
+          >
+            ×
+          </a>
+        </div>
       </div>
       <Suspense fallback={<MailFallback />}>
         <MailBoard searchParams={searchParams} />
@@ -214,57 +234,59 @@ function MailList({
   const when = new Date(view.checkedAt).toLocaleString("ru-RU", { timeZone: "Europe/Berlin" })
   const letter = letters.find((item) => item.uid === letterId && (item.folder ?? list) === list) ?? null
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" data-mail-layout="">
       <MailIconBadge counts={MAILBOX_USERS.map((name) => counts[name])} scope="/mail/" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <MailTabs user={user} counts={counts} />
-        {composing ? (
-          <a href={mailboxTabHref(user, list)} className="text-sm underline">
-            Закрыть
-          </a>
-        ) : (
-          <a href={composeHref(user, list)} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
-            Написать письмо
-          </a>
-        )}
-      </div>
-      <FolderButtons user={user} list={list} />
-      <p
-        className={
-          view.banner.tone === "ok"
-            ? "rounded-lg bg-muted px-4 py-3 text-sm"
-            : "rounded-lg bg-destructive/10 px-4 py-3 text-sm"
-        }
-      >
-        {view.banner.text}
-      </p>
-      <MailPane
-        letters={letters}
-        party={list === "sent" ? "to" : "from"}
-        empty={list === "sent" && view.sshOk ? "Отправленных писем пока нет." : emptyInboxText(view.sshOk, view.mxHere)}
-        initialUid={letterId}
-        user={user}
-        list={list}
-        office
-      >
-        {composing ? (
-          <ComposeForm
-            user={user}
-            to={letter && !forwarding ? replyAddress((letter.folder ?? list) === "sent" ? letter.to : letter.from) : ""}
-            subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
-            incoming={letter && !forwarding ? letter.body : ""}
-            body={
-              letter
-                ? forwarding
-                  ? forwardBody(letter.from, letter.date, letter.subject, letter.body)
-                  : replyBody(letter.body)
-                : ""
+      <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <aside data-mail-folders="" className="flex flex-col gap-3">
+          <MailTabs user={user} counts={counts} />
+          <FolderButtons user={user} list={list} />
+          {composing ? (
+            <a href={mailboxTabHref(user, list)} className="text-sm underline">
+              Закрыть
+            </a>
+          ) : (
+            <a href={composeHref(user, list)} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
+              Написать письмо
+            </a>
+          )}
+        </aside>
+        <div className="flex min-w-0 flex-col gap-3" data-mail-list="" data-mail-preview="">
+          <p
+            className={
+              view.banner.tone === "ok"
+                ? "rounded-lg bg-muted px-4 py-3 text-sm"
+                : "rounded-lg bg-destructive/10 px-4 py-3 text-sm"
             }
-            hints={hints}
-          />
-        ) : null}
-      </MailPane>
-      <p className="text-sm text-muted-foreground">Обновлено {when}</p>
+          >
+            {view.banner.text}
+          </p>
+          <MailOfficePane
+            letters={letters}
+            empty={list === "sent" && view.sshOk ? "Отправленных писем пока нет." : emptyInboxText(view.sshOk, view.mxHere)}
+            initialUid={letterId}
+            user={user}
+            list={list}
+          >
+            {composing ? (
+              <ComposeForm
+                user={user}
+                to={letter && !forwarding ? replyAddress((letter.folder ?? list) === "sent" ? letter.to : letter.from) : ""}
+                subject={letter ? (forwarding ? forwardSubject(letter.subject) : replySubject(letter.subject)) : ""}
+                incoming={letter && !forwarding ? letter.body : ""}
+                body={
+                  letter
+                    ? forwarding
+                      ? forwardBody(letter.from, letter.date, letter.subject, letter.body)
+                      : replyBody(letter.body)
+                    : ""
+                }
+                hints={hints}
+              />
+            ) : null}
+          </MailOfficePane>
+          <p className="text-sm text-muted-foreground">Обновлено {when}</p>
+        </div>
+      </div>
     </div>
   )
 }

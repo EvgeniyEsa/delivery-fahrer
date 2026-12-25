@@ -14,3 +14,13 @@ export function nachbestellungGebuehr(input: {
   if (input.late) return NACHBESTELLUNG_GEBUEHR
   return 0
 }
+
+export function nachbestellungChargeIsLate(input: {
+  savedLate: boolean
+  lateNow: boolean
+  unchangedSavedOrder: boolean
+}) {
+  if (input.savedLate) return true
+  if (input.unchangedSavedOrder) return false
+  return input.lateNow
+}

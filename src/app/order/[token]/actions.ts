@@ -281,7 +281,10 @@ export async function keepBakeryLines(
   rolls: PortalProduct[],
 ) {
   const rollOf = (line: EveningLine) =>
-    rolls.find((roll) => roll.sku === line.article && lineMatchesRoll(line.name, roll.name))
+    rolls.find(
+      (roll) =>
+        lineMatchesRoll(line.name, roll.name) && (roll.sku === line.article || !line.article.trim()),
+    )
   const bakeryOfLine = (line: EveningLine) => {
     const direct = lineBakery(line)
     if (direct) return direct

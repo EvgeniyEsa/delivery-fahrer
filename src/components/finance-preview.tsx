@@ -12,11 +12,13 @@ export function FinancePreview({
   name,
   label,
   size = "small",
+  trigger = "thumb",
 }: {
   href: string
   name: string
   label: string
   size?: "small" | "large"
+  trigger?: "thumb" | "check"
 }) {
   const kind = previewKind(name)
   const media = previewMedia(kind)
@@ -25,21 +27,35 @@ export function FinancePreview({
   const large = size === "large"
   return (
     <>
-      <div className={large ? "flex w-40 flex-col" : "flex w-20 flex-col"}>
+      {trigger === "check" ? (
+        <button
+          type="button"
+          data-finance-preview=""
+          data-auszug-check-preview=""
+          data-preview-kind={media}
+          className="font-semibold text-green-700"
+          aria-label={label}
+          onClick={() => setOpen(true)}
+        >
+          ✓
+        </button>
+      ) : (
+      <div className={large ? "flex w-full max-w-full flex-col" : "flex w-20 flex-col"}>
         <button
           type="button"
           data-finance-preview=""
           data-preview-kind={media}
-          className={large ? "relative block h-52 w-40 overflow-hidden rounded-md bg-white ring-1 ring-foreground/15" : "relative block h-28 w-20 overflow-hidden rounded-md bg-white ring-1 ring-foreground/15"}
+          className={large ? "relative block h-52 w-full max-w-full overflow-hidden rounded-md bg-white ring-1 ring-foreground/15" : "relative block h-28 w-20 overflow-hidden rounded-md bg-white ring-1 ring-foreground/15"}
           aria-label={label}
           onClick={() => setOpen(true)}
         >
           <Thumb href={href} kind={kind} large={large} onStatus={setStatus} />
         </button>
-        <p data-preview-status="" className="h-4 truncate text-center text-[10px] leading-4 text-muted-foreground">
+        <p data-preview-status="" className={large ? "min-h-4 break-words text-center text-xs leading-4 text-muted-foreground" : "min-h-4 break-words text-center text-[10px] leading-4 text-muted-foreground"}>
           {status || name}
         </p>
       </div>
+      )}
       {open
         ? createPortal(
             <div className="fixed inset-0 z-[80] flex flex-col bg-black/80 p-3" data-finance-viewer="">
@@ -76,11 +92,14 @@ function Thumb({
   onStatus?: (status: string) => void
 }) {
   if (kind === "jpeg" || kind === "png") {
-    return <img src={href} alt="" className={full ? "mx-auto max-h-full max-w-full object-contain" : large ? "h-52 w-40 object-contain" : "h-28 w-20 object-contain"} />
+    return <img src={href} alt="" className={full ? "mx-auto max-h-full max-w-full object-contain" : large ? "h-52 w-full max-w-full object-contain" : "h-28 w-20 object-contain"} />
   }
   if (kind === "pdf") {
     if (full) {
       return <iframe title="PDF" src={`${href}#view=Fit`} className="h-full min-h-[calc(100vh-5rem)] w-full" />
+    }
+    if (href.startsWith("blob:")) {
+      return <iframe title="PDF" src={`${href}#view=Fit`} className={large ? "h-52 w-full" : "h-28 w-20"} />
     }
     const previewHref = href.includes("preview=1") ? href : `${href}${href.includes("?") ? "&" : "?"}preview=1`
     return (
@@ -88,7 +107,7 @@ function Thumb({
         data-pdf-page=""
         src={previewHref}
         alt=""
-        className={large ? "h-52 w-40 object-contain object-top" : "h-28 w-20 object-contain object-top"}
+        className={large ? "h-52 w-full max-w-full object-contain object-top" : "h-28 w-20 object-contain object-top"}
         onError={() => onStatus?.("PDF не открылся")}
       />
     )
@@ -135,7 +154,7 @@ function TextThumb({
           full
             ? "p-4 text-sm"
             : large
-              ? "h-52 w-40 overflow-hidden p-1 text-left text-[8px] leading-tight"
+              ? "h-52 w-full max-w-full overflow-hidden p-1 text-left text-[8px] leading-tight"
               : "h-28 w-20 overflow-hidden p-1 text-left text-[7px] leading-tight"
         }
       >
@@ -155,7 +174,7 @@ function TextThumb({
         full
           ? "whitespace-pre-wrap p-4 text-sm"
           : large
-            ? "h-52 w-40 overflow-hidden whitespace-pre-wrap p-1 text-left text-[7px] leading-tight"
+            ? "h-52 w-full max-w-full overflow-hidden whitespace-pre-wrap p-1 text-left text-[7px] leading-tight"
             : "h-28 w-20 overflow-hidden whitespace-pre-wrap p-1 text-left text-[6px] leading-tight"
       }
     >

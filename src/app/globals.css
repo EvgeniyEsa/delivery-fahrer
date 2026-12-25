@@ -153,6 +153,21 @@ table.summary-zebra tbody tr[data-auszug-flash="1"] > td {
   box-shadow: inset 0 0 0 2px #16a34a;
 }
 
+table.summary-zebra tbody tr[data-auszug-bank="amazon"],
+table.summary-zebra tbody tr[data-auszug-bank="amazon"] > td {
+  background-color: #ffe0c2;
+}
+
+table.summary-zebra tbody tr[data-auszug-bank="commerzbank"],
+table.summary-zebra tbody tr[data-auszug-bank="commerzbank"] > td {
+  background-color: #d9e6f8;
+}
+
+table.summary-zebra tbody tr[data-auszug-bank="other"],
+table.summary-zebra tbody tr[data-auszug-bank="other"] > td {
+  background-color: #d7eedf;
+}
+
 /* Finanzbericht: колонки не шире экрана, ряд чеков остаётся внутри своей колонки. */
 [data-finance-columns],
 [data-finance-column],
@@ -162,7 +177,17 @@ table.summary-zebra tbody tr[data-auszug-flash="1"] > td {
 }
 
 [data-receipt-carousel] {
-  overflow: hidden;
+  overflow: visible;
+}
+
+[data-carousel-scroll] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+[data-carousel-scroll]::-webkit-scrollbar {
+  display: none;
 }
 
 @keyframes auszug-line-flash {

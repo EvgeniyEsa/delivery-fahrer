@@ -1,4 +1,6 @@
 import { auszugIsInvestment } from "./finance-auszug.ts"
+import { financeDateInPeriod } from "./finance-quarter.ts"
+import { periodYear, type FinancePeriod } from "./finance-report.ts"
 
 export type FinanceBank = "commerzbank" | "paypal" | "first" | "revolut"
 export type FinanceColumn = "lieferung" | "garten" | "printen"
@@ -8,6 +10,13 @@ export const FINANCE_BANKS: Record<FinanceBank, { label: string; column: Finance
   paypal: { label: "PayPal", column: "lieferung", columnLabel: "Brötli" },
   first: { label: "First Bank", column: "garten", columnLabel: "Gartenarbeit" },
   revolut: { label: "Revolut", column: "printen", columnLabel: "Brötli Printen" },
+}
+
+export const FINANCE_BANK_MARK: Record<FinanceBank, string> = {
+  commerzbank: "/finance/commerzbank.svg",
+  paypal: "/finance/paypal.svg",
+  first: "/finance/first-bank.svg",
+  revolut: "/finance/revolut.svg",
 }
 
 const COMMERZBANK_IBAN = "DE10390400130118440700"
@@ -56,11 +65,21 @@ export type BankLine = {
   investment?: boolean
   counterparty?: string
   purpose?: string
+  reference?: string
   bank?: FinanceBank
   column?: FinanceColumn
+  printenExpense?: boolean
+  broetliExpense?: boolean
+  softwareExpense?: boolean
+  betriebsausgabeExpense?: boolean
+  storno?: boolean
+  bankLabel?: string
 }
 
 export function lineColumn(line: BankLine): FinanceColumn {
+  if (line.printenExpense === true && line.signed < 0) return "printen"
+  if (line.broetliExpense === true && line.signed < 0) return "lieferung"
+  if (line.softwareExpense === true && line.signed < 0) return "lieferung"
   if (line.column) return line.column
   if (line.bank) return columnForBank(line.bank)
   return "lieferung"
@@ -71,19 +90,47 @@ export function lineBank(line: BankLine): FinanceBank {
   return bankForColumn(lineColumn(line))
 }
 
-export function gartenTaxLines<T extends BankLine>(lines: readonly T[], year: number) {
-  return lines.filter((line) => line.date.startsWith(`${year}-`) && lineColumn(line) === "garten" && line.private !== true)
+export function auszugMovedBankLabel(line: BankLine, shownIn: FinanceColumn) {
+  if (!line.bank) return ""
+  if (columnForBank(line.bank) === shownIn) return ""
+  return FINANCE_BANKS[line.bank].label
 }
 
-export function bankBreakdown(lines: readonly BankLine[], year: number) {
+export function auszugShownBankLabel(line: BankLine, shownIn: FinanceColumn) {
+  const custom = (line.bankLabel ?? "").trim()
+  if (custom) return custom
+  return auszugMovedBankLabel(line, shownIn) || FINANCE_BANKS[lineBank(line)].label
+}
+
+export function auszugShownBankKey(line: BankLine, shownIn: FinanceColumn): FinanceBank | "" {
+  if ((line.bankLabel ?? "").trim()) return ""
+  if (line.bank && columnForBank(line.bank) !== shownIn) return line.bank
+  return lineBank(line)
+}
+
+export function auszugManualBankLine(line: { bankLabel?: string }) {
+  return Boolean((line.bankLabel ?? "").trim())
+}
+
+export function auszugBankTone(line: { bank?: string; bankLabel?: string }) {
+  if ((line.bankLabel ?? "").trim().toLowerCase() === "amazon") return "amazon"
+  if (line.bank === "commerzbank") return "commerzbank"
+  return "other"
+}
+
+export function gartenTaxLines<T extends BankLine>(lines: readonly T[], year: number, period: FinancePeriod = periodYear(year)) {
+  return lines.filter((line) => financeDateInPeriod(line.date, period) && lineColumn(line) === "garten" && line.private !== true)
+}
+
+export function bankBreakdown(lines: readonly BankLine[], year: number, period: FinancePeriod = periodYear(year)) {
   return (Object.keys(FINANCE_BANKS) as FinanceBank[]).map((bank) => {
     const column = columnForBank(bank)
-    const rows = lines.filter((line) => line.date.startsWith(`${year}-`) && lineBank(line) === bank)
+    const rows = lines.filter((line) => financeDateInPeriod(line.date, period) && lineBank(line) === bank)
     const counted = column === "garten" ? rows.filter((line) => line.private !== true) : rows
-    const business = counted.filter((line) => !auszugIsInvestment({ signed: line.signed, investment: line.investment, counterparty: line.counterparty ?? "", purpose: line.purpose ?? "" }))
+    const business = counted.filter((line) => !auszugIsInvestment({ signed: line.signed, investment: line.investment, counterparty: line.counterparty ?? "", purpose: line.purpose ?? "", reference: line.reference }))
     const inflow = round(business.filter((line) => line.signed > 0).reduce((sum, line) => sum + line.signed, 0))
     const outflow = round(business.filter((line) => line.signed < 0).reduce((sum, line) => sum + Math.abs(line.signed), 0))
-    const investment = round(counted.filter((line) => auszugIsInvestment({ signed: line.signed, investment: line.investment, counterparty: line.counterparty ?? "", purpose: line.purpose ?? "" })).reduce((sum, line) => sum + line.signed, 0))
+    const investment = round(counted.filter((line) => auszugIsInvestment({ signed: line.signed, investment: line.investment, counterparty: line.counterparty ?? "", purpose: line.purpose ?? "", reference: line.reference })).reduce((sum, line) => sum + line.signed, 0))
     const privateOut = round(
       rows.filter((line) => line.private === true && line.signed < 0).reduce((sum, line) => sum + Math.abs(line.signed), 0),
     )

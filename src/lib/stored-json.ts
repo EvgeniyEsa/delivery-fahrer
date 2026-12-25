@@ -55,6 +55,13 @@ export async function readStoredBytes(name: string) {
   return new Uint8Array(await data.arrayBuffer())
 }
 
+export async function deleteStoredBytes(name: string) {
+  const supabase = client()
+  if (!supabase) return false
+  const { error } = await supabase.storage.from(BUCKET).remove([name])
+  return !error
+}
+
 export async function writeStoredBytes(name: string, bytes: Uint8Array, contentType: string) {
   const supabase = client()
   if (!supabase) return false

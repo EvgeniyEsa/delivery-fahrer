@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { bankBreakdown, columnForBank, detectFinanceBank, gartenTaxLines } from "./finance-bank.ts"
+import { auszugMovedBankLabel, bankBreakdown, columnForBank, detectFinanceBank, gartenTaxLines } from "./finance-bank.ts"
 
 describe("Finanzbericht banks", () => {
   it("reads Commerzbank from the name or the account IBAN and sends it to Lieferung", () => {
@@ -59,21 +59,22 @@ describe("Finanzbericht banks", () => {
     assert.equal(garten?.privateOut, 18)
   })
 
-  it("keeps owner deposits out of bank income and shows them as investment", () => {
+  it("keeps a manually marked deposit out of bank income and shows it as investment", () => {
     const split = bankBreakdown(
       [
-        { date: "2026-07-28", signed: 49.33, column: "printen", bank: "revolut", counterparty: "Google Pay Einzahlung von *6504", purpose: "Google Pay" },
-        { date: "2026-09-26", signed: 100, column: "printen", bank: "revolut", counterparty: "Zahlung von EVGENII ESAULKO", purpose: "Zahlung" },
-        { date: "2026-12-14", signed: 2985.69, column: "printen", bank: "revolut", counterparty: "Amazon Payments", purpose: "Auszahlung" },
-        { date: "2026-10-11", signed: -6.19, column: "printen", bank: "revolut", counterparty: "DHL", purpose: "DHL" },
+        { date: "2026-07-28", signed: 49.33, column: "printen" as const, bank: "revolut" as const, counterparty: "Google Pay Einzahlung von *6504", purpose: "Google Pay", investment: true },
+        { date: "2026-09-26", signed: 100, column: "printen" as const, bank: "revolut" as const, counterparty: "Zahlung von EVGENII ESAULKO", purpose: "Zahlung", investment: true },
+        { date: "2026-12-14", signed: 2985.69, column: "printen" as const, bank: "revolut" as const, counterparty: "Amazon Payments", purpose: "Auszahlung" },
+        { date: "2026-12-21", signed: 9.52, column: "printen" as const, bank: "revolut" as const, counterparty: "Zahlung von EBAY S.A.R.L.", purpose: "Auszahlung" },
+        { date: "2026-10-11", signed: -6.19, column: "printen" as const, bank: "revolut" as const, counterparty: "DHL", purpose: "DHL" },
       ],
       2026,
     )
     const revolut = split.find((row) => row.bank === "revolut")
-    assert.equal(revolut?.inflow, 2985.69)
+    assert.equal(revolut?.inflow, 2995.21)
     assert.equal(revolut?.investment, 149.33)
     assert.equal(revolut?.outflow, 6.19)
-    assert.equal(revolut?.net, 2979.5)
+    assert.equal(revolut?.net, 2989.02)
   })
 
   it("keeps PayPal totals apart from Commerzbank in the same column", () => {
@@ -92,6 +93,17 @@ describe("Finanzbericht banks", () => {
     assert.equal(paypal?.outflow, 7)
     assert.equal(paypal?.inflow, 0)
     assert.equal(paypal?.column, "lieferung")
+  })
+
+  it("names Commerzbank in the bank column when that debit is shown in Printen", () => {
+    const line = { date: "2026-12-01", signed: -46.41, bank: "commerzbank" as const, column: "lieferung" as const, printenExpense: true }
+    assert.equal(auszugMovedBankLabel(line, "printen"), "Commerzbank")
+    assert.equal(auszugMovedBankLabel(line, "lieferung"), "")
+    assert.equal(auszugMovedBankLabel({ ...line, bank: "revolut", printenExpense: false, column: "printen" }, "printen"), "")
+    const inbox = readFileSync(new URL("../components/auszug-inbox.tsx", import.meta.url), "utf8")
+    assert.match(inbox, /auszugMovedBankLabel\(line, column\)/)
+    assert.match(inbox, /auszugShownBankLabel\(line, column\)/)
+    assert.match(inbox, /data-auszug-source-bank/)
   })
 
   it("keeps only the column bank and does not offer the other banks", () => {
@@ -118,14 +130,15 @@ describe("Finanzbericht banks", () => {
     assert.match(page, /column="printen"/)
     const banks = readFileSync(new URL("./finance-bank.ts", import.meta.url), "utf8")
     assert.match(inbox, /data-bank-mark/)
-    assert.match(inbox, /\/finance\/commerzbank\.svg/)
-    assert.match(inbox, /\/finance\/first-bank\.svg/)
-    assert.match(inbox, /\/finance\/revolut\.svg/)
+    assert.match(inbox, /FINANCE_BANK_MARK/)
+    assert.match(banks, /\/finance\/commerzbank\.svg/)
+    assert.match(banks, /\/finance\/first-bank\.svg/)
+    assert.match(banks, /\/finance\/revolut\.svg/)
     assert.match(inbox, /object-contain/)
     assert.equal(inbox.includes("object-cover"), false)
     assert.equal(inbox.includes("commerzbank.png"), false)
     assert.equal(inbox.includes("Datei auswählen"), false)
-    assert.match(inbox, /\/finance\/paypal\.svg/)
+    assert.match(banks, /\/finance\/paypal\.svg/)
     assert.match(inbox, /column === "lieferung"/)
     assert.equal(inbox.includes("paypal.png"), false)
     assert.equal(inbox.includes("lg:grid-cols-4"), false)

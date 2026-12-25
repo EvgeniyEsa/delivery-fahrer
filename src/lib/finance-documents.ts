@@ -1,4 +1,5 @@
 import type { AuszugLine } from "./finance-auszug.ts"
+import { auszugManualBankLine } from "./finance-bank.ts"
 
 export function auszugYears(lines: readonly Pick<AuszugLine, "date">[]) {
   return [...new Set(lines.map((line) => Number(line.date.slice(0, 4))).filter((year) => Number.isInteger(year) && year > 0))].sort(
@@ -17,10 +18,10 @@ export function auszugMonth(date: string) {
 }
 
 export function auszugMonthGroups<T extends Pick<AuszugLine, "date">>(lines: readonly T[]) {
-  const months = [...new Set(lines.map((line) => auszugMonth(line.date)).filter(Boolean))].sort()
+  const months = [...new Set(lines.map((line) => auszugMonth(line.date)).filter(Boolean))].sort((left, right) => right.localeCompare(left))
   return months.map((month) => ({
     month,
-    lines: lines.filter((line) => auszugMonth(line.date) === month),
+    lines: lines.filter((line) => auszugMonth(line.date) === month).sort((left, right) => right.date.localeCompare(left.date)),
   }))
 }
 
@@ -56,15 +57,16 @@ export function auszugMonthsToReplace(
   return months
 }
 
-export function keepAuszugOutsideUpload<T extends Pick<AuszugLine, "date" | "bank" | "column">>(
+export function keepAuszugOutsideUpload<T extends Pick<AuszugLine, "date" | "bank" | "column"> & { bankLabel?: string }>(
   current: readonly T[],
   incoming: readonly Pick<AuszugLine, "date">[],
   column: NonNullable<AuszugLine["column"]>,
   bank: NonNullable<AuszugLine["bank"]>,
 ) {
-  const sameBank = current.filter((line) => (line.column ?? "lieferung") === column && (line.bank ?? defaultAuszugBank(column)) === bank)
+  const sameBank = current.filter((line) => !auszugManualBankLine(line) && (line.column ?? "lieferung") === column && (line.bank ?? defaultAuszugBank(column)) === bank)
   const replace = auszugMonthsToReplace(incoming, sameBank)
   return current.filter((line) => {
+    if (auszugManualBankLine(line)) return true
     const lineColumn = line.column ?? "lieferung"
     const lineBank = line.bank ?? defaultAuszugBank(lineColumn)
     if (lineColumn !== column || lineBank !== bank) return true
@@ -92,7 +94,7 @@ export function keepAuszugFilesOutsideUpload<T extends { column: string; bank: s
 }
 
 export function dropAuszugFile<
-  TLine extends Pick<AuszugLine, "date" | "bank" | "column">,
+  TLine extends Pick<AuszugLine, "date" | "bank" | "column"> & { bankLabel?: string },
   TFile extends { id: string; fileKey?: string; column: string; bank: string; months: readonly string[] },
 >(lines: readonly TLine[], files: readonly TFile[], id: string) {
   const target = files.find((file) => file.id === id || file.fileKey === id)
@@ -103,6 +105,7 @@ export function dropAuszugFile<
   )
   const dropMonths = new Set(target.months.filter((month) => !stillCovered.has(month)))
   const keptLines = lines.filter((line) => {
+    if (auszugManualBankLine(line)) return true
     const lineColumn = line.column ?? "lieferung"
     const lineBank = line.bank ?? defaultAuszugBank(lineColumn)
     if (lineColumn !== target.column || lineBank !== target.bank) return true
@@ -130,4 +133,46 @@ export function dropAuszugFilesForYear<T extends { column: string; months: reado
 export function dropReceipt<T extends { id: string }>(rows: readonly T[], id: string) {
   if (!id) return [...rows]
   return rows.filter((row) => row.id !== id)
+}
+
+export function receiptDeleteId(id: string) {
+  return id.split(":")[0] ?? id
+}
+
+export function dropReceiptFile<T extends { id: string }>(rows: readonly T[], id: string) {
+  const fileId = receiptDeleteId(id)
+  if (!fileId) return [...rows]
+  return rows.filter((row) => row.id !== fileId && !row.id.startsWith(`${fileId}:`))
+}
+
+export function dropReceiptDocument<T extends {
+  id: string
+  date?: string
+  seller?: string
+  category?: string
+  gross?: number
+  fileName?: string
+  invoiceNumber?: string
+}>(rows: readonly T[], id: string) {
+  const fileId = receiptDeleteId(id)
+  if (!fileId) return [...rows]
+  const target = rows.find((row) => row.id === id || row.id === fileId || row.id.startsWith(`${fileId}:`))
+  const withoutFile = dropReceiptFile(rows, fileId)
+  if (!target) return withoutFile
+  return withoutFile.filter((row) => !sameReceiptDocument(row, target))
+}
+
+function sameReceiptDocument(
+  left: { date?: string; seller?: string; category?: string; gross?: number; fileName?: string; invoiceNumber?: string },
+  right: { date?: string; seller?: string; category?: string; gross?: number; fileName?: string; invoiceNumber?: string },
+) {
+  if (!left.date || left.date !== right.date) return false
+  if ((left.seller ?? "").trim() !== (right.seller ?? "").trim()) return false
+  const leftInvoice = (left.invoiceNumber ?? "").trim()
+  const rightInvoice = (right.invoiceNumber ?? "").trim()
+  if (leftInvoice && rightInvoice) return leftInvoice === rightInvoice
+  const leftName = (left.fileName ?? "").trim()
+  const rightName = (right.fileName ?? "").trim()
+  if (!leftName || leftName !== rightName) return false
+  return left.category === right.category && Math.abs((left.gross ?? 0) - (right.gross ?? 0)) <= 0.02
 }

@@ -1,12 +1,18 @@
 "use client"
 
-import { useEffect, useState, useTransition } from "react"
+import { useEffect, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
 
 import { removeOfficePause, saveOfficePause } from "@/app/(dashboard)/subscriptions/actions"
 import { removePortalPause, savePortalPause } from "@/app/order/[token]/actions"
 import { customerCalendarCell } from "@/lib/customer-order-layout"
 import { pauseGuideDays, pauseGuideRange } from "@/lib/pause-guide"
+import {
+  PORTAL_TOUR_PAUSE_CLOSE,
+  PORTAL_TOUR_PAUSE_FROM,
+  PORTAL_TOUR_PAUSE_OPEN,
+  PORTAL_TOUR_PAUSE_TO,
+} from "@/lib/portal-tour"
 import { pauseSavedLabel, type SubscriptionPause } from "@/lib/subscription-pause"
 
 const COPY = {
@@ -68,6 +74,8 @@ export function PauseRangeCalendar({
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
+  const [tourDemo, setTourDemo] = useState<"off" | "open" | "from" | "to">("off")
+  const openedByTour = useRef(false)
   const minMonth = min.slice(0, 7)
   const maxMonth = max.slice(0, 7)
   const start = from && to ? (from <= to ? from : to) : from
@@ -134,7 +142,45 @@ export function PauseRangeCalendar({
     .join(", ")
   const cells = monthCells(month)
   const [guideFirst = "", guideLast = ""] = pauseGuideDays(cells, min, max)
-  const guideStep = usePauseGuide(open && !from && Boolean(guideFirst && guideLast))
+  const guideStep = usePauseGuide(open && !from && tourDemo === "off" && Boolean(guideFirst && guideLast))
+  const demoStart = tourDemo === "from" || tourDemo === "to" ? guideFirst : ""
+  const demoEnd = tourDemo === "to" ? guideLast : ""
+  const shownOpen = open || tourDemo !== "off"
+
+  useEffect(() => {
+    const openPause = () => {
+      setTourDemo("open")
+      setOpen((current) => {
+        if (!current) openedByTour.current = true
+        return true
+      })
+    }
+    const showFrom = () => {
+      openPause()
+      setTourDemo("from")
+    }
+    const showTo = () => {
+      openPause()
+      setTourDemo("to")
+    }
+    const closePause = () => {
+      setTourDemo("off")
+      if (openedByTour.current) {
+        setOpen(false)
+        openedByTour.current = false
+      }
+    }
+    window.addEventListener(PORTAL_TOUR_PAUSE_OPEN, openPause)
+    window.addEventListener(PORTAL_TOUR_PAUSE_FROM, showFrom)
+    window.addEventListener(PORTAL_TOUR_PAUSE_TO, showTo)
+    window.addEventListener(PORTAL_TOUR_PAUSE_CLOSE, closePause)
+    return () => {
+      window.removeEventListener(PORTAL_TOUR_PAUSE_OPEN, openPause)
+      window.removeEventListener(PORTAL_TOUR_PAUSE_FROM, showFrom)
+      window.removeEventListener(PORTAL_TOUR_PAUSE_TO, showTo)
+      window.removeEventListener(PORTAL_TOUR_PAUSE_CLOSE, closePause)
+    }
+  }, [])
   const tapping = guideStep === 1 ? guideFirst : guideStep === 3 ? guideLast : ""
   const ghost = new Set<string>()
   if (guideFirst && guideStep >= 2 && guideStep <= 5) ghost.add(guideFirst)
@@ -143,24 +189,24 @@ export function PauseRangeCalendar({
   }
 
   return (
-    <section className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
+    <section data-tour="pause" className="rounded-xl bg-card p-3 ring-1 ring-foreground/10">
       <button
         type="button"
         className="flex w-full items-center justify-between gap-3 text-left"
-        aria-expanded={open}
+        aria-expanded={shownOpen}
         onClick={() => setOpen((current) => !current)}
       >
         <span>
           <span className="block text-lg font-semibold">{copy.title}</span>
-          {!open && pauseLabel ? (
+          {!shownOpen && pauseLabel ? (
             <span className="mt-1 block text-sm font-normal text-muted-foreground">{pauseLabel}</span>
           ) : null}
         </span>
         <span aria-hidden className="text-xl text-muted-foreground">
-          {open ? "▾" : "▸"}
+          {shownOpen ? "▾" : "▸"}
         </span>
       </button>
-      {open ? (
+      {shownOpen ? (
         <>
       <p className="mt-1 text-sm text-muted-foreground">{copy.hint}</p>
       {guideStep > 0 ? (
@@ -216,11 +262,12 @@ export function PauseRangeCalendar({
           </div>
         ))}
       </div>
-      <div className="grid min-w-0 grid-cols-7 gap-1">
+      <div data-tour="pause-open" className="grid min-w-0 grid-cols-7 gap-1">
         {cells.map((day, index) => {
           if (!day) return <div key={`empty-${index}`} />
           const inRange = day >= min && day <= max
           const chosen = Boolean(start && end && day >= start && day <= end)
+          const demoChosen = Boolean(demoStart && (demoEnd ? day >= demoStart && day <= demoEnd : day === demoStart))
           const paused = pauses.some((pause) => day >= pause.from && day <= pause.to)
           const shown = ghost.has(day) && !chosen
           if (!inRange) {
@@ -235,11 +282,15 @@ export function PauseRangeCalendar({
               key={day}
               type="button"
               disabled={pending}
-              aria-pressed={chosen}
+              aria-pressed={chosen || demoChosen}
               aria-label={formatDay(day, copy.locale)}
-              onClick={() => pick(day)}
+              data-tour={day === guideFirst ? "pause-from" : day === guideLast ? "pause-to" : undefined}
+              onClick={() => {
+                if (tourDemo !== "off") return
+                pick(day)
+              }}
               className={`${customerCalendarCell} ${
-                chosen
+                chosen || demoChosen
                   ? "bg-amber-500 text-amber-950"
                   : paused
                     ? "bg-amber-100 text-amber-950"
@@ -260,7 +311,7 @@ export function PauseRangeCalendar({
       <button
         type="button"
         className="mt-3 h-12 w-full rounded-xl bg-primary text-base font-medium text-primary-foreground disabled:opacity-40"
-        disabled={!start || !end || pending}
+        disabled={!start || !end || pending || tourDemo !== "off"}
         onClick={save}
       >
         {pending ? copy.saving : copy.save}

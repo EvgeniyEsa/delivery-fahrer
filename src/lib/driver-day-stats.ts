@@ -7,6 +7,10 @@ export type DriverStatsDay = {
   deliveries: number
   stops: number
   clients: number
+  earned: number | null
+  tips: number | null
+  withTips: number | null
+  points: number | null
 }
 
 export type DriverStatsTotal = {
@@ -15,6 +19,10 @@ export type DriverStatsTotal = {
   deliveries: number
   stops: number
   clients: number
+  earned: number | null
+  tips: number | null
+  withTips: number | null
+  points: number | null
 }
 
 export type DriverDayStats = {
@@ -26,11 +34,14 @@ type Settled = {
   minutes: number
   km: number | null
   deliveries: number
+  earned?: number
+  tips?: number | null
 }
 
 type Start = {
   at: string
   until?: string
+  points?: number
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -139,6 +150,9 @@ export function driverDayStats(input: {
     const minutes = minutesFor(settled, start, current?.stamps ?? [])
     const worked = minutes != null || Boolean(settled && (settled.deliveries > 0 || settled.km != null)) || Boolean(current && current.confirmed.size > 0) || Boolean(start)
     if (!worked) continue
+    const tips = typeof settled?.tips === "number" ? settled.tips : null
+    const closed = typeof settled?.earned === "number" ? settled.earned : null
+    const pay = splitPay(closed, tips)
     rows.push({
       day,
       minutes,
@@ -146,6 +160,10 @@ export function driverDayStats(input: {
       deliveries: typeof settled?.deliveries === "number" ? settled.deliveries : (current?.confirmed.size ?? 0),
       stops: current?.stops.size ?? 0,
       clients: current?.clients.size ?? 0,
+      earned: pay.earned,
+      tips,
+      withTips: pay.withTips,
+      points: typeof start?.points === "number" ? start.points : null,
     })
   }
 
@@ -170,6 +188,14 @@ function totalOf(rows: DriverStatsDay[]): DriverStatsTotal {
   let deliveries = 0
   let stops = 0
   let clients = 0
+  let earned = 0
+  let earnedDays = 0
+  let tips = 0
+  let tipDays = 0
+  let withTips = 0
+  let withTipsDays = 0
+  let points = 0
+  let pointDays = 0
   for (const row of rows) {
     if (row.minutes != null) {
       minutes += row.minutes
@@ -182,6 +208,22 @@ function totalOf(rows: DriverStatsDay[]): DriverStatsTotal {
     deliveries += row.deliveries
     stops += row.stops
     clients += row.clients
+    if (row.earned != null) {
+      earned += row.earned
+      earnedDays += 1
+    }
+    if (row.tips != null) {
+      tips += row.tips
+      tipDays += 1
+    }
+    if (row.withTips != null) {
+      withTips += row.withTips
+      withTipsDays += 1
+    }
+    if (row.points != null) {
+      points += row.points
+      pointDays += 1
+    }
   }
   return {
     minutes: minuteDays > 0 ? minutes : null,
@@ -189,5 +231,15 @@ function totalOf(rows: DriverStatsDay[]): DriverStatsTotal {
     deliveries,
     stops,
     clients,
+    earned: earnedDays > 0 ? Math.round(earned * 100) / 100 : null,
+    tips: tipDays > 0 ? Math.round(tips * 100) / 100 : null,
+    withTips: withTipsDays > 0 ? Math.round(withTips * 100) / 100 : null,
+    points: pointDays > 0 ? points : null,
   }
+}
+
+function splitPay(earned: number | null, tips: number | null) {
+  if (earned == null) return { earned: null, withTips: null }
+  if (tips == null) return { earned, withTips: earned }
+  return { earned: Math.round((earned - tips) * 100) / 100, withTips: earned }
 }

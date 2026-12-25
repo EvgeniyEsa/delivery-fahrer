@@ -8,6 +8,7 @@ import { isPrintenItem, knownPurchaseNames, knownPurchasePrices, looseKey, parse
 import { expenseUploadKind } from "@/lib/printen-expense-file"
 import { invoiceRowsFromImage } from "@/lib/printen-invoice-image"
 import { invoiceRowsFromPdf } from "@/lib/printen-invoice-pdf"
+import { decodeAmazonCsv, isAmazonTransactionCsv, parseAmazonTransactionCsv } from "@/lib/amazon-transaction-csv"
 import { savePrintenDocument } from "@/lib/printen-documents"
 import { addLedgerEntry, addLedgerPurchases, attachLedgerDocument, listLedgerEntries } from "@/lib/printen-ledger"
 import { printenDisplayName, readPrintenNames } from "@/lib/printen-names"
@@ -18,6 +19,7 @@ const MAX_BYTES = 8 * 1024 * 1024
 export type InvoiceReadState =
   | { ok: true; document: "purchase"; party: InvoiceParty | null; lines: InvoiceLine[] }
   | { ok: true; document: "expense"; expense: ExpenseDraft }
+  | { ok: true; document: "amazon-csv"; count: number; expenses: number; note: string }
   | { ok: false; error: string }
   | null
 
@@ -26,9 +28,21 @@ export type InvoiceSaveState = { ok: true; added: number; skipped: number } | { 
 export async function readPrintenInvoice(_previous: InvoiceReadState, formData: FormData): Promise<InvoiceReadState> {
   if (!(await hasOfficeSession())) return { ok: false, error: "Нет доступа." }
   const file = formData.get("invoice")
-  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Выберите PDF, фото JPEG или скриншот." }
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "Выберите PDF, фото JPEG, скриншот или CSV Amazon." }
   if (file.size > MAX_BYTES) return { ok: false, error: "Файл больше 8 МБ." }
   const bytes = new Uint8Array(await file.arrayBuffer())
+  if (isAmazonTransactionCsv(bytes)) {
+    const rows = parseAmazonTransactionCsv(decodeAmazonCsv(bytes))
+    if (rows.length === 0) return { ok: false, error: "В CSV Amazon нет строк транзакций." }
+    const expenses = rows.filter((row) => row.expense && row.ledgerParty)
+    return {
+      ok: true,
+      document: "amazon-csv",
+      count: rows.length,
+      expenses: expenses.length,
+      note: `Amazon CSV: ${rows.length} строк. В расходы попадут ${expenses.length} строк комиссий, FBA, рекламы и списаний с карты. Выплаты не расход.`,
+    }
+  }
   const kind = expenseUploadKind(bytes)
   if (kind === "heic") return { ok: false, error: "Фото iPhone в HEIC. Сохраните его как JPEG." }
   if (!kind) return { ok: false, error: "Нужен PDF, JPEG или PNG." }
@@ -119,6 +133,47 @@ export async function savePrintenInvoice(_previous: InvoiceSaveState, formData: 
 
 export async function savePrintenExpense(_previous: InvoiceSaveState, formData: FormData): Promise<InvoiceSaveState> {
   if (!(await hasOfficeSession())) return { ok: false, error: "Нет доступа." }
+  const uploaded = formData.get("invoice")
+  const bytes = uploaded instanceof File && uploaded.size > 0 ? new Uint8Array(await uploaded.arrayBuffer()) : null
+  if (bytes && bytes.byteLength > MAX_BYTES) return { ok: false, error: "Файл больше 8 МБ." }
+  if (bytes && isAmazonTransactionCsv(bytes)) {
+    const rows = parseAmazonTransactionCsv(decodeAmazonCsv(bytes)).filter((row) => row.expense && row.ledgerParty)
+    if (rows.length === 0) return { ok: false, error: "В CSV Amazon нет расходных строк." }
+    const current = await listLedgerEntries()
+    let added = 0
+    let skipped = 0
+    for (const row of rows) {
+      const party = row.ledgerParty!
+      const item = (row.description && row.description !== "---" ? row.description : row.type).slice(0, 120)
+      const samePayment = current.find(
+        (entry) => entry.kind === "expense" && entry.party === party && entry.sort === row.date && entry.amount === row.amount && entry.item === item,
+      )
+      if (samePayment) {
+        skipped += 1
+        continue
+      }
+      const id = crypto.randomUUID()
+      if (!(await savePrintenDocument(id, bytes))) return { ok: false, error: "Не удалось сохранить файл счёта." }
+      const saved = await addLedgerEntry({ id, kind: "expense", date: row.date, party, item, quantity: null, amount: row.amount, documentId: id })
+      if (!saved.ok) return saved
+      current.push({
+        id,
+        kind: "expense",
+        sort: row.date,
+        label: row.date,
+        party,
+        item,
+        quantity: null,
+        unitPrice: null,
+        amount: row.amount,
+        documentId: id,
+      })
+      added += 1
+    }
+    revalidatePath("/ledger")
+    revalidatePath("/printen")
+    return { ok: true, added, skipped }
+  }
   const date = String(formData.get("date") ?? "")
   const party = String(formData.get("party") ?? "")
   const item = String(formData.get("item") ?? "").trim()
@@ -127,11 +182,8 @@ export async function savePrintenExpense(_previous: InvoiceSaveState, formData: 
   if (!(EXPENSE_PARTIES as readonly string[]).includes(party)) return { ok: false, error: "Не понял рубрику расхода." }
   if (!item || item.length > 120) return { ok: false, error: "В счёте нет названия." }
   if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) return { ok: false, error: "В счёте нет итоговой суммы." }
-  const uploaded = formData.get("invoice")
-  const bytes = uploaded instanceof File && uploaded.size > 0 ? new Uint8Array(await uploaded.arrayBuffer()) : null
-  if (bytes && bytes.byteLength > MAX_BYTES) return { ok: false, error: "Файл больше 8 МБ." }
   if (bytes && expenseUploadKind(bytes) === "heic") return { ok: false, error: "Фото iPhone в HEIC. Сохраните его как JPEG." }
-  if (bytes && !expenseUploadKind(bytes)) return { ok: false, error: "Нужен PDF, JPEG или PNG не больше 8 МБ." }
+  if (bytes && !expenseUploadKind(bytes)) return { ok: false, error: "Нужен PDF, JPEG, PNG или CSV Amazon не больше 8 МБ." }
   const current = await listLedgerEntries()
   const samePayment = current.find(
     (entry) => entry.kind === "expense" && entry.party === party && entry.sort === date && entry.amount === amount,

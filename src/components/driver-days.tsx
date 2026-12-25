@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useEffect, useState, useTransition } from "react"
 
 import { saveDriverDays } from "@/app/driver/actions"
 import { useDriverPhrase } from "@/components/driver-prefs"
@@ -40,6 +40,9 @@ export function DriverDays({
   missedHint: string
 }) {
   const { t } = useDriverPhrase()
+  useEffect(() => {
+    document.body.setAttribute("data-driver-tour-open", "ready")
+  }, [])
   const [picked, setPicked] = useState(dates)
   const [saved, setSaved] = useState(dates)
   const [locked, setLocked] = useState(committed)

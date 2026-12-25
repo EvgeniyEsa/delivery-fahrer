@@ -12,7 +12,7 @@ export function printenDocumentId(id: string) {
   return /^[A-Za-z0-9-]{1,80}$/.test(id) ? id : null
 }
 
-const EXTENSIONS = ["pdf", "jpg", "png"] as const
+const EXTENSIONS = ["pdf", "jpg", "png", "csv"] as const
 
 export async function savePrintenDocument(id: string, bytes: Uint8Array) {
   const file = documentFile(bytes)

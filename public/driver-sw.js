@@ -1,13 +1,25 @@
-const CACHE = "driver-tour-v41"
+const CACHE = "driver-tour"
 const SHELL = "/driver"
+const CRITICAL = [
+  SHELL,
+  "/driver/manifest.json?v=45",
+  "/driver/mark-192.png?v=45",
+  "/driver/mark-512.png?v=45",
+  "/driver/mark-180.png?v=45",
+  "/driver/apple-touch-icon.png?v=45",
+  "/driver/icon-192.png?v=45",
+  "/driver/icon-512.png?v=45",
+  "/driver/mark-512-maskable.png?v=45",
+  "/driver-favicon-boot.js",
+  "/brand/brotli-mark.png",
+]
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       try {
         const cache = await caches.open(CACHE)
-        const response = await fetch(SHELL, { credentials: "same-origin" })
-        if (response.ok) await cache.put(SHELL, response.clone())
+        await precacheCritical(cache)
       } catch {
         // The open page stores itself.
       }
@@ -19,19 +31,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys()
-      for (const key of keys) {
-        if (key === CACHE) continue
-        await caches.delete(key)
-      }
       await self.clients.claim()
-      const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-      await Promise.all(
-        pages.map((page) => {
-          if (!page.url.includes("/driver")) return Promise.resolve()
-          return page.navigate(page.url).catch(() => undefined)
-        }),
-      )
     })(),
   )
 })
@@ -63,8 +63,11 @@ function assetPath(pathname) {
     pathname.startsWith("/brand") ||
     pathname === "/driver/manifest.json" ||
     pathname.startsWith("/driver/mark-") ||
+    pathname === "/driver/mark-512-maskable.png" ||
     pathname.startsWith("/driver/icon-") ||
-    pathname === "/driver/apple-touch-icon.png"
+    pathname === "/driver/apple-touch-icon.png" ||
+    pathname === "/driver-favicon-boot.js" ||
+    pathname === "/brand/brotli-mark.png"
   )
 }
 
@@ -72,22 +75,33 @@ function driverPath(pathname) {
   return pathname === "/driver" || pathname.startsWith("/driver/")
 }
 
+async function precacheCritical(cache) {
+  await Promise.all(CRITICAL.map((url) => store(cache, url)))
+  const shell = await cache.match(SHELL)
+  if (!shell) return
+  const html = await shell.clone().text()
+  const assets = [...html.matchAll(/\/_next\/static\/[^"'\\\s>]+/g)].map((match) => match[0])
+  await Promise.all([...new Set(assets)].map((url) => store(cache, url)))
+}
+
+async function store(cache, url) {
+  try {
+    const response = await fetch(url, { credentials: "same-origin" })
+    if (response.ok) await cache.put(url, response.clone())
+  } catch {
+    // The next open tries again.
+  }
+}
+
 async function safeDocument(request, url) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
-  if (self.navigator && self.navigator.onLine === false) {
-    if (cached) return navigationResponse(cached)
-    if (driverPath(url.pathname) && cache) {
-      const shell = await cache.match(SHELL).catch(() => undefined)
-      if (shell) return navigationResponse(shell)
-    }
-    return offlinePage()
+  if (!(self.navigator && self.navigator.onLine === false)) {
+    const online = await load(request, cache, url, true)
+    if (online && online.ok) return navigationResponse(online)
   }
-  const flight = load(request, cache, url, true)
-  const fresh = await flight
-  if (fresh && fresh.ok) return navigationResponse(fresh)
   if (cached) return navigationResponse(cached)
-  if (driverPath(url.pathname) && cache) {
+  if ((url.pathname === "/driver" || url.pathname === "/driver/") && cache) {
     const shell = await cache.match(SHELL).catch(() => undefined)
     if (shell) return navigationResponse(shell)
   }
@@ -98,13 +112,12 @@ async function safeAsset(request, url) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
   const flight = load(request, cache, url, false)
-  if (!cached) {
-    const response = await flight
-    return response || emptyAsset()
+  if (cached) {
+    flight.catch(() => {})
+    return cached
   }
-  const quick = await Promise.race([flight, sleep(2000)])
-  if (quick && quick.ok) return quick
-  return cached
+  const response = await flight
+  return response || emptyAsset()
 }
 
 function load(request, cache, url, navigation) {
@@ -142,15 +155,28 @@ async function openCache() {
   }
 }
 
-async function readCached(cache, request, url) {
+async function matchOne(cache, request, url) {
   if (!cache) return undefined
+  return (
+    (await cache.match(request)) ||
+    (await cache.match(url.pathname + url.search)) ||
+    (await cache.match(url.pathname)) ||
+    undefined
+  )
+}
+
+async function readCached(cache, request, url) {
   try {
-    return (
-      (await cache.match(request)) ||
-      (await cache.match(url.pathname + url.search)) ||
-      (await cache.match(url.pathname)) ||
-      undefined
-    )
+    const current = await matchOne(cache, request, url)
+    if (current) return current
+    const keys = await caches.keys()
+    for (const key of keys) {
+      if (!key.startsWith("driver-tour-") || key === CACHE) continue
+      const older = await caches.open(key)
+      const found = await matchOne(older, request, url)
+      if (found) return found
+    }
+    return undefined
   } catch {
     return undefined
   }
@@ -179,10 +205,6 @@ async function remember(cache, request, response, navigation, url) {
   }
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(() => resolve(null), ms))
-}
-
 function emptyAsset() {
   return new Response("", { status: 204 })
 }
@@ -192,9 +214,10 @@ function offlinePage() {
 <html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Водитель</title>
+<script src="/driver-favicon-boot.js"></script>
 </head>
 <body style="margin:0;background:#fafafa;color:#18181b;font-family:sans-serif;padding:24px">
-<p style="font-size:0.95rem;color:#71717a;margin:0 0 12px">Загрузка тура</p>
+<p data-driver-shell="" style="font-size:0.95rem;color:#71717a;margin:0 0 12px">Загрузка тура</p>
 <div style="height:64px;border-radius:12px;background:#fff;border:1px solid #e4e4e7;margin-bottom:8px"></div>
 <div style="height:64px;border-radius:12px;background:#f4f4f5;margin-bottom:8px"></div>
 <div style="height:64px;border-radius:12px;background:#fff;border:1px solid #e4e4e7;margin-bottom:16px"></div>

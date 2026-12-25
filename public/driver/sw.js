@@ -1,4 +1,4 @@
-const CACHE = "driver-tour-v41"
+const CACHE = "driver-tour"
 const SHELL = "/driver"
 
 self.addEventListener("install", (event) => {
@@ -19,11 +19,6 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys()
-      for (const key of keys) {
-        if (key === CACHE) continue
-        await caches.delete(key)
-      }
       await self.clients.claim()
     })(),
   )
@@ -61,11 +56,12 @@ function driverPath(pathname) {
 async function safeDocument(request, url) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
-  const flight = load(request, cache, url, true)
-  const fresh = await flight
-  if (fresh && fresh.ok) return fresh
+  if (!(self.navigator && self.navigator.onLine === false)) {
+    const online = await load(request, cache, url, true)
+    if (online && online.ok) return online
+  }
   if (cached) return cached
-  if (driverPath(url.pathname) && cache) {
+  if ((url.pathname === "/driver" || url.pathname === "/driver/") && cache) {
     const shell = await cache.match(SHELL).catch(() => undefined)
     if (shell) return shell
   }
@@ -76,13 +72,12 @@ async function safeAsset(request, url) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
   const flight = load(request, cache, url, false)
-  if (!cached) {
-    const response = await flight
-    return response || emptyAsset()
+  if (cached) {
+    flight.catch(() => {})
+    return cached
   }
-  const quick = await Promise.race([flight, sleep(2000)])
-  if (quick && quick.ok) return quick
-  return cached
+  const response = await flight
+  return response || emptyAsset()
 }
 
 function load(request, cache, url, navigation) {

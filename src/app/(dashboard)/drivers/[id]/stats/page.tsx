@@ -4,9 +4,11 @@ import { notFound } from "next/navigation"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
+import { DriverStatsFilter } from "@/components/driver-stats-filter"
 import { listDeliveryTimes } from "@/lib/delivery-log"
 import { driverDayStats, filterDriverStats, formatDriverDay, formatDriverHours, statsMonths } from "@/lib/driver-day-stats"
 import { readDriverPay } from "@/lib/driver-pay"
+import { formatPayEuro } from "@/lib/driver-pay-math"
 import { findOfficeDriver, listOfficeDrivers } from "@/lib/office-drivers"
 import { readRoutePlans } from "@/lib/route-plan-store"
 
@@ -56,38 +58,14 @@ async function DriverStats({
         </Link>
         <h1 className="text-2xl font-semibold tracking-tight">Статистика: {driver.name}</h1>
         <p className="text-sm text-muted-foreground">
-          Рабочие дни: часы, километры и клиенты. Клиенты в итоге — сумма по показанным дням.
+          Рабочие дни: часы, километры, клиенты, заработок без чаевых, чаевые и Punkten. Итог — сумма по показанным дням.
         </p>
       </div>
       {all.days.length === 0 ? (
         <p className="text-sm text-muted-foreground">Рабочих дней пока нет.</p>
       ) : (
         <>
-          <form method="get" className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              Месяц
-              <select name="month" defaultValue={month} className="h-10 rounded-lg border bg-background px-3">
-                <option value="">Все месяцы</option>
-                {statsMonths().map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Число
-              <select name="day" defaultValue={day} className="h-10 rounded-lg border bg-background px-3">
-                <option value="">Все числа</option>
-                {Array.from({ length: 31 }, (_, index) => String(index + 1)).map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="h-10 rounded-lg bg-foreground px-4 text-sm text-background">Показать</button>
-          </form>
+          <DriverStatsFilter month={month} day={day} months={statsMonths()} />
           {stats.days.length === 0 ? (
             <p className="text-sm text-muted-foreground">В этом периоде рабочих дней нет.</p>
           ) : (
@@ -99,6 +77,9 @@ async function DriverStats({
                     <th className="px-2 py-2 text-right font-medium">Часы</th>
                     <th className="px-2 py-2 text-right font-medium">Км</th>
                     <th className="px-2 py-2 text-right font-medium">Клиенты</th>
+                    <th className="px-2 py-2 text-right font-medium">Заработал</th>
+                    <th className="px-2 py-2 text-right font-medium">Чаевые</th>
+                    <th className="px-2 py-2 text-right font-medium">Punkten</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -108,6 +89,9 @@ async function DriverStats({
                       <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{formatDriverHours(row.minutes)}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{row.km == null ? "—" : row.km}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{row.clients}</td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{row.earned == null ? "—" : formatPayEuro(row.earned)}</td>
+                      <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{row.tips == null ? "—" : formatPayEuro(row.tips)}</td>
+                      <td className="px-2 py-1.5 text-right tabular-nums">{row.points == null ? "—" : row.points}</td>
                     </tr>
                   ))}
                   <tr className="font-semibold">
@@ -115,11 +99,20 @@ async function DriverStats({
                     <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{formatDriverHours(stats.total.minutes)}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{stats.total.km == null ? "—" : stats.total.km}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums">{stats.total.clients}</td>
+                    <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{stats.total.earned == null ? "—" : formatPayEuro(stats.total.earned)}</td>
+                    <td className="px-2 py-1.5 text-right whitespace-nowrap tabular-nums">{stats.total.tips == null ? "—" : formatPayEuro(stats.total.tips)}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">{stats.total.points == null ? "—" : stats.total.points}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
           )}
+          {stats.days.length > 0 ? (
+            <p className="text-base font-semibold tabular-nums">
+              Insgesamt: Einnahmen mit Trinkgeld{" "}
+              {stats.total.withTips == null ? "—" : formatPayEuro(stats.total.withTips)}
+            </p>
+          ) : null}
         </>
       )}
     </div>

@@ -1,4 +1,4 @@
-const KOCKARTZ_GROUPS = ["Brötchen", "Croissant", "Brot", "Fladen"]
+const KOCKARTZ_GROUPS = ["Brötchen", "Croissant", "Brot", "Baguette", "Fladen"]
 const MOSS_GROUPS = [
   "Brötchen",
   "Süß Brötchen",

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AmazonEnvelope>
+  <MessageType>SettlementReport</MessageType>
+  <Message>
+    <SettlementReport>
+      <SettlementData>
+        <AmazonSettlementID>28339276902</AmazonSettlementID>
+        <TotalAmount currency="EUR">2985.69</TotalAmount>
+        <StartDate>2026-11-28T22:14:08+00:00</StartDate>
+        <EndDate>2026-12-12T22:14:09+00:00</EndDate>
+        <DepositDate>2026-12-14T22:14:09+00:00</DepositDate>
+      </SettlementData>
+      <Order>
+        <AmazonOrderID>000-0000000-0000001</AmazonOrderID>
+        <Fulfillment>
+          <Item>
+            <SKU>PRINTEN-BOX</SKU>
+            <ItemPrice>
+              <Component>
+                <Type>Principal</Type>
+                <Amount currency="EUR">14.76</Amount>
+              </Component>
+            </ItemPrice>
+            <ItemFees>
+              <Fee>
+                <Type>Commission</Type>
+                <Amount currency="EUR">-2.63</Amount>
+              </Fee>
+              <Fee>
+                <Type>ShippingHB</Type>
+                <Amount currency="EUR">-1.49</Amount>
+              </Fee>
+            </ItemFees>
+          </Item>
+        </Fulfillment>
+      </Order>
+      <AdvertisingTransactionDetails>
+        <TransactionType>Cost of Advertising</TransactionType>
+        <TransactionAmount currency="EUR">-58.71</TransactionAmount>
+      </AdvertisingTransactionDetails>
+      <OtherTransaction>
+        <TransactionType>Inbound Transportation Fee</TransactionType>
+        <Amount currency="EUR">-4.53</Amount>
+      </OtherTransaction>
+    </SettlementReport>
+  </Message>
+</AmazonEnvelope>

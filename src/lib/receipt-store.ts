@@ -1,12 +1,13 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { documentFile } from "@/lib/printen-expense-file"
-import { dropReceipt } from "@/lib/finance-documents"
+import { dropReceiptDocument, receiptDeleteId } from "@/lib/finance-documents"
 import { fillFromText } from "@/lib/fuel-fill"
 import { findDuplicateReceipt } from "@/lib/receipt-duplicate"
-import { isReceiptCategory, receiptRecordDate, receiptVat, uploadDay, type ReceiptCategory } from "@/lib/receipt-sort"
-import { readDataText, readStoredBytes, writeDataText, writeStoredBytes } from "@/lib/stored-json"
+import { isReceiptCategory, isReceiptVatRate, receiptRecordDate, receiptVat, uploadDay, type ReceiptCategory } from "@/lib/receipt-sort"
+import { deleteStoredBytes, readStoredBytes, readStoredText, writeDataText, writeStoredBytes } from "@/lib/stored-json"
+import { dropAuszugReceiptLinksForReceipts } from "@/lib/auszug-receipt-link-store"
 import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const NAME = "receipt-book.json"
@@ -30,6 +31,7 @@ export type StoredReceipt = {
   invoiceNumber?: string
   liters?: number | null
   price?: number | null
+  column?: "lieferung" | "garten" | "printen"
 }
 
 export async function listReceipts(): Promise<StoredReceipt[]> {
@@ -39,7 +41,7 @@ export async function listReceipts(): Promise<StoredReceipt[]> {
     const parsed: unknown = JSON.parse(body)
     if (!Array.isArray(parsed)) return []
     return parsed.filter(isStoredReceipt).map((row) => {
-      const vat = receiptVat(row.gross, row.category)
+      const vat = receiptVat(row.gross, row.category, isReceiptVatRate(row.rate) ? row.rate : undefined)
       return { ...row, dateRecognized: row.dateRecognized !== false, net: vat.net, vat: vat.vat, rate: vat.rate, counted: vat.counted }
     })
   } catch {
@@ -100,14 +102,71 @@ export async function saveReceipt(input: {
   }
   const written = await writeBook(JSON.stringify([...current, next], null, 2))
   if (!written) return { ok: false as const, error: "Не удалось записать книгу чеков." }
-  return { ok: true as const, added: 1, skipped: 0 }
+  return { ok: true as const, added: 1, skipped: 0, id }
+}
+
+export async function saveAmazonCsvReceipts(input: {
+  fileName: string
+  bytes: Uint8Array
+  rows: Array<{
+    date: string
+    seller: string
+    category: ReceiptCategory
+    gross: number
+    invoiceNumber: string
+  }>
+  column?: "lieferung" | "garten" | "printen"
+}) {
+  const file = documentFile(input.bytes)
+  if (!file || (file.ext !== "csv" && file.ext !== "txt" && file.ext !== "xml") || input.bytes.byteLength < 5 || input.bytes.byteLength > MAX_BYTES) {
+    return { ok: false as const, error: "Нужен CSV, TXT или XML Amazon не больше 8 МБ." }
+  }
+  const current = await listReceipts()
+  const nextRows = [...current]
+  let added = 0
+  let skipped = 0
+  for (const row of input.rows) {
+    const seller = row.seller.trim().slice(0, 80) || "Amazon"
+    const invoiceNumber = row.invoiceNumber.trim().slice(0, 40)
+    if (invoiceNumber && nextRows.some((item) => (item.invoiceNumber ?? "") === invoiceNumber)) {
+      skipped += 1
+      continue
+    }
+    const vat = receiptVat(row.gross, row.category)
+    const id = crypto.randomUUID()
+    const stored = await writeReceiptFile(id, file.ext, input.bytes, file.type)
+    if (!stored) return { ok: false as const, error: "Не удалось сохранить файл чека." }
+    nextRows.push({
+      id,
+      savedAt: new Date().toISOString(),
+      date: row.date,
+      dateRecognized: true,
+      seller,
+      category: row.category,
+      gross: row.gross,
+      net: vat.net,
+      vat: vat.vat,
+      rate: vat.rate,
+      counted: vat.counted,
+      fileName: input.fileName.slice(0, 120),
+      invoiceNumber,
+      liters: null,
+      price: null,
+      column: input.column,
+    })
+    added += 1
+  }
+  if (added === 0) return { ok: true as const, added, skipped }
+  const written = await writeBook(JSON.stringify(nextRows, null, 2))
+  if (!written) return { ok: false as const, error: "Не удалось записать книгу чеков." }
+  return { ok: true as const, added, skipped }
 }
 
 export async function readReceiptFile(id: string) {
   const fileId = id.split(":")[0] ?? id
   if (!/^[0-9a-f-]{8}-[0-9a-f-]{4}-[0-9a-f-]{4}-[0-9a-f-]{4}-[0-9a-f-]{12}$/i.test(fileId)) return null
   id = fileId
-  for (const ext of ["jpg", "png", "pdf"] as const) {
+  for (const ext of ["jpg", "png", "pdf", "csv", "txt", "xml"] as const) {
     const local = await readLocalReceipt(id, ext)
     if (local) return local
     const remote = await readStoredBytes(`receipt-book/${id}.${ext}`)
@@ -129,19 +188,49 @@ async function readLocalReceipt(id: string, ext: string) {
 }
 
 export async function deleteReceipt(id: string) {
-  const receiptId = id.split(":")[0] ?? id
+  const receiptId = receiptDeleteId(id)
   if (!receiptId) return { ok: false as const, error: "Чек не указан." }
   const current = await listReceipts()
-  if (!current.some((row) => row.id === receiptId)) return { ok: false as const, error: "Чек не найден." }
-  id = receiptId
-  const written = await writeBook(JSON.stringify(dropReceipt(current, id), null, 2))
-  if (!written) return { ok: false as const, error: "Не удалось удалить чек." }
+  const next = dropReceiptDocument(current, id)
+  const removed = current.filter((row) => !next.some((item) => item.id === row.id))
+  if (removed.length > 0) {
+    const written = await writeBook(JSON.stringify(next, null, 2))
+    if (!written) return { ok: false as const, error: "Не удалось удалить чек." }
+    const after = await listReceipts()
+    if (after.some((row) => removed.some((gone) => gone.id === row.id) || row.id === receiptId || row.id.startsWith(`${receiptId}:`))) {
+      return { ok: false as const, error: "Не удалось удалить чек." }
+    }
+  }
+  const fileIds = new Set([receiptId, ...removed.map((row) => receiptDeleteId(row.id))])
+  for (const fileId of fileIds) await deleteReceiptFile(fileId)
+  await dropAuszugReceiptLinksForReceipts([...fileIds, ...removed.map((row) => row.id)])
   return { ok: true as const }
 }
 
+async function deleteReceiptFile(id: string) {
+  for (const ext of ["jpg", "png", "pdf", "csv", "txt", "xml"] as const) {
+    try {
+      await unlink(path.join(DIR, `${id}.${ext}`))
+    } catch {
+      // The file may already be gone from this machine.
+    }
+    await deleteStoredBytes(`receipt-book/${id}.${ext}`)
+  }
+}
+
 async function readBook() {
+  const remote = await readStoredText(NAME)
+  if (remote != null) {
+    try {
+      await mkdir(path.dirname(FILE), { recursive: true })
+      await writeFile(FILE, remote)
+    } catch {
+      // The durable copy is the remote book.
+    }
+    return remote
+  }
   try {
-    return await readDataText(NAME)
+    return await readFile(FILE, "utf8")
   } catch (error) {
     const code = error && typeof error === "object" && "code" in error ? error.code : ""
     if (code === "ENOENT") return null

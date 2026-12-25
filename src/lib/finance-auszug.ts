@@ -1,10 +1,55 @@
+import { receiptCardGross } from "./bakery-split-display.ts"
+import { isPaypalSummary, parsePaypalSummary } from "./paypal-fsr.ts"
+import { normalizeReceiptSeller } from "./receipt-seller.ts"
+
 export const AUSZUG_DATE_WINDOW_DAYS = 15
 export const AUSZUG_FLASH_MS = 2500
-export const AUSZUG_PRIVATE_LABEL = "приват"
-export const AUSZUG_INVESTMENT_LABEL = "инвестиция"
+export const AUSZUG_PRIVATE_LABEL = "Privat"
+export const AUSZUG_INVESTMENT_LABEL = "Investition"
+export const AUSZUG_PRINTEN_LABEL = "Printen-Ausgabe"
+export const AUSZUG_BROETLI_LABEL = "Brötli-Ausgabe"
+export const AUSZUG_SOFTWARE_LABEL = "Software"
+export const AUSZUG_BETRIEBSAUSGABE_LABEL = "Betriebsausgabe"
+export const AUSZUG_STORNO_LABEL = "Storno"
+export const AUSZUG_CATEGORY_EMPTY_LABEL = "—"
+
+export type AuszugCategory = "" | "investment" | "private" | "printen" | "broetli" | "software" | "betriebsausgabe" | "storno"
+
+export const AUSZUG_CATEGORY_LABELS: Record<AuszugCategory, string> = {
+  "": AUSZUG_CATEGORY_EMPTY_LABEL,
+  investment: AUSZUG_INVESTMENT_LABEL,
+  private: AUSZUG_PRIVATE_LABEL,
+  printen: AUSZUG_PRINTEN_LABEL,
+  broetli: AUSZUG_BROETLI_LABEL,
+  software: AUSZUG_SOFTWARE_LABEL,
+  betriebsausgabe: AUSZUG_BETRIEBSAUSGABE_LABEL,
+  storno: AUSZUG_STORNO_LABEL,
+}
 
 export function auszugAmountTone(signed: number) {
   return signed < 0 ? "text-red-600 dark:text-red-400" : "text-green-600 dark:text-green-400"
+}
+
+export function auszugShownPurpose(line: { purpose?: string; counterparty?: string }) {
+  const purpose = (line.purpose ?? "").trim()
+  const name = (line.counterparty ?? "").trim()
+  if (/^händler$/i.test(purpose) && name) return name
+  return purpose || name || "—"
+}
+
+export function auszugAmountQuery(raw: string) {
+  const money = parseMoney(raw)
+  return money ? Math.abs(money.signed) : null
+}
+
+export function auszugLineMatchesAmount(line: Pick<AuszugLine, "amount" | "signed" | "purpose">, raw: string) {
+  const query = raw.trim()
+  if (!query) return true
+  const amount = auszugAmountQuery(query)
+  if (amount == null) return false
+  if (sameMoney(line.amount, amount)) return true
+  const split = auszugCardFeeSplit(line)
+  return split != null && (sameMoney(split.payment, amount) || sameMoney(split.total, amount))
 }
 
 export function auszugDocumentMark(status: AuszugLineMatch["status"]) {
@@ -13,6 +58,17 @@ export function auszugDocumentMark(status: AuszugLineMatch["status"]) {
 
 export function auszugDisplayDate(iso: string) {
   return dotted(iso)
+}
+
+export function auszugLongestCounterparty(lines: readonly { counterparty?: string }[]) {
+  return lines.reduce((longest, line) => {
+    const name = (line.counterparty ?? "").trim() || "—"
+    return name.length > longest.length ? name : longest
+  }, "—")
+}
+
+export function auszugNameColumnCh(lines: readonly { counterparty?: string }[]) {
+  return Math.max(auszugLongestCounterparty(lines).length, 4)
 }
 
 export type AuszugDirection = "in" | "out"
@@ -28,8 +84,14 @@ export type AuszugLine = {
   reference?: string
   private?: boolean
   investment?: boolean
+  printenExpense?: boolean
+  broetliExpense?: boolean
+  softwareExpense?: boolean
+  betriebsausgabeExpense?: boolean
+  storno?: boolean
   bank?: "commerzbank" | "paypal" | "first" | "revolut"
   column?: "lieferung" | "garten" | "printen"
+  bankLabel?: string
 }
 
 export type AuszugReceipt = {
@@ -38,6 +100,9 @@ export type AuszugReceipt = {
   dateRecognized: boolean
   gross: number
   seller: string
+  fileName?: string
+  invoiceNumber?: string
+  category?: string
 }
 
 export type AuszugLineMatch = AuszugLine & {
@@ -51,6 +116,7 @@ export type AuszugReceiptMatch = {
   status: "matched" | "amount" | "open"
   lineId: string
   note: string
+  bank?: AuszugLine["bank"]
 }
 
 type HeaderMap = {
@@ -77,6 +143,14 @@ export function repairAuszugText(text: string) {
   return text
 }
 
+export function isFinanceAuszugTable(raw: string) {
+  const text = repairAuszugText(raw)
+  if (isPaypalSummary(text)) return true
+  if (/buchungstag|verwendungszweck|wertstellung|auftragskonto/i.test(text)) return true
+  if (/commerzbank|cobadeff|revolut|revolt21|first[\s-]*bank|fyrst|paypal/i.test(text)) return true
+  return false
+}
+
 export function parseAuszug(raw: string): AuszugLine[] {
   const rows = repairAuszugText(raw)
     .replace(/^\uFEFF/, "")
@@ -84,6 +158,10 @@ export function parseAuszug(raw: string): AuszugLine[] {
     .map((row) => row.trim())
     .filter(Boolean)
   if (rows.length === 0) return []
+  const paypal = parsePaypalSummary(repairAuszugText(raw))
+  if (paypal.length > 0) {
+    return paypal.map((line, index) => ({ ...line, id: `auszug-${line.date}-${index + 1}` }))
+  }
   const delimiter = detectDelimiter(rows.slice(0, 30).join("\n"))
   const table = rows.map((row) => splitCells(row, delimiter))
   const headerAt = table.findIndex((cells) => headerMap(cells) !== null)
@@ -99,6 +177,7 @@ export function parseAuszug(raw: string): AuszugLine[] {
   }
   if (found.length === 0) {
     let balance = openingBalance(rows)
+    const seenRows = new Set<string>()
     for (const row of rows) {
       const reference = referenceLine(row)
       if (reference && found.length > 0) {
@@ -106,6 +185,8 @@ export function parseAuszug(raw: string): AuszugLine[] {
         if (last && !last.reference) last.reference = reference
         continue
       }
+      if (seenRows.has(row)) continue
+      seenRows.add(row)
       const cells = splitCells(row, delimiter)
       const positional = lineFromPositional(cells)
       if (positional) {
@@ -118,7 +199,7 @@ export function parseAuszug(raw: string): AuszugLine[] {
       if (free.balance != null) balance = free.balance
     }
   }
-  const lines = (headerAt >= 0 && found.length > 0 ? found : dedupe(found)).filter((line) => !balanceBooking(line))
+  const lines = found.filter((line) => !balanceBooking(line))
   return lines.map((line, index) => ({ ...line, id: `auszug-${line.date}-${index + 1}` }))
 }
 
@@ -126,9 +207,246 @@ export function auszugBookingKey(line: Pick<AuszugLine, "date" | "signed" | "cou
   return `${line.date}|${line.signed}|${line.counterparty}|${line.purpose}`
 }
 
-export function applyAuszugPrivate(lines: readonly AuszugLine[], id: string, value: boolean) {
-  if (!id) return [...lines]
-  return lines.map((line) => (line.id === id ? { ...line, private: value } : line))
+export function projectAuszugLines(
+  current: readonly AuszugLine[],
+  sources: readonly { column: NonNullable<AuszugLine["column"]>; bank: NonNullable<AuszugLine["bank"]>; lines: readonly AuszugLine[] }[],
+) {
+  const wanted = new Map<string, number>()
+  const samples = new Map<string, AuszugLine>()
+  for (const source of sources) {
+    const counts = new Map<string, number>()
+    for (const line of source.lines) {
+      const keyed = { ...line, column: source.column, bank: source.bank }
+      const key = auszugSourceKey(keyed)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+      if (!samples.has(key)) samples.set(key, keyed)
+    }
+    for (const [key, count] of counts) wanted.set(key, Math.max(wanted.get(key) ?? 0, count))
+  }
+  const used = new Map<string, number>()
+  const ranked = current.filter((line) => !auszugReferenceArtifact(line)).sort((left, right) => auszugStyleRank(left) - auszugStyleRank(right))
+  const keep = new Set<string>()
+  for (const line of ranked) {
+    const key = auszugSourceKey(line)
+    const need = wanted.get(key) ?? 0
+    const have = used.get(key) ?? 0
+    if (need > 0 && have < need) {
+      used.set(key, have + 1)
+      keep.add(line.id)
+      continue
+    }
+    if (need > 0) continue
+    const nextKey = auszugSourceKey({ ...line, date: auszugShiftDate(line.date, 1) })
+    if ((wanted.get(nextKey) ?? 0) > 0) continue
+    keep.add(line.id)
+  }
+  const projected = current.filter((line) => keep.has(line.id)).map((line) => {
+    const donors = current.filter((other) => other.id !== line.id && auszugSameProjectedPayment(line, other))
+    return donors.reduce((kept, donor) => copyAuszugMarks(kept, donor), line)
+  })
+  for (const [key, need] of wanted) {
+    const have = projected.filter((line) => auszugSourceKey(line) === key).length
+    const sample = samples.get(key)
+    if (!sample) continue
+    const donors = current.filter((line) => auszugSameProjectedPayment(sample, line))
+    const marked = donors.reduce((kept, donor) => copyAuszugMarks(kept, donor), sample)
+    for (let index = have; index < need; index += 1) {
+      projected.push({ ...marked, id: `${sample.column}-${sample.date}-s${index + 1}` })
+    }
+  }
+  return projected
+}
+
+function copyAuszugMarks(target: AuszugLine, donor: AuszugLine): AuszugLine {
+  return {
+    ...target,
+    private: target.private === true || donor.private === true,
+    investment: target.investment === true || donor.investment === true,
+    printenExpense: target.printenExpense === true || donor.printenExpense === true,
+    broetliExpense: target.broetliExpense === true || donor.broetliExpense === true,
+    softwareExpense: target.softwareExpense === true || donor.softwareExpense === true,
+    betriebsausgabeExpense: target.betriebsausgabeExpense === true || donor.betriebsausgabeExpense === true,
+    storno: target.storno === true || donor.storno === true,
+  }
+}
+
+function auszugSameProjectedPayment(left: AuszugLine, right: AuszugLine) {
+  if (auszugSourceKey(left) === auszugSourceKey(right)) return true
+  if ((left.column ?? "lieferung") !== (right.column ?? "lieferung")) return false
+  if (left.signed !== right.signed) return false
+  if (auszugPaymentName(left) !== auszugPaymentName(right)) return false
+  return auszugDateShift(left.date, right.date) === 1 || auszugDateShift(right.date, left.date) === 1
+}
+
+function auszugSourceKey(line: Pick<AuszugLine, "date" | "signed" | "counterparty" | "purpose" | "column" | "bank">) {
+  const column = line.column ?? "lieferung"
+  const bank = line.bank ?? (column === "garten" ? "first" : column === "printen" ? "revolut" : "commerzbank")
+  return `${column}|${bank}|${line.date}|${line.signed}|${auszugPaymentName(line)}`
+}
+
+function auszugStyleRank(line: Pick<AuszugLine, "counterparty" | "purpose">) {
+  const style = auszugPurposeStyle(line)
+  if (style === "pdf" || style === "consolidated") return 0
+  if (style === "other") return 1
+  return 2
+}
+
+export function collapseAuszugPaymentDupes(lines: readonly AuszugLine[]) {
+  const next = lines.filter((line) => !auszugReferenceArtifact(line)).map((line) => ({ ...line }))
+  const dropped = new Set<number>()
+  mergeAuszugStyleGroups(next, dropped, 0)
+  mergeAuszugStyleGroups(next, dropped, 1)
+  return next.filter((_, index) => !dropped.has(index))
+}
+
+export function missingAuszugLines(
+  current: readonly AuszugLine[],
+  parsed: readonly AuszugLine[],
+  column: NonNullable<AuszugLine["column"]>,
+  bank: NonNullable<AuszugLine["bank"]>,
+) {
+  const sameBank = current.filter((line) => (line.column ?? "lieferung") === column && (line.bank ?? (column === "garten" ? "first" : column === "printen" ? "revolut" : "commerzbank")) === bank)
+  const unusedExact = new Map<string, number>()
+  for (const line of sameBank) {
+    const key = auszugBookingKey(line)
+    unusedExact.set(key, (unusedExact.get(key) ?? 0) + 1)
+  }
+  const unusedStyle = sameBank.map((line) => line)
+  const usedIds = new Set(current.map((line) => line.id))
+  const missing: AuszugLine[] = []
+  parsed.forEach((line, index) => {
+    const incoming = { ...line, column, bank }
+    const styleAt = unusedStyle.findIndex((saved) => auszugSameBankPayment(saved, incoming))
+    if (styleAt >= 0) {
+      unusedStyle.splice(styleAt, 1)
+      return
+    }
+    if (missing.some((saved) => auszugSameBankPayment(saved, incoming))) return
+    const key = auszugBookingKey(incoming)
+    const unused = unusedExact.get(key) ?? 0
+    if (unused > 0) {
+      unusedExact.set(key, unused - 1)
+      return
+    }
+    let id = `${column}-${line.date}-r${index + 1}`
+    while (usedIds.has(id)) id = `${id}x`
+    usedIds.add(id)
+    missing.push({ ...incoming, id })
+  })
+  return missing
+}
+
+function auszugPaymentName(line: Pick<AuszugLine, "counterparty" | "purpose">) {
+  return (line.counterparty || line.purpose || "").trim().toLowerCase()
+}
+
+function auszugReferenceArtifact(line: Pick<AuszugLine, "counterparty" | "purpose">) {
+  return /^referenz:/i.test((line.counterparty ?? "").trim()) || /^referenz:/i.test((line.purpose ?? "").trim())
+}
+
+function auszugPurposeStyle(line: Pick<AuszugLine, "counterparty" | "purpose">) {
+  const purpose = (line.purpose ?? "").trim()
+  if (!purpose) return "pdf"
+  if (/^händler$/i.test(purpose)) return "consolidated"
+  if (purpose.toLowerCase() === (line.counterparty ?? "").trim().toLowerCase()) return "start"
+  return "other"
+}
+
+function auszugDayGap(left: string, right: string) {
+  const start = Date.parse(`${left}T00:00:00Z`)
+  const end = Date.parse(`${right}T00:00:00Z`)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return Number.POSITIVE_INFINITY
+  return Math.abs(start - end) / 86_400_000
+}
+
+function auszugSameBankPayment(left: AuszugLine, right: AuszugLine) {
+  const leftColumn = left.column ?? "lieferung"
+  const rightColumn = right.column ?? "lieferung"
+  const leftBank = left.bank ?? (leftColumn === "garten" ? "first" : leftColumn === "printen" ? "revolut" : "commerzbank")
+  const rightBank = right.bank ?? (rightColumn === "garten" ? "first" : rightColumn === "printen" ? "revolut" : "commerzbank")
+  if (leftColumn !== rightColumn || leftBank !== rightBank) return false
+  if (left.signed !== right.signed) return false
+  if (auszugPaymentName(left) !== auszugPaymentName(right) || !auszugPaymentName(left)) return false
+  const leftStyle = auszugPurposeStyle(left)
+  const rightStyle = auszugPurposeStyle(right)
+  if (leftStyle === rightStyle) return false
+  const gap = auszugDayGap(left.date, right.date)
+  if (gap === 0) return leftStyle !== "other" && rightStyle !== "other"
+  if (leftStyle === "start" && rightStyle !== "start") return auszugDateShift(left.date, right.date) === 1
+  if (rightStyle === "start" && leftStyle !== "start") return auszugDateShift(right.date, left.date) === 1
+  return false
+}
+
+function auszugShiftDate(iso: string, days: number) {
+  const stamp = Date.parse(`${iso}T00:00:00Z`)
+  if (!Number.isFinite(stamp)) return iso
+  return new Date(stamp + days * 86_400_000).toISOString().slice(0, 10)
+}
+
+function auszugDateShift(from: string, to: string) {
+  const start = Date.parse(`${from}T00:00:00Z`)
+  const end = Date.parse(`${to}T00:00:00Z`)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return Number.NaN
+  return (end - start) / 86_400_000
+}
+
+function mergeAuszugStyleGroups(lines: AuszugLine[], dropped: Set<number>, gap: 0 | 1) {
+  for (let index = 0; index < lines.length; index += 1) {
+    if (dropped.has(index)) continue
+    const line = lines[index]!
+    const style = auszugPurposeStyle(line)
+    if (gap === 1 && style !== "start") continue
+    const matchAt = lines.findIndex((other, otherIndex) => {
+      if (otherIndex === index || dropped.has(otherIndex)) return false
+      if (!auszugSameBankPayment(line, other)) return false
+      return auszugDayGap(line.date, other.date) === gap
+    })
+    if (matchAt < 0) continue
+    const keepAt = lines[index]!.date >= lines[matchAt]!.date ? index : matchAt
+    const dropAt = keepAt === index ? matchAt : index
+    lines[keepAt] = mergeAuszugPayment(lines[keepAt]!, lines[dropAt]!)
+    dropped.add(dropAt)
+  }
+}
+
+function mergeAuszugPayment(left: AuszugLine, right: AuszugLine) {
+  const later = left.date >= right.date ? left : right
+  const earlier = later === left ? right : left
+  const completion = [left, right].find((line) => auszugPurposeStyle(line) !== "start") ?? later
+  return {
+    ...later,
+    purpose: completion.purpose,
+    counterparty: later.counterparty || earlier.counterparty,
+    reference: later.reference || earlier.reference,
+    private: later.private === true || earlier.private === true,
+    investment: later.investment === true || earlier.investment === true,
+    printenExpense: later.printenExpense === true || earlier.printenExpense === true,
+    broetliExpense: later.broetliExpense === true || earlier.broetliExpense === true,
+    softwareExpense: later.softwareExpense === true || earlier.softwareExpense === true,
+    betriebsausgabeExpense: later.betriebsausgabeExpense === true || earlier.betriebsausgabeExpense === true,
+    storno: later.storno === true || earlier.storno === true,
+  }
+}
+
+export function auszugCardFeeSplit(line: Pick<AuszugLine, "signed" | "purpose">) {
+  if (line.signed >= 0) return null
+  const fee = cardFeeAmount(line.purpose ?? "")
+  const total = roundMoney(Math.abs(line.signed))
+  if (!fee || fee >= total) return null
+  return { payment: roundMoney(total - fee), fee, total }
+}
+
+export function auszugReceiptFitsLine(line: Pick<AuszugLine, "amount" | "signed" | "purpose">, documentAmount: number) {
+  if (sameMoney(line.amount, documentAmount)) return true
+  const split = auszugCardFeeSplit(line)
+  return split != null && sameMoney(split.payment, documentAmount)
+}
+
+function cardFeeAmount(purpose: string) {
+  const match = /entgelt(?:\s+auslandseinsatz)?:?\s*(\d+(?:[.,]\d{1,2})?)\s*eur/i.exec(purpose)
+  if (!match?.[1]) return 0
+  const fee = Number(match[1].replace(",", "."))
+  return Number.isFinite(fee) ? roundMoney(fee) : 0
 }
 
 export function preserveAuszugPrivate(previous: readonly AuszugLine[], incoming: readonly AuszugLine[]) {
@@ -136,58 +454,173 @@ export function preserveAuszugPrivate(previous: readonly AuszugLine[], incoming:
   return incoming.map((line) => ({ ...line, private: marked.has(auszugBookingKey(line)) }))
 }
 
-export function auszugIsInvestment(line: Pick<AuszugLine, "signed" | "counterparty" | "purpose"> & { investment?: boolean }) {
+export function auszugMarketplaceCredit(line: Pick<AuszugLine, "signed" | "counterparty" | "purpose"> & { reference?: string }) {
   if (line.signed <= 0) return false
-  if (line.investment === true) return true
-  if (line.investment === false) return false
-  return ownerDeposit(line)
+  const text = `${line.counterparty} ${line.purpose} ${line.reference ?? ""}`.toLowerCase()
+  return /\bamazon\b/.test(text) || /\bebay\b/.test(text) || /\bdhl\b/.test(text) || /deutsche\s*post/.test(text)
+}
+
+export function auszugShowsInvestmentControl(line: Pick<AuszugLine, "signed" | "counterparty" | "purpose"> & { reference?: string; investment?: boolean }) {
+  return line.signed > 0
+}
+
+export function auszugIsInvestment(line: Pick<AuszugLine, "signed" | "counterparty" | "purpose"> & { reference?: string; investment?: boolean }) {
+  if (line.signed <= 0) return false
+  return line.investment === true
+}
+
+export function auszugCategory(line: Pick<AuszugLine, "private" | "investment" | "printenExpense" | "broetliExpense" | "softwareExpense" | "betriebsausgabeExpense" | "storno"> & { counterparty?: string; purpose?: string }): AuszugCategory {
+  if (line.softwareExpense === true) return "software"
+  if (line.printenExpense === true) return "printen"
+  if (line.broetliExpense === true) return "broetli"
+  if (line.private === true) return "private"
+  if (line.investment === true) return "investment"
+  if (line.storno === true) return "storno"
+  if (line.betriebsausgabeExpense === true) return "betriebsausgabe"
+  if (auszugKfzInsurance(line)) return "betriebsausgabe"
+  return ""
+}
+
+export function auszugBetriebsausgabeExpenseLines<T extends Pick<AuszugLine, "signed" | "private" | "investment" | "printenExpense" | "broetliExpense" | "softwareExpense" | "betriebsausgabeExpense" | "storno"> & { counterparty?: string; purpose?: string }>(lines: readonly T[]) {
+  return lines.filter((line) => line.signed < 0 && auszugCategory(line) === "betriebsausgabe")
+}
+
+export function isAuszugCategory(value: string): value is AuszugCategory {
+  return value === "" || value === "investment" || value === "private" || value === "printen" || value === "broetli" || value === "software" || value === "betriebsausgabe" || value === "storno"
+}
+
+export function applyAuszugCategory(lines: readonly AuszugLine[], id: string, category: AuszugCategory) {
+  if (!id) return [...lines]
+  return lines.map((line) => (line.id === id ? withAuszugCategory(line, category) : line))
 }
 
 export function applyAuszugInvestment(lines: readonly AuszugLine[], id: string, value: boolean) {
   if (!id) return [...lines]
-  return lines.map((line) => (line.id === id ? { ...line, investment: value } : line))
+  return lines.map((line) => (line.id === id ? withAuszugCategory(line, value ? "investment" : auszugCategory(line) === "investment" ? "" : auszugCategory(line)) : line))
+}
+
+export function applyAuszugPrivate(lines: readonly AuszugLine[], id: string, value: boolean) {
+  if (!id) return [...lines]
+  return lines.map((line) => (line.id === id ? withAuszugCategory(line, value ? "private" : auszugCategory(line) === "private" ? "" : auszugCategory(line)) : line))
 }
 
 export function preserveAuszugInvestment(previous: readonly AuszugLine[], incoming: readonly AuszugLine[]) {
-  const kept = new Map(previous.filter((line) => line.investment === true || line.investment === false).map((line) => [auszugBookingKey(line), line.investment === true]))
+  return preserveAuszugCategory(previous, incoming)
+}
+
+export function preserveAuszugCategory(previous: readonly AuszugLine[], incoming: readonly AuszugLine[]) {
+  const kept = new Map(previous.map((line) => [auszugBookingKey(line), auszugCategory(line)]))
   return incoming.map((line) => {
     const saved = kept.get(auszugBookingKey(line))
-    if (saved === true || saved === false) return { ...line, investment: saved }
-    return { ...line, investment: auszugIsInvestment(line) }
+    if (saved === undefined) return withAuszugCategory(line, "")
+    return withAuszugCategory(line, saved)
   })
 }
 
-function ownerDeposit(line: Pick<AuszugLine, "counterparty" | "purpose">) {
-  const text = `${line.counterparty} ${line.purpose}`.toLowerCase()
-  if (/zahlung von/.test(text) && /evgenii|evgeniy|isaulko|esaulko/.test(text) && /esaulko|isaulko/.test(text)) return true
-  return /google pay/.test(text) && /einzahlung/.test(text) && /6504/.test(text)
+function withAuszugCategory<T extends AuszugLine>(line: T, category: AuszugCategory): T {
+  return {
+    ...line,
+    investment: category === "investment",
+    private: category === "private",
+    printenExpense: category === "printen",
+    broetliExpense: category === "broetli",
+    softwareExpense: category === "software",
+    betriebsausgabeExpense: category === "betriebsausgabe",
+    storno: category === "storno",
+  }
 }
 
 export function auszugLineSelector(id: string) {
   return `[data-auszug-line="${id.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`
 }
 
+export function auszugDhlOrderDate(receipt: Pick<AuszugReceipt, "fileName" | "invoiceNumber">) {
+  const source = `${receipt.invoiceNumber ?? ""} ${receipt.fileName ?? ""}`
+  const match = source.match(/\bDOF-(\d{2})(\d{2})(\d{2})[A-Z0-9]+-\d{6,}\b/i)
+  if (!match?.[1] || !match[2] || !match[3]) return ""
+  return validDate(`20${match[1]}`, match[2], match[3]) ?? ""
+}
+
+export function auszugReceiptMatchDate(receipt: AuszugReceipt) {
+  return auszugDhlOrderDate(receipt) || receipt.date
+}
+
+function auszugReceiptDateKnown(receipt: AuszugReceipt) {
+  return Boolean(auszugDhlOrderDate(receipt)) || receipt.dateRecognized
+}
+
 export function matchedAuszugLineId(lines: readonly AuszugLine[], receipts: readonly AuszugReceipt[]) {
-  const recognized = receipts.filter((receipt) => receipt.dateRecognized && receipt.id)
+  const recognized = receipts.filter((receipt) => auszugReceiptDateKnown(receipt) && receipt.id)
   if (recognized.length === 0) return ""
   const matched = matchAuszug(lines, recognized)
   return matched.receipts.find((row) => row.status === "matched")?.lineId ?? ""
 }
 
+export function matchedAuszugLineIdForReceipt(lines: readonly AuszugLine[], receipts: readonly AuszugReceipt[], receiptId: string) {
+  if (!receiptId) return ""
+  const matched = matchAuszug(lines, receipts)
+  return matched.receipts.find((row) => row.receiptId === receiptId && row.status === "matched")?.lineId ?? ""
+}
+
 export function matchAuszug(lines: readonly AuszugLine[], receipts: readonly AuszugReceipt[]) {
+  const priced = receipts.map((receipt) => ({ ...receipt, gross: auszugReceiptMatchGross(receipts, receipt) }))
+  const matched = matchAuszugParts(lines, priced)
+  return spreadSplitReceiptMatches(receipts, matched)
+}
+
+function auszugReceiptMatchGross(receipts: readonly AuszugReceipt[], receipt: AuszugReceipt) {
+  if (!receipt.category) return receipt.gross
+  const rows = receipts.filter((row): row is AuszugReceipt & { category: string } => Boolean(row.category))
+  const current = rows.find((row) => row.id === receipt.id)
+  if (!current) return receipt.gross
+  return receiptCardGross(rows, current)
+}
+
+function spreadSplitReceiptMatches(
+  receipts: readonly AuszugReceipt[],
+  matched: { lines: AuszugLineMatch[]; receipts: AuszugReceiptMatch[] },
+) {
+  const byId = new Map(receipts.map((receipt) => [receipt.id, receipt]))
+  const receiptMatches = matched.receipts.map((row) => {
+    if (row.status === "matched" || row.status === "amount") return row
+    const receipt = byId.get(row.receiptId)
+    if (!receipt?.category || auszugReceiptMatchGross(receipts, receipt) === receipt.gross) return row
+    const sibling = matched.receipts.find((other) => {
+      if (other.receiptId === row.receiptId || (other.status !== "matched" && other.status !== "amount")) return false
+      const otherReceipt = byId.get(other.receiptId)
+      return Boolean(otherReceipt?.category && sameSplitInvoice(receipt, otherReceipt))
+    })
+    if (!sibling) return row
+    return { ...sibling, receiptId: row.receiptId }
+  })
+  return { lines: matched.lines, receipts: receiptMatches }
+}
+
+function sameSplitInvoice(left: AuszugReceipt, right: AuszugReceipt) {
+  if (!left.category || !right.category) return false
+  const leftFile = left.id.split(":")[0] ?? left.id
+  const rightFile = right.id.split(":")[0] ?? right.id
+  if (leftFile === rightFile) return true
+  const leftNumber = (left.invoiceNumber ?? "").trim()
+  const rightNumber = (right.invoiceNumber ?? "").trim()
+  return Boolean(leftNumber && leftNumber === rightNumber && left.seller === right.seller)
+}
+
+function matchAuszugParts(lines: readonly AuszugLine[], receipts: readonly AuszugReceipt[]) {
   const pairs: Array<{ line: AuszugLine; receipt: AuszugReceipt; days: number }> = []
   for (const receipt of receipts) {
     const candidates = lines.filter((line) => {
       if (auszugIsInvestment(line)) return false
-      if (!sameMoney(line.amount, receipt.gross)) return false
+      if (!auszugReceiptFitsLine(line, receipt.gross)) return false
       return auszugSellerMatches(line, receipt.seller)
     })
-    if (!receipt.dateRecognized) {
+    if (!auszugReceiptDateKnown(receipt)) {
       if (candidates.length === 1) pairs.push({ line: candidates[0]!, receipt, days: 0 })
       continue
     }
+    const matchDate = auszugReceiptMatchDate(receipt)
     for (const line of candidates) {
-      const days = daysBetween(line.date, receipt.date)
+      const days = daysBetween(line.date, matchDate)
       if (days > AUSZUG_DATE_WINDOW_DAYS) continue
       pairs.push({ line, receipt, days })
     }
@@ -214,7 +647,7 @@ export function matchAuszug(lines: readonly AuszugLine[], receipts: readonly Aus
       }
     }
     const amount = receipts.find(
-      (receipt) => !usedReceipts.has(receipt.id) && receipt.dateRecognized && sameMoney(line.amount, receipt.gross) && auszugSellerMatches(line, receipt.seller),
+      (receipt) => !usedReceipts.has(receipt.id) && auszugReceiptDateKnown(receipt) && auszugReceiptFitsLine(line, receipt.gross) && auszugSellerMatches(line, receipt.seller),
     )
     if (amount) {
       return {
@@ -235,18 +668,20 @@ export function matchAuszug(lines: readonly AuszugLine[], receipts: readonly Aus
         status: "matched",
         lineId: line.id,
         note: `Совпадает с проводкой ${dotted(line.date)}, ${formatMoney(line.signed)}`,
+        bank: line.bank,
       }
     }
-    if (!receipt.dateRecognized) {
+    if (!auszugReceiptDateKnown(receipt)) {
       return { receiptId: receipt.id, status: "open", lineId: "", note: "Дата чека не распознана, сверка не закрыта" }
     }
-    const amount = lines.find((line) => !usedLines.has(line.id) && sameMoney(line.amount, receipt.gross) && auszugSellerMatches(line, receipt.seller))
+    const amount = lines.find((line) => !usedLines.has(line.id) && auszugReceiptFitsLine(line, receipt.gross) && auszugSellerMatches(line, receipt.seller))
     if (amount) {
       return {
         receiptId: receipt.id,
         status: "amount",
         lineId: amount.id,
         note: `Сумма есть в Auszug ${dotted(amount.date)}, дата дальше ${AUSZUG_DATE_WINDOW_DAYS} дней`,
+        bank: amount.bank,
       }
     }
     return { receiptId: receipt.id, status: "open", lineId: "", note: "В Auszug нет такой проводки" }
@@ -300,7 +735,7 @@ function lineFromFreeText(row: string, previousBalance: number | null): { line: 
 }
 
 function moneyMatches(row: string) {
-  return [...row.matchAll(/(?:€\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}-?|-?\d+\.\d{2})(?:\s*(?:€|EUR))?/gi)]
+  return [...row.matchAll(/(?:€\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{1,2}-?|-?\d+\.\d{1,2}|-?\d{1,3}(?:\.\d{3})+(?=\s*(?:€|EUR))|-?\d+(?=\s*(?:€|EUR)))(?:\s*(?:€|EUR))?/gi)]
 }
 
 function signedPayment(amount: number, nextBalance: number, previousBalance: number | null, text: string) {
@@ -359,16 +794,6 @@ function line(date: string, signed: number, counterparty: string, purpose: strin
 function referenceLine(row: string) {
   const match = /^referenz:\s*(.+)$/i.exec(row.trim())
   return match?.[1] ? clean(match[1]) : ""
-}
-
-function dedupe(lines: Array<Omit<AuszugLine, "id">>) {
-  const seen = new Set<string>()
-  return lines.filter((line) => {
-    const key = `${line.date}|${line.signed}|${line.counterparty}|${line.purpose}|${line.reference ?? ""}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
 }
 
 function detectDelimiter(sample: string) {
@@ -435,7 +860,7 @@ function splitCells(row: string, delimiter: string) {
 
 function headerMap(cells: string[]): HeaderMap | null {
   const folded = cells.map((cell) => fold(cell))
-  const date = find(folded, [/buchungstag/, /datum des beginns/, /^datum$/, /valutadatum/, /\bdate\b/])
+  const date = find(folded, [/buchungstag/, /datum des abschlusses/, /completed date/, /datum des beginns/, /^datum$/, /valutadatum/, /started date/, /\bdate\b/])
   const amount = find(folded, [/betrag/, /geld ein/, /umsatz/, /\bamount\b/])
   if (date == null || amount == null) return null
   return {
@@ -475,23 +900,46 @@ function parseMoney(raw: string) {
   if (!text) return null
   let negative = text.startsWith("-") || text.startsWith("−") || /-$/.test(text)
   text = text.replace(/^[+\-−]/, "").replace(/-$/, "")
-  if (/^\d{1,3}(\.\d{3})+,\d{2}$/.test(text) || /^\d+,\d{2}$/.test(text)) {
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(text) || /^\d+(,\d{1,2})?$/.test(text)) {
     text = text.replaceAll(".", "").replace(",", ".")
-  } else if (/^\d{1,3}(,\d{3})+\.\d{2}$/.test(text)) {
+  } else if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text) || /^\d+\.\d{1,2}$/.test(text)) {
     text = text.replaceAll(",", "")
+  } else {
+    return null
   }
   const value = Number(text)
-  if (!Number.isFinite(value) || value === 0) return null
-  return { signed: roundMoney(negative ? -Math.abs(value) : value) }
+  if (!Number.isFinite(value)) return null
+  const signed = roundMoney(negative ? -Math.abs(value) : value)
+  return { signed: signed === 0 ? 0 : signed }
 }
 
 const SELLER_NOISE = new Set(["gmbh", "ag", "kg", "und", "the", "von", "to", "zahlung", "lastschrift", "ueberweisung", "rechnung", "eur", "euro", "karte", "paypal"])
 
+export function auszugKfzInsurance(line: { counterparty?: string; purpose?: string }) {
+  const text = foldName(`${line.counterparty ?? ""} ${line.purpose ?? ""}`)
+  if (/wuertt\.?\s*versicherg|wuerttembergische\s+versicherung/.test(text)) return true
+  if (/kfz[-\s]?versicherung|kraftfahrt[-\s]?versicherung/.test(text)) return true
+  return /kraftfahrt/.test(text) && /versicher/.test(text)
+}
+
 export function auszugSellerMatches(line: Pick<AuszugLine, "counterparty" | "purpose">, seller: string) {
-  const sellerTokens = nameTokens(seller)
-  const lineTokens = nameTokens(`${line.counterparty} ${line.purpose}`)
+  const lineText = `${line.counterparty} ${line.purpose}`
+  if (/x subscription|\bx corp\b/i.test(seller) && /grok\s*xai|\bxai\b/i.test(lineText)) return true
+  const sellerOperator = phoneOperator(seller)
+  const lineOperator = phoneOperator(lineText)
+  if (sellerOperator && sellerOperator === lineOperator) return true
+  const sellerTokens = nameTokens(normalizeReceiptSeller(seller) || seller)
+  const lineTokens = nameTokens(lineText)
   if (sellerTokens.length === 0 || lineTokens.length === 0) return false
   return sellerTokens.some((token) => lineTokens.some((other) => other === token || (Math.min(other.length, token.length) >= 5 && (other.includes(token) || token.includes(other)))))
+}
+
+function phoneOperator(value: string) {
+  const folded = foldName(value)
+  if (/\bo2\b/.test(folded) || /telefonica/.test(folded)) return "telefonica"
+  if (/telekom/.test(folded)) return "telekom"
+  if (/vodafone/.test(folded)) return "vodafone"
+  return ""
 }
 
 function nameTokens(value: string) {

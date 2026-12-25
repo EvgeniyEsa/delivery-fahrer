@@ -5,11 +5,12 @@ import { readStoredText, writeDataText } from "./stored-json.ts"
 import { localDataDir, localDataPath } from "./local-data-dir.ts"
 
 const ITEMS_OBJECT = "amazon-sp-order-items.json"
+const ORDERS_OBJECT = "amazon-sp-orders.json"
 
 const LWA_URL = "https://api.amazon.com/auth/o2/token"
 const CACHE_PATH = localDataPath("amazon-sp-orders.json")
 const ITEMS_PATH = localDataPath("amazon-sp-order-items.json")
-const CACHE_MS = 15 * 60 * 1000
+export const AMAZON_ORDERS_CACHE_MS = 15 * 60 * 1000
 const DEFAULT_ENDPOINT = "https://sellingpartnerapi-eu.amazon.com"
 const DEFAULT_MARKETPLACE = "A1PA6795UKMFR9"
 const CREATED_AFTER = "2010-01-01T00:00:00Z"
@@ -30,8 +31,19 @@ export type AmazonSpOrderItem = {
 }
 
 export type AmazonSpOrdersResult =
-  | { ok: true; orders: AmazonSpOrder[]; complete: boolean }
+  | { ok: true; orders: AmazonSpOrder[]; complete: boolean; fromCache?: boolean }
   | { ok: false; error: string }
+
+export type AmazonOrderCache = {
+  savedAt: number
+  orders: AmazonSpOrder[]
+  complete: boolean
+}
+
+export type AmazonOrderCacheStore = {
+  read: () => Promise<AmazonOrderCache | null>
+  write: (cache: AmazonOrderCache) => Promise<void>
+}
 
 type Env = Record<string, string | undefined>
 type FetchLike = typeof fetch
@@ -63,13 +75,21 @@ export async function getLwaAccessToken(env: Env = process.env, fetchImpl: Fetch
   return token
 }
 
+export async function readSavedAmazonOrders(cacheStore?: AmazonOrderCacheStore): Promise<AmazonSpOrdersResult> {
+  const saved = await (cacheStore ?? liveOrderCache).read()
+  if (!saved) return { ok: false, error: "Нет сохранённых заказов Amazon." }
+  return { ok: true, orders: saved.orders, complete: saved.complete, fromCache: true }
+}
+
 export async function getOrders(
   env: Env = process.env,
   now = Date.now(),
   fetchImpl: FetchLike = fetch,
+  cacheStore?: AmazonOrderCacheStore,
 ): Promise<AmazonSpOrdersResult> {
-  const saved = fetchImpl === fetch ? readOrderCache() : null
-  if (saved && now - saved.savedAt < CACHE_MS) {
+  const store = cacheStore ?? (fetchImpl === fetch ? liveOrderCache : null)
+  const saved = store ? await store.read() : null
+  if (saved && now - saved.savedAt < AMAZON_ORDERS_CACHE_MS) {
     return { ok: true, orders: saved.orders, complete: saved.complete }
   }
   const secrets = [text(env.AMAZON_CLIENT_ID), text(env.AMAZON_CLIENT_SECRET), text(env.AMAZON_REFRESH_TOKEN)]
@@ -77,6 +97,9 @@ export async function getOrders(
   try {
     token = await getLwaAccessToken(env, fetchImpl)
   } catch (error) {
+    if (saved && saved.orders.length > 0) {
+      return { ok: true, orders: saved.orders, complete: saved.complete, fromCache: true }
+    }
     return { ok: false, error: error instanceof Error ? redact(error.message, secrets) : "Amazon не выдал доступ" }
   }
 
@@ -95,7 +118,7 @@ export async function getOrders(
             CreatedAfter: CREATED_AFTER,
             MaxResultsPerPage: "100",
           })
-      const response = await fetchOrdersPage(fetchImpl, `${endpoint}/orders/v0/orders?${query}`, token)
+      const response = await fetchOrdersPage(fetchImpl, `${endpoint}/orders/v0/orders?${query}`, token, saved && saved.orders.length > 0 ? 1 : 6)
       const payload = (await response.json().catch(() => null)) as unknown
       if (!response.ok) throw new Error(publicError(payload, response.status, [...secrets, token]))
       const record = asRecord(asRecord(payload).payload ?? payload)
@@ -110,7 +133,7 @@ export async function getOrders(
     }
   } catch (error) {
     if (saved && saved.orders.length > 0) {
-      return { ok: true, orders: saved.orders, complete: saved.complete }
+      return { ok: true, orders: saved.orders, complete: saved.complete, fromCache: true }
     }
     return {
       ok: false,
@@ -119,7 +142,7 @@ export async function getOrders(
   }
 
   const result = { ok: true as const, orders, complete }
-  if (fetchImpl === fetch) writeOrderCache({ savedAt: now, orders, complete })
+  if (store) await store.write({ savedAt: now, orders, complete })
   return result
 }
 
@@ -248,25 +271,50 @@ export async function fillMissingOrderItems(
   }
 }
 
-function readOrderCache(): { savedAt: number; orders: AmazonSpOrder[]; complete: boolean } | null {
+export function parseOrderCacheFile(value: unknown): AmazonOrderCache | null {
+  const record = asRecord(value)
+  const savedAt = typeof record.savedAt === "number" ? record.savedAt : 0
+  const orders = Array.isArray(record.orders) ? record.orders.flatMap((item) => {
+    const order = parseOrderCache(item)
+    return order ? [order] : []
+  }) : []
+  if (!savedAt || orders.length === 0) return null
+  return { savedAt, orders, complete: record.complete !== false }
+}
+
+function readLocalOrderCache(): AmazonOrderCache | null {
   try {
-    const parsed = JSON.parse(readFileSync(CACHE_PATH, "utf8")) as unknown
-    const record = asRecord(parsed)
-    const savedAt = typeof record.savedAt === "number" ? record.savedAt : 0
-    const orders = Array.isArray(record.orders) ? record.orders.flatMap((item) => {
-      const order = parseOrderCache(item)
-      return order ? [order] : []
-    }) : []
-    if (!savedAt || orders.length === 0) return null
-    return { savedAt, orders, complete: record.complete !== false }
+    return parseOrderCacheFile(JSON.parse(readFileSync(CACHE_PATH, "utf8")))
   } catch {
     return null
   }
 }
 
-function writeOrderCache(cache: { savedAt: number; orders: AmazonSpOrder[]; complete: boolean }) {
-  mkdirSync(localDataDir(), { recursive: true })
-  writeFileSync(CACHE_PATH, `${JSON.stringify(cache)}\n`)
+async function readOrderCache(): Promise<AmazonOrderCache | null> {
+  const local = readLocalOrderCache()
+  if (local) return local
+  try {
+    const remote = await readStoredText(ORDERS_OBJECT)
+    if (!remote) return null
+    return parseOrderCacheFile(JSON.parse(remote))
+  } catch {
+    return null
+  }
+}
+
+async function writeOrderCache(cache: AmazonOrderCache) {
+  try {
+    mkdirSync(localDataDir(), { recursive: true })
+    writeFileSync(CACHE_PATH, `${JSON.stringify(cache)}\n`)
+  } catch {
+    // Railway keeps the durable copy in app-data.
+  }
+  await writeDataText(ORDERS_OBJECT, `${JSON.stringify(cache)}\n`)
+}
+
+const liveOrderCache: AmazonOrderCacheStore = {
+  read: readOrderCache,
+  write: writeOrderCache,
 }
 
 function itemLines(entry: unknown) {
@@ -318,8 +366,8 @@ function parseOrderCache(value: unknown): AmazonSpOrder | null {
   }
 }
 
-async function fetchOrdersPage(fetchImpl: FetchLike, url: string, token: string) {
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+async function fetchOrdersPage(fetchImpl: FetchLike, url: string, token: string, attempts = 6) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
     const response = await fetchImpl(url, {
       headers: {
         "x-amz-access-token": token,
@@ -328,6 +376,7 @@ async function fetchOrdersPage(fetchImpl: FetchLike, url: string, token: string)
       cache: "no-store",
     })
     if (response.status !== 429) return response
+    if (attempt === attempts - 1) break
     const retryAfter = Number(response.headers.get("retry-after"))
     const seconds = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 2
     await new Promise((resolve) => setTimeout(resolve, Math.min(seconds, 30) * 1000))

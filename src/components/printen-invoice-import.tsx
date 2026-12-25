@@ -29,7 +29,7 @@ export function PrintenInvoiceImport() {
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">Накладная</h2>
         <p className="text-sm text-muted-foreground">
-          PDF, фото JPEG или скриншот. Счёт читается и садится в расходы месяца по дате оплаты. Накладная пекарни садится в закупки.
+          PDF, фото JPEG, скриншот или CSV Amazon. Счёт читается и садится в расходы месяца по дате оплаты. Накладная пекарни садится в закупки. CSV транзакций пишет отдельную строку на каждую расходную операцию.
         </p>
       </div>
       <form action={readAction} className="flex flex-wrap items-end gap-3">
@@ -38,7 +38,7 @@ export function PrintenInvoiceImport() {
           <input
             name="invoice"
             type="file"
-            accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png"
+            accept="application/pdf,.pdf,image/jpeg,.jpg,.jpeg,image/png,.png,text/csv,.csv"
             required
             onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)}
             className="h-10 rounded-lg border bg-background px-2 text-sm file:mr-3 file:border-0 file:bg-transparent file:text-sm"
@@ -59,10 +59,24 @@ export function PrintenInvoiceImport() {
       {saved && !saved.ok ? <p className="text-sm text-destructive">{saved.error}</p> : null}
       {expenseSaved?.ok ? (
         <p className="text-sm text-green-700">
-          {expenseSaved.added > 0 ? "Расход записан в месяц оплаты." : "Этот расход уже есть в учёте."}
+          {expenseSaved.added > 1
+            ? `Записано строк: ${expenseSaved.added}.`
+            : expenseSaved.added > 0
+              ? "Расход записан в месяц оплаты."
+              : "Этот расход уже есть в учёте."}
         </p>
       ) : null}
       {expenseSaved && !expenseSaved.ok ? <p className="text-sm text-destructive">{expenseSaved.error}</p> : null}
+      {read?.ok && read.document === "amazon-csv" ? (
+        <form action={saveExpense} className="flex flex-col gap-3">
+          <p className="text-sm">{read.note}</p>
+          <div>
+            <Button type="submit" disabled={savingExpense}>
+              {savingExpense ? "Записываю…" : "Записать строки CSV"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {read?.ok && read.document === "expense" ? (
         <form action={saveExpense} className="flex flex-col gap-3">
           <input type="hidden" name="date" value={read.expense.date} />

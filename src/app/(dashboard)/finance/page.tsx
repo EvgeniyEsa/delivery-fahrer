@@ -4,24 +4,37 @@ import { cookies } from "next/headers"
 import { connection } from "next/server"
 import { Suspense } from "react"
 
-import { loadAmazonSpOrders } from "@/app/(dashboard)/amazon/orders/actions"
-import { FinanceAmazonResult } from "@/components/finance-amazon-result"
-import { FinanceColumn, FinanceColumnHead, FinanceColumns } from "@/components/finance-columns"
+import { amazonPayoutDates, getAmazonBalances, nextAmazonPayoutDate } from "@/lib/amazon-balance"
+import { printenTaxLinesFromAmazonInvoices, type PrintenTaxLine } from "@/lib/printen-tax"
+import { isReceiptCategory, isReceiptVatRate } from "@/lib/receipt-sort"
+import { readSavedAmazonOrders } from "@/lib/amazon-sp-api"
+import { AMAZON_ORDERS_CACHE_NOTE } from "@/lib/amazon-sp-order-view"
+import { FinanceAmazonBalance } from "@/components/finance-amazon-balance"
+import { FinanceAmazonLive } from "@/components/finance-amazon-live"
+import { FinanceColumn, FinanceColumnHead, FinanceColumns, FinanceExpand } from "@/components/finance-columns"
+import { FINANCE_OPEN_COOKIE, rememberedFinanceOpen } from "@/lib/finance-expand"
 import { FinanceIdleLock } from "@/components/finance-idle-lock"
 import { FinanceLock } from "@/components/finance-lock"
 import { FinanceTabs } from "@/components/finance-tabs"
 import { FINANCE_COOKIE, financeGateConfig, readFinanceGate } from "@/lib/finance-gate"
-import { FinanceYearNav } from "@/components/finance-year"
+import { FinanceQuarterNav, FinanceYearNav } from "@/components/finance-year"
 import { financeAmazonResult } from "@/lib/finance-amazon"
-import { combinedFinance, FINANCE_LABELS, FINANCE_YEAR_COOKIE, financeReport, periodYear, rememberedFinanceYear, type FinanceEntry, type FinanceReport } from "@/lib/finance-report"
+import { amazonSettlementExpenseBooks, withAmazonSettlementAuszugLines } from "@/lib/amazon-settlement-report"
+import { amazonFinanceBooks, combinedFinance, FINANCE_LABELS, FINANCE_YEAR_COOKIE, financeReport, matchedAuszugExpenseEntries, rememberedFinanceYear, type FinanceEntry, type FinanceReport } from "@/lib/finance-report"
+import { FINANCE_QUARTER_COOKIE, financeDateInPeriod, financePeriodLabel, periodFinance, rememberedFinanceQuarter } from "@/lib/finance-quarter"
 import { AuszugInbox } from "@/components/auszug-inbox"
+import { AuszugJumpArrow } from "@/components/auszug-jump-arrow"
 import { ReceiptInbox } from "@/components/receipt-inbox"
+import { FinanceUploadHoldPanel } from "@/components/finance-upload-hold"
+import { readFinanceUploadBook, restoreFinanceUpload } from "@/lib/finance-upload-hold"
 import { matchAuszug } from "@/lib/finance-auszug"
-import { bankBreakdown, gartenTaxLines } from "@/lib/finance-bank"
-import { listAuszugFiles, listAuszugLines, listAuszugReplacements } from "@/lib/finance-auszug-store"
+import { applyManualAuszugLinks } from "@/lib/auszug-receipt-link"
+import { listAuszugReceiptLinks } from "@/lib/auszug-receipt-link-store"
+import { auszugBankTone, bankBreakdown, gartenTaxLines } from "@/lib/finance-bank"
+import { listAuszugFiles, listAuszugLines, listAuszugReplacements, restoreMissingAuszugLines } from "@/lib/finance-auszug-store"
+import { readReceiptParseCache } from "@/lib/receipt-parse-cache"
 import { expandBakeryReceipts } from "@/lib/receipt-split-store"
 import { listReceipts } from "@/lib/receipt-store"
-import { vorsteuerFromPapers } from "@/lib/receipt-sort"
 import { papersHint, taxPicture, type TaxMonth, type TaxNotice } from "@/lib/tax-papers"
 import { GARTEN_DATEV } from "@/lib/garten-datev"
 import { invoiceTotals, type Invoice } from "@/lib/invoice-math"
@@ -36,7 +49,7 @@ export const metadata: Metadata = {
 export default function FinancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ year?: string }>
+  searchParams: Promise<{ year?: string; quarter?: string }>
 }) {
   return (
     <Suspense fallback={null}>
@@ -45,7 +58,7 @@ export default function FinancePage({
   )
 }
 
-async function Locked({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
+async function Locked({ searchParams }: { searchParams: Promise<{ year?: string; quarter?: string }> }) {
   await connection()
   const token = (await cookies()).get(FINANCE_COOKIE)?.value
   const open = await readFinanceGate(token, process.env.SESSION_SECRET ?? "")
@@ -53,107 +66,167 @@ async function Locked({ searchParams }: { searchParams: Promise<{ year?: string 
   return <Report searchParams={searchParams} />
 }
 
-async function Report({ searchParams }: { searchParams: Promise<{ year?: string }> }) {
-  const [{ year }, ledger, invoices, jar] = await Promise.all([
+async function Report({ searchParams }: { searchParams: Promise<{ year?: string; quarter?: string }> }) {
+  const [{ year, quarter }, ledger, invoices, jar, storedReceipts] = await Promise.all([
     searchParams,
     listLedgerEntries(),
     listInvoices(),
     cookies(),
+    listReceipts(),
   ])
   const broetli = broetliEntries(invoices)
   const printen = ledger.map((entry) => ({ kind: entry.kind, sort: entry.sort, party: entry.party, amount: entry.amount }))
+  const amazonBooks = amazonFinanceBooks({ receipts: storedReceipts, invoices })
   const selected = rememberedFinanceYear(year, jar.get(FINANCE_YEAR_COOKIE)?.value)
-  const period = periodYear(selected)
-  const broetliReport = financeReport(broetli, period)
-  const printenReport = financeReport(printen, period)
+  const selectedQuarter = rememberedFinanceQuarter(quarter, jar.get(FINANCE_QUARTER_COOKIE)?.value)
+  const selectedOpen = rememberedFinanceOpen(jar.get(FINANCE_OPEN_COOKIE)?.value)
+  const period = periodFinance(selected, selectedQuarter)
+  const periodLabel = financePeriodLabel(selected, selectedQuarter)
+  const broetliReport = financeReport([...broetli, ...amazonBooks.lieferung], period)
+  const settlementExpenses = amazonSettlementExpenseBooks(storedReceipts, printen).filter((row) => financeDateInPeriod(row.sort, period))
+  const printenReport = financeReport([...printen, ...amazonBooks.printen, ...settlementExpenses], period)
   const gartenReport = financeReport(GARTEN_DATEV, period)
-  const report = combinedFinance([broetliReport, printenReport, gartenReport])
   const papers = taxPicture(selected)
-  const vorsteuer = vorsteuerFromPapers(papers.months)
-  const [storedReceipts, auszugLines, auszugFiles, auszugReplacements, amazonOrders] = await Promise.all([
-    listReceipts(),
+  const paperMonths = papers.months.filter((item) => financeDateInPeriod(`${item.month}-01`, period))
+  await restoreMissingAuszugLines()
+  const [auszugLines, auszugFiles, auszugReplacements, amazonOrders, parseCache, amazonBalances] = await Promise.all([
     listAuszugLines(),
     listAuszugFiles(),
     listAuszugReplacements(),
-    loadAmazonSpOrders(),
+    readSavedAmazonOrders(),
+    readReceiptParseCache(),
+    getAmazonBalances(),
   ])
-  const receipts = await expandBakeryReceipts(storedReceipts)
-  const auszug = matchAuszug(
-    auszugLines,
-    receipts.map((row) => ({
-      id: row.id,
-      date: row.date,
-      dateRecognized: row.dateRecognized,
-      gross: row.gross,
-      seller: row.seller,
-    })),
-  )
+  const receipts = await expandBakeryReceipts(storedReceipts, parseCache)
+  const receiptLinks = await listAuszugReceiptLinks()
+  const auszugReceipts = receipts.map((row) => ({
+    id: row.id,
+    date: row.date,
+    dateRecognized: row.dateRecognized,
+    gross: row.gross,
+    seller: row.seller,
+    fileName: row.fileName,
+    invoiceNumber: row.invoiceNumber,
+    category: row.category,
+    column: row.column,
+  }))
+  const auszug = applyManualAuszugLinks(matchAuszug(withAmazonSettlementAuszugLines(auszugLines, receipts), auszugReceipts), receiptLinks, auszugReceipts)
+  const bookedEntries = [...broetli, ...amazonBooks.lieferung, ...printen, ...amazonBooks.printen, ...settlementExpenses, ...GARTEN_DATEV]
+  const report = combinedFinance([
+    broetliReport,
+    printenReport,
+    gartenReport,
+    financeReport(matchedAuszugExpenseEntries(auszug.lines, bookedEntries, period), period),
+  ])
+  const uploadHolds = await readFinanceUploadBook()
+  const lieferungHold = restoreFinanceUpload(uploadHolds, "lieferung")
+  const gartenHold = restoreFinanceUpload(uploadHolds, "garten")
+  const printenHold = restoreFinanceUpload(uploadHolds, "printen")
+  const receiptFiles = Object.fromEntries(receipts.map((row) => [row.id, row.fileName || `${row.id}.pdf`]))
   const amazon = financeAmazonResult({
     year: selected,
+    quarter: selectedQuarter,
     orders: amazonOrders.ok ? amazonOrders.orders : [],
     lines: auszugLines,
   })
+  const receiptCategory = new Map(receipts.map((row) => [row.id, row.category]))
+  const receiptRate = new Map(receipts.map((row) => [row.id, row.rate]))
+  const taxLines: PrintenTaxLine[] = printenTaxLinesFromAmazonInvoices(
+    auszug.lines.map((line) => {
+      const receiptId = line.receiptId ? line.receiptId.split(":")[0] ?? line.receiptId : ""
+      const category = line.softwareExpense === true ? "software" : line.receiptId ? receiptCategory.get(line.receiptId) ?? receiptCategory.get(receiptId) : undefined
+      const rate = line.softwareExpense === true ? 0 : line.receiptId ? receiptRate.get(line.receiptId) ?? receiptRate.get(receiptId) : undefined
+      return {
+        ...line,
+        receiptCategory: category && isReceiptCategory(category) ? category : undefined,
+        receiptRate: isReceiptVatRate(rate) ? rate : undefined,
+      }
+    }),
+    receipts,
+  )
   return (
     <div className="flex min-w-0 max-w-full flex-col gap-6">
       <FinanceIdleLock />
-      <header data-finance-header="" className="flex flex-col gap-4">
+      <AuszugJumpArrow />
+      <header data-finance-header="" className="relative z-20 flex flex-col gap-4">
         <FinanceTabs current="bericht" />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{FINANCE_LABELS.title}</h1>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted-foreground">{FINANCE_LABELS.year}</span>
-            <FinanceYearNav year={selected} />
+            <FinanceYearNav year={selected} quarter={selectedQuarter} />
+            <span className="text-sm text-muted-foreground">Квартал</span>
+            <FinanceQuarterNav year={selected} quarter={selectedQuarter} />
           </div>
         </div>
       </header>
+      <FinanceExpand initialOpen={selectedOpen}>
       <div data-finance-amazon="">
-        <FinanceAmazonResult year={selected} result={amazon} error={amazonOrders.ok ? "" : amazonOrders.error} />
+        <FinanceAmazonLive
+          year={selected}
+          quarter={selectedQuarter}
+          periodLabel={periodLabel}
+          result={amazon}
+          error={amazonOrders.ok ? "" : amazonOrders.error}
+          cacheNote={amazonOrders.ok && amazonOrders.fromCache ? AMAZON_ORDERS_CACHE_NOTE : ""}
+          balance={<FinanceAmazonBalance balances={amazonBalances.ok ? { ...amazonBalances, nextPayoutDate: nextAmazonPayoutDate(amazonBalances.nextPayoutDate, amazonPayoutDates(auszugLines), new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Berlin" })) } : amazonBalances} />}
+          taxLines={taxLines}
+        />
       </div>
       <FinanceColumns>
-        <FinanceColumn column="lieferung" className="flex min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#fde4d8] p-3 ring-1 ring-foreground/10 lg:grid lg:grid-rows-subgrid lg:row-span-6 lg:gap-4">
+        <FinanceColumn column="lieferung" className="flex w-full min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#fde4d8] p-3 ring-1 ring-foreground/10">
           <FinanceColumnHead column="lieferung" title="Brötli" />
           <div data-finance-slot="auszug" className="h-full min-w-0">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "lieferung")} replacements={auszugReplacements.filter((row) => row.column === "lieferung")} part="upload" column="lieferung" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "lieferung")} replacements={auszugReplacements.filter((row) => row.column === "lieferung")} part="upload" column="lieferung" documents={receiptFiles} />
+          </div>
+          <div data-finance-slot="upload-hold" className="h-full min-w-0 empty:hidden">
+            <FinanceUploadHoldPanel hold={lieferungHold} rows={receipts} auszug={auszug.receipts} />
           </div>
           <div data-finance-slot="receipts" className="h-full min-w-0">
-            <ReceiptInbox year={selected} datev={vorsteuer.amount} datevKnown={vorsteuer.known} rows={receipts} auszug={auszug.receipts} scope="lieferung" />
+            <ReceiptInbox year={selected} period={period} rows={receipts} auszug={auszug.receipts} scope="lieferung" holdActive={lieferungHold != null} />
           </div>
           <div data-finance-slot="table" className="h-full min-w-0 empty:hidden lg:block">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "lieferung")} replacements={auszugReplacements.filter((row) => row.column === "lieferung")} part="table" column="lieferung" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "lieferung")} replacements={auszugReplacements.filter((row) => row.column === "lieferung")} part="table" column="lieferung" documents={receiptFiles} />
           </div>
           <div data-finance-slot="tax" className="hidden lg:block" />
           <div data-finance-slot="books" className="h-full min-w-0">
             <Books title={FINANCE_LABELS.broetli} report={broetliReport} />
           </div>
         </FinanceColumn>
-        <FinanceColumn column="garten" className="flex min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#e4f0df] p-3 ring-1 ring-foreground/10 lg:grid lg:grid-rows-subgrid lg:row-span-6 lg:gap-4">
+        <FinanceColumn column="garten" className="flex w-full min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#e4f0df] p-3 ring-1 ring-foreground/10">
           <FinanceColumnHead column="garten" title="Gartenarbeit" />
           <div data-finance-slot="auszug" className="h-full min-w-0">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "garten")} replacements={auszugReplacements.filter((row) => row.column === "garten")} part="upload" column="garten" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "garten")} replacements={auszugReplacements.filter((row) => row.column === "garten")} part="upload" column="garten" documents={receiptFiles} />
+          </div>
+          <div data-finance-slot="upload-hold" className="h-full min-w-0 empty:hidden">
+            <FinanceUploadHoldPanel hold={gartenHold} rows={receipts} auszug={auszug.receipts} />
           </div>
           <div data-finance-slot="receipts" className="h-full min-w-0">
-            <ReceiptInbox year={selected} datev={0} datevKnown={false} rows={receipts} auszug={auszug.receipts} scope="garten" />
+            <ReceiptInbox year={selected} period={period} rows={receipts} auszug={auszug.receipts} scope="garten" holdActive={gartenHold != null} />
           </div>
           <div data-finance-slot="table" className="h-full min-w-0 empty:hidden lg:block">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "garten")} replacements={auszugReplacements.filter((row) => row.column === "garten")} part="table" column="garten" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "garten")} replacements={auszugReplacements.filter((row) => row.column === "garten")} part="table" column="garten" documents={receiptFiles} />
           </div>
           <div data-finance-slot="tax">
-            <GartenTax year={selected} lines={auszug.lines} />
+            <GartenTax year={selected} period={period} lines={auszug.lines} />
           </div>
           <div data-finance-slot="books" className="h-full min-w-0">
             <Books title={FINANCE_LABELS.garten} report={gartenReport} />
           </div>
         </FinanceColumn>
-        <FinanceColumn column="printen" className="flex min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#f3e6d4] p-3 ring-1 ring-foreground/10 lg:grid lg:grid-rows-subgrid lg:row-span-6 lg:gap-4">
+        <FinanceColumn column="printen" className="flex w-full min-w-0 max-w-full flex-col gap-4 rounded-xl bg-[#f3e6d4] p-3 ring-1 ring-foreground/10">
           <FinanceColumnHead column="printen" title="Brötli Printen" />
           <div data-finance-slot="auszug" className="h-full min-w-0">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "printen")} replacements={auszugReplacements.filter((row) => row.column === "printen")} part="upload" column="printen" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "printen")} replacements={auszugReplacements.filter((row) => row.column === "printen")} part="upload" column="printen" documents={receiptFiles} />
+          </div>
+          <div data-finance-slot="upload-hold" className="h-full min-w-0 empty:hidden">
+            <FinanceUploadHoldPanel hold={printenHold} rows={receipts} auszug={auszug.receipts} />
           </div>
           <div data-finance-slot="receipts" className="h-full min-w-0">
-            <ReceiptInbox year={selected} datev={0} datevKnown={false} rows={receipts} auszug={auszug.receipts} scope="printen" />
+            <ReceiptInbox year={selected} period={period} rows={receipts} auszug={auszug.receipts} scope="printen" holdActive={printenHold != null} />
           </div>
           <div data-finance-slot="table" className="h-full min-w-0 empty:hidden lg:block">
-            <AuszugInbox year={selected} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "printen")} replacements={auszugReplacements.filter((row) => row.column === "printen")} part="table" column="printen" />
+            <AuszugInbox year={selected} period={period} lines={auszug.lines} files={auszugFiles.filter((file) => file.column === "printen")} replacements={auszugReplacements.filter((row) => row.column === "printen")} part="table" column="printen" documents={receiptFiles} />
           </div>
           <div data-finance-slot="tax" className="hidden lg:block" />
           <div data-finance-slot="books" className="h-full min-w-0">
@@ -161,6 +234,7 @@ async function Report({ searchParams }: { searchParams: Promise<{ year?: string 
           </div>
         </FinanceColumn>
       </FinanceColumns>
+      </FinanceExpand>
       <details data-finance-summary="" className="rounded-xl bg-card p-4 ring-1 ring-foreground/10">
         <summary className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <span className="font-semibold">{FINANCE_LABELS.total}</span>
@@ -170,16 +244,16 @@ async function Report({ searchParams }: { searchParams: Promise<{ year?: string 
         </summary>
         <div className="mt-4 flex flex-col gap-4">
           <Books title={FINANCE_LABELS.total} report={report} tax />
-          <BankSplit year={selected} lines={auszug.lines} />
+          <BankSplit year={selected} period={period} lines={auszug.lines} />
         </div>
       </details>
-      <Papers year={selected} months={papers.months} notices={papers.notices} />
+      <Papers year={selected} months={paperMonths} notices={papers.notices} />
     </div>
   )
 }
 
-function BankSplit({ year, lines }: { year: number; lines: Array<{ date: string; signed: number; private?: boolean; investment?: boolean; counterparty?: string; purpose?: string; column?: "lieferung" | "garten" | "printen"; bank?: "commerzbank" | "paypal" | "first" | "revolut" }> }) {
-  const rows = bankBreakdown(lines, year)
+function BankSplit({ year, period, lines }: { year: number; period: { from: string; to: string }; lines: Array<{ date: string; signed: number; private?: boolean; investment?: boolean; counterparty?: string; purpose?: string; column?: "lieferung" | "garten" | "printen"; bank?: "commerzbank" | "paypal" | "first" | "revolut" }> }) {
+  const rows = bankBreakdown(lines, year, period)
   return (
     <section data-finance-banks="" className="overflow-x-auto rounded-xl bg-card p-4 ring-1 ring-foreground/10">
       <h2 className="pb-2 text-sm font-semibold">Банки</h2>
@@ -196,7 +270,7 @@ function BankSplit({ year, lines }: { year: number; lines: Array<{ date: string;
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.bank} className="border-t">
+            <tr key={row.bank} data-auszug-bank={auszugBankTone({ bank: row.bank })} className="border-t">
               <td className="py-2 pr-3">{row.label}</td>
               <td className="py-2 pr-3">{row.columnLabel}</td>
               <td className="py-2 pr-3 text-right tabular-nums">{formatPrice(row.inflow)}</td>
@@ -211,8 +285,8 @@ function BankSplit({ year, lines }: { year: number; lines: Array<{ date: string;
   )
 }
 
-function GartenTax({ year, lines }: { year: number; lines: Array<{ date: string; signed: number; private?: boolean; investment?: boolean; column?: "lieferung" | "garten" | "printen" }> }) {
-  const business = gartenTaxLines(lines, year)
+function GartenTax({ year, period, lines }: { year: number; period: { from: string; to: string }; lines: Array<{ date: string; signed: number; private?: boolean; investment?: boolean; column?: "lieferung" | "garten" | "printen" }> }) {
+  const business = gartenTaxLines(lines, year, period)
   const outflow = business.filter((line) => line.signed < 0).reduce((sum, line) => sum + Math.abs(line.signed), 0)
   const inflow = business.filter((line) => line.signed > 0 && line.investment !== true).reduce((sum, line) => sum + line.signed, 0)
   return (

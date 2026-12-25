@@ -9,12 +9,18 @@ import { DRIVER_MAP_RECENTER } from "@/lib/driver-map-recenter"
 import { osrmDrivingRoutes } from "@/lib/osrm"
 import { rankRoutesByDistance } from "@/lib/route-choice"
 import { driverHeading, keepRoadLine, mapRotation } from "@/lib/route-line"
+import { DriverFaviconSpin } from "@/components/driver-favicon-spin"
 
 const StopRouteMap = dynamic(
   () => import("@/components/route-map").then((mod) => mod.RouteMap),
   {
     ssr: false,
-    loading: () => <div className="h-full rounded-lg border bg-card" />,
+    loading: () => (
+      <>
+        <DriverFaviconSpin />
+        <div className="h-full rounded-lg border bg-card" />
+      </>
+    ),
   },
 )
 
@@ -37,7 +43,12 @@ export function DriverStopMap({
   const [heading, setHeading] = useState<number | null>(null)
   const [road, setRoad] = useState<{ key: string; line: Array<[number, number]> } | null>(null)
   const previous = useRef<[number, number] | null>(null)
+  const [tilesReady, setTilesReady] = useState(false)
   const { t } = useDriverPhrase()
+
+  useEffect(() => {
+    setTilesReady(false)
+  }, [stopId])
 
   useEffect(() => {
     if (!navigator.geolocation) return
@@ -111,7 +122,13 @@ export function DriverStopMap({
   if (latitude == null || longitude == null) return null
 
   return (
-    <div data-driver-stop-map="" data-map-heading="heading" className="relative h-full overflow-hidden rounded-lg">
+    <div
+      data-driver-stop-map=""
+      data-map-heading="heading"
+      data-map-tiles-ready={tilesReady ? "true" : "false"}
+      className="relative h-full overflow-hidden rounded-lg"
+    >
+      {tilesReady ? null : <DriverFaviconSpin />}
       <StopRouteMap
         points={points}
         path={path}
@@ -121,12 +138,13 @@ export function DriverStopMap({
         lineColor="#1d4ed8"
         rotation={rotation}
         follow={here}
+        onTilesReady={() => setTilesReady(true)}
       />
-      <div className="pointer-events-none absolute inset-0 z-[600] flex items-center justify-center">
+      <div className="pointer-events-none absolute inset-0 z-[600]">
         <button
           type="button"
           data-map-recenter=""
-          className="pointer-events-auto absolute left-1/2 top-1/2 min-h-11 -translate-x-1/2 -translate-y-1/2 rounded-md bg-white px-3 py-2 text-sm font-semibold text-neutral-950 shadow"
+          className="pointer-events-auto absolute left-2 bottom-2 min-h-11 rounded-md bg-white px-3 py-2 text-sm font-semibold text-neutral-950 shadow"
           onClick={() => window.dispatchEvent(new Event(DRIVER_MAP_RECENTER))}
         >
           {t("mapRecenter")}

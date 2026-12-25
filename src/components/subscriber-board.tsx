@@ -28,7 +28,7 @@ import type { ClosureDay } from "@/lib/closure-mark"
 import { formatDeliveryDay, formatDeliverySchedule } from "@/lib/delivery-date"
 import { describeProduct } from "@/lib/product-article"
 import { isImportedShopifyClient } from "@/lib/shopify-clients"
-import type { Subscriber } from "@/lib/subscriber-types"
+import type { Subscriber, SubscriberSegment } from "@/lib/subscriber-types"
 
 function clientKey(name: string) {
   return name.trim().toLocaleLowerCase("ru")
@@ -104,12 +104,14 @@ export function SubscriberBoard({
   blocked = [],
   pauseMin,
   pauseMax,
+  segment = "b2c",
 }: {
   subscribers: Subscriber[]
   closures?: ClosureDay[]
   blocked?: string[]
   pauseMin: string
   pauseMax: string
+  segment?: SubscriberSegment
 }) {
   const formRef = useRef<HTMLDivElement>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -177,6 +179,7 @@ export function SubscriberBoard({
           blocked={blocked}
           pauseMin={pauseMin}
           pauseMax={pauseMax}
+          segment={segment}
           onCancel={() => setEditingId(null)}
           onSaved={() => setEditingId(null)}
         />
