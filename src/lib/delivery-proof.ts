@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 import { driverPreview, previewName } from "./data-scope.ts"
 import { deliveryProofClientKey, deliveryProofFile, deliveryProofSrc } from "./delivery-proof-key.ts"
 import { localDataDir, localDataPath } from "./local-data-dir.ts"
+import { mapLimited } from "./shared-load.ts"
 
 export { deliveryProofClientKey, deliveryProofFile, deliveryProofSrc }
 
@@ -36,15 +37,21 @@ export async function storeDeliveryProof(day: string, stopId: string, bytes: Uin
 }
 
 export async function listDeliveryProofs(stopIds: string[]) {
-  const index = await readIndex()
   const found: Record<string, DeliveryProof> = {}
-  for (const stopId of stopIds) {
+  const wanted = stopIds.flatMap((stopId) => {
     const clientKey = deliveryProofClientKey(stopId)
+    const file = deliveryProofFile(stopId)
     const src = deliveryProofSrc(stopId)
-    if (!clientKey || !src) continue
+    return clientKey && file && src ? [{ stopId, clientKey, file, src }] : []
+  })
+  if (wanted.length === 0) return found
+  const [index, present] = await Promise.all([
+    readIndex(),
+    storedProofFiles([...new Set(wanted.map((stop) => stop.file))]),
+  ])
+  for (const { stopId, clientKey, file, src } of wanted) {
+    if (!present.has(file)) continue
     const row = index[clientKey]
-    const bytes = row ? await readDeliveryProof(stopId) : await readDeliveryProof(stopId)
-    if (!bytes) continue
     found[stopId] = {
       clientKey,
       day: row?.day ?? "",
@@ -53,6 +60,49 @@ export async function listDeliveryProofs(stopIds: string[]) {
     }
   }
   return found
+}
+
+async function storedProofFiles(files: string[]) {
+  const local = new Set(await readdir(LOCAL_DIR).catch(() => [] as string[]))
+  const present = new Set(files.filter((file) => local.has(file)))
+  const rest = files.filter((file) => !present.has(file))
+  if (rest.length === 0 || !storage()) return present
+  const remote = await listRemote()
+  if (remote) {
+    for (const file of rest) {
+      if (remote.has(file) || remote.has(previewName(file))) present.add(file)
+    }
+    return present
+  }
+  const checked = await mapLimited(rest, 8, async (file) => ((await readRemote(file)) ? file : null))
+  for (const file of checked) if (file) present.add(file)
+  return present
+}
+
+async function listRemote() {
+  const cfg = storage()
+  if (!cfg || !(await ensureBucket(cfg.url, cfg.key))) return null
+  const names = new Set<string>()
+  const limit = 1000
+  try {
+    for (let offset = 0; ; offset += limit) {
+      const response = await fetch(`${cfg.url}/storage/v1/object/list/${BUCKET}`, {
+        method: "POST",
+        headers: storageHeaders(cfg.key, "application/json"),
+        body: JSON.stringify({ prefix: "", limit, offset, sortBy: { column: "name", order: "asc" } }),
+        cache: "no-store",
+      })
+      if (!response.ok) return null
+      const rows = (await response.json()) as unknown
+      if (!Array.isArray(rows)) return null
+      for (const row of rows as Array<{ name?: unknown }>) {
+        if (typeof row?.name === "string") names.add(row.name)
+      }
+      if (rows.length < limit) return names
+    }
+  } catch {
+    return null
+  }
 }
 
 export async function readDeliveryProof(stopId: string) {

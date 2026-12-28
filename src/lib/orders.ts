@@ -3,6 +3,7 @@ import { connection } from "next/server"
 
 import { listDeliveryTimes } from "@/lib/delivery-log"
 import { ordersCacheFresh, shopifySyncDue } from "@/lib/orders-cache"
+import { sharedState } from "@/lib/shared-load"
 import type { Order, OrderStatus } from "@/lib/mock-orders"
 import { notifyNewOrders } from "@/lib/slack"
 import {
@@ -198,14 +199,22 @@ export async function listShopifyOrdersSince(sinceIso: string) {
   })
 }
 
-let shopifySync: Promise<void> | null = null
-let shopifySyncedAt: number | null = null
-let ordersCache: { at: number; orders: Order[] } | null = null
-let ordersLoad: Promise<Order[]> | null = null
+const ordersState = sharedState("stored-orders", () => ({
+  shopifySync: null as Promise<void> | null,
+  shopifySyncedAt: null as number | null,
+  ordersCache: null as { at: number; orders: Order[] } | null,
+  ordersLoad: null as Promise<Order[]> | null,
+  loadAwaitingSync: false,
+}))
 
 export function clearStoredOrdersCache() {
-  ordersCache = null
-  ordersLoad = null
+  ordersState.ordersCache = null
+  ordersState.ordersLoad = null
+}
+
+function forgetOrdersAfterImport() {
+  if (ordersState.loadAwaitingSync) ordersState.ordersCache = null
+  else clearStoredOrdersCache()
 }
 
 async function runtimeNow() {
@@ -220,19 +229,19 @@ async function runtimeNow() {
 
 async function syncNewShopifyOrders() {
   const now = await runtimeNow()
-  if (!shopifySync && !shopifySyncDue(shopifySyncedAt, now)) return
-  if (!shopifySync) {
-    shopifySync = (async () => {
+  if (!ordersState.shopifySync && !shopifySyncDue(ordersState.shopifySyncedAt, now)) return
+  if (!ordersState.shopifySync) {
+    ordersState.shopifySync = (async () => {
       try {
         const result = await importShopifyOrders()
         if (!result.ok) console.error("[shopify sync]", result.error)
-        else shopifySyncedAt = await runtimeNow()
+        else ordersState.shopifySyncedAt = await runtimeNow()
       } finally {
-        shopifySync = null
+        ordersState.shopifySync = null
       }
     })()
   }
-  return shopifySync
+  return ordersState.shopifySync
 }
 
 export async function listPlannableOrders(): Promise<PlannableOrder[]> {
@@ -290,22 +299,30 @@ export async function listOrdersByIds(ids: string[]): Promise<PlannableOrder[]> 
 
 export async function listStoredOrders(): Promise<Order[]> {
   const now = await runtimeNow()
-  if (ordersCache && ordersCacheFresh(ordersCache.at, now)) return ordersCache.orders
-  if (!ordersLoad) {
-    ordersLoad = loadStoredOrders()
+  const cached = ordersState.ordersCache
+  if (cached && ordersCacheFresh(cached.at, now)) return cached.orders
+  if (!ordersState.ordersLoad) {
+    const load: Promise<Order[]> = loadStoredOrders()
       .then(async (orders) => {
-        ordersCache = { at: await runtimeNow(), orders }
+        const at = await runtimeNow()
+        if (ordersState.ordersLoad === load) ordersState.ordersCache = { at, orders }
         return orders
       })
       .finally(() => {
-        ordersLoad = null
+        if (ordersState.ordersLoad === load) ordersState.ordersLoad = null
       })
+    ordersState.ordersLoad = load
   }
-  return ordersLoad
+  return ordersState.ordersLoad
 }
 
 async function loadStoredOrders(): Promise<Order[]> {
-  await syncNewShopifyOrders()
+  ordersState.loadAwaitingSync = true
+  try {
+    await syncNewShopifyOrders()
+  } finally {
+    ordersState.loadAwaitingSync = false
+  }
   const supabase = createOrdersClient()
   const { data, error } = await supabase
     .from("orders")
@@ -514,7 +531,7 @@ export async function importShopifyOrders(): Promise<ImportOrdersResult> {
     const { error: insertError } = await supabase.from("orders").insert(fresh.map(toInsert))
 
     if (!insertError) {
-      clearStoredOrdersCache()
+      forgetOrdersAfterImport()
       return finishImport(fresh, fresh.length, skipped)
     }
 
@@ -547,7 +564,7 @@ export async function importShopifyOrders(): Promise<ImportOrdersResult> {
       }
     }
 
-    if (saved.length > 0) clearStoredOrdersCache()
+    if (saved.length > 0) forgetOrdersAfterImport()
     return finishImport(saved, saved.length, duplicates)
   } catch (error) {
     return {

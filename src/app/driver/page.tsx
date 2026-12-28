@@ -92,9 +92,12 @@ async function DriverToday({
       readBasketCharge(day),
     ])
     visible.stops = stops
-    const proofs = await listDeliveryProofs(stops.map((stop) => stop.id))
     const workedDays = [...Object.keys(pay.days), ...Object.keys(pay.starts)]
     const bonusesOpen = driverBonusesOpen(availability, workedDays, today)
+    const [proofs, history] = await Promise.all([
+      listDeliveryProofs(stops.map((stop) => stop.id)),
+      dayHistory(today, day, stops, pay, basketCharge, bonusesOpen),
+    ])
     const dayPay = driverDayPay(pay, day, bonusesOpen)
     const editableBasket = day === addDays(today, 1)
     let basketItems: BasketProduct[] = []
@@ -121,7 +124,7 @@ async function DriverToday({
           untilAt={pay.starts[day]?.until ?? null}
           bonuses={dayPay.bonuses}
           points={dayPay.points}
-          history={await dayHistory(today, day, visible.stops, pay, basketCharge, bonusesOpen)}
+          history={history}
         />
         <DriverDays
           today={today}
@@ -310,10 +313,14 @@ function stopDone(stop: DriverStop) {
 
 async function printenToCollect(day: string) {
   try {
-    const names = await readPrintenNames()
-    const stock = applyPrintenNames(ledgerStock(await listLedgerEntries()), names)
-    const visible = omitHiddenPrinten(stock, await readHiddenPrinten())
-    const order = await readPrintenDayOrder(day)
+    const [names, entries, hidden, order] = await Promise.all([
+      readPrintenNames(),
+      listLedgerEntries(),
+      readHiddenPrinten(),
+      readPrintenDayOrder(day),
+    ])
+    const stock = applyPrintenNames(ledgerStock(entries), names)
+    const visible = omitHiddenPrinten(stock, hidden)
     const ordered = order?.lines.map((line) => ({ ...line, item: printenDisplayName(line.party, line.item, names) }))
     const lines = ordered ? printenOrderLines(stock, ordered) : printenPickup(visible)
     return printenBakeryPieces(lines)

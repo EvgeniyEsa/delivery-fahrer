@@ -28,9 +28,9 @@ describe("driver page stays open after a cache change", () => {
     assert.doesNotMatch(layout, /location\.reload/)
   })
 
-  it("refreshes tour data on the open page instead of reloading after the controller changes", () => {
-    assert.match(keep, /controllerchange/)
-    assert.match(keep, /router\.refresh/)
+  it("leaves the open page alone after the controller changes", () => {
+    assert.doesNotMatch(keep, /controllerchange/)
+    assert.doesNotMatch(keep, /router\.refresh/)
     assert.doesNotMatch(keep, /location\.reload/)
     assert.doesNotMatch(sync, /location\.reload/)
     assert.doesNotMatch(sync, /driver-sw-reload/)

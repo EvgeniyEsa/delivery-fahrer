@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { rm } from "node:fs/promises"
-import { describe, it } from "node:test"
+import { mkdir, rm, writeFile } from "node:fs/promises"
+import { afterEach, beforeEach, describe, it } from "node:test"
 
 import { localDataPath } from "./local-data-dir.ts"
 import {
@@ -84,5 +84,87 @@ describe("delivery proof photo", () => {
     assert.doesNotMatch(confirm, /delivery-proof|DeliveryProof|saveDeliveryProof/)
     assert.doesNotMatch(log, /delivery-proof|photo/)
     assert.match(tour, /delivery-proofs/)
+  })
+})
+
+const original = globalThis.fetch
+const dir = localDataPath("delivery-proofs")
+
+function fakeStorage(names: string[], options: { listFails?: boolean; index?: object } = {}) {
+  const calls: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(url)
+    if (url.endsWith("/storage/v1/bucket")) return new Response("{}", { status: 200 })
+    if (url.includes("/object/list/")) {
+      if (options.listFails) return new Response("no", { status: 500 })
+      const body = JSON.parse(String(init?.body)) as { limit: number; offset: number }
+      return Response.json(names.slice(body.offset, body.offset + body.limit).map((name) => ({ name })))
+    }
+    const name = url.split("/").pop() ?? ""
+    if (name === "index.json") return options.index ? Response.json(options.index) : new Response("", { status: 404 })
+    return names.includes(name) ? new Response(new Uint8Array([1])) : new Response("", { status: 404 })
+  }) as typeof fetch
+  return calls
+}
+
+describe("delivery proof list", () => {
+  beforeEach(async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://storage.test"
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "key"
+    await rm(dir, { recursive: true, force: true })
+  })
+  afterEach(async () => {
+    globalThis.fetch = original
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY
+    delete process.env.DRIVER_PREVIEW
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  it("finds B2B, B2C and bakery photos with one listing and no image downloads", async () => {
+    const calls = fakeStorage(["sub_hotel.jpg", "order-88.jpg", "pick_moss_2026-12-28.jpg", "index.json"], {
+      index: { "sub:hotel": { day: "2026-12-20", takenAt: "t", file: "sub_hotel.jpg" } },
+    })
+    const stops = ["sub:hotel:2026-12-28", "order-88", "pick:moss:2026-12-28", "order-99", "../bad"]
+    const found = await listDeliveryProofs(stops)
+    assert.deepEqual(Object.keys(found), stops.slice(0, 3))
+    assert.equal(found["sub:hotel:2026-12-28"]?.day, "2026-12-20")
+    assert.equal(found["order-88"]?.day, "")
+    assert.equal(calls.filter((url) => url.includes("/object/list/")).length, 1)
+    assert.equal(calls.some((url) => url.endsWith(".jpg")), false)
+  })
+
+  it("does not show an indexed photo whose file is gone", async () => {
+    fakeStorage(["index.json"], { index: { "order-1": { day: "2026-12-20", takenAt: "t", file: "order-1.jpg" } } })
+    assert.deepEqual(await listDeliveryProofs(["order-1"]), {})
+  })
+
+  it("reads every page of a long listing", async () => {
+    const names = Array.from({ length: 1000 }, (_, index) => `a${index}.jpg`).concat("order-7.jpg")
+    fakeStorage(names)
+    assert.ok((await listDeliveryProofs(["order-7"]))["order-7"])
+  })
+
+  it("falls back to checking files when the listing fails", async () => {
+    fakeStorage(["order-5.jpg"], { listFails: true })
+    assert.deepEqual(Object.keys(await listDeliveryProofs(["order-5", "order-6"])), ["order-5"])
+  })
+
+  it("sees preview photos and makes no request for an empty or invalid list", async () => {
+    process.env.DRIVER_PREVIEW = "1"
+    const calls = fakeStorage(["order-3-preview.jpg"])
+    assert.deepEqual(await listDeliveryProofs([]), {})
+    assert.deepEqual(await listDeliveryProofs([""]), {})
+    assert.equal(calls.length, 0)
+    assert.ok((await listDeliveryProofs(["order-3"]))["order-3"])
+  })
+
+  it("uses photos kept on this machine without listing storage", async () => {
+    await mkdir(dir, { recursive: true })
+    await writeFile(`${dir}/order-2.jpg`, new Uint8Array([1]))
+    const calls = fakeStorage([])
+    assert.ok((await listDeliveryProofs(["order-2"]))["order-2"])
+    assert.equal(calls.some((url) => url.includes("/object/list/")), false)
   })
 })

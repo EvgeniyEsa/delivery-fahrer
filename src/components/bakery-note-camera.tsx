@@ -3,7 +3,8 @@
 import { Camera } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 
-import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
+import { saveBakeryNote } from "@/app/driver/actions"
+import { saveStopDelivered } from "@/lib/tour-delivery-send"
 import { enqueueNoteUpload, sendStagedNote } from "@/lib/bakery-note-send"
 import { useBakeryPhotographed, useBakeryPickupReady, useOpenUnpackedStop } from "@/components/collected-goods"
 import { paintLocalDelivery } from "@/components/confirm-stop-button"

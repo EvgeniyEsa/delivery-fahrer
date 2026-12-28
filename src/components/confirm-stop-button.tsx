@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { createPortal } from "react-dom"
 
-import { notifyDeliveredCustomer, saveStopDelivered } from "@/app/driver/actions"
+import { notifyDeliveredCustomer } from "@/app/driver/actions"
+import { saveStopDelivered } from "@/lib/tour-delivery-send"
 import { goButtonClass } from "@/components/map-go"
 import { revealStop } from "@/components/stable-details"
 import { buttonVariants } from "@/components/ui/button"

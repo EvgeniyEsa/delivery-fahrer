@@ -59,7 +59,15 @@ export async function rememberFuelShot(day: string, blob: Blob) {
   db.close()
 }
 
-export async function flushSettledDays() {
+let settleChain: Promise<unknown> = Promise.resolve()
+
+export function flushSettledDays() {
+  const run = settleChain.then(sendSettledDays, sendSettledDays)
+  settleChain = run.catch(() => {})
+  return run
+}
+
+async function sendSettledDays() {
   let left = await flushFuelShots()
   left += await flushMeterShots()
   const pending = readPending()
