@@ -8,7 +8,7 @@ import { ledgerStock, listLedgerEntries } from "@/lib/printen-ledger"
 import { applyPrintenNames, printenDisplayName, readPrintenNames } from "@/lib/printen-names"
 import { printenLinesKnownAt, readPrintenDayOrder } from "@/lib/printen-day-orders"
 import { printenBakeryDelta } from "@/lib/printen-pickup"
-import { combineDayOrderLetter, dayMailTargets } from "@/lib/bakery-day-mail"
+import { bakeryDayOrderLetter } from "@/lib/bakery-day-mail"
 import { bakeryMailLinesForLetter } from "@/lib/bakery-mail-lines"
 import {
   kockartzNachbestellungLines,
@@ -219,30 +219,31 @@ export async function runDueBakeryMails(now = new Date()) {
       }
       const ready = pending.filter((item) => !item.emailSettled && !item.emailWaiting && item.email)
       const attemptedAt = new Date().toISOString()
-      let sent: { ok: true } | { ok: false; error: string } | null = null
-      if (ready.length > 0) {
-        const letter = combineDayOrderLetter(
-          ready.map((item) => ({ bakery: item.bakery, sections: item.filled })),
+      const results = new Map<DriverBakery, { ok: true } | { ok: false; error: string }>()
+      for (const item of ready) {
+        const letter = bakeryDayOrderLetter(
+          { bakery: item.bakery, sections: item.filled, email: item.email },
           sendDay,
           addDays(sendDay, 1),
         )
-        const targets = preview ? { to: preview, bcc: [] as string[] } : dayMailTargets(ready.map((item) => item.email))
-        if (targets) {
-          const subject = preview ? `Test: ${letter.subject}` : letter.subject
-          sent = await deliverBakeryLetter(
-            targets.to,
-            subject,
-            letter.text,
-            letter.html,
-            targets.bcc.length > 0 ? { bcc: targets.bcc } : undefined,
-          )
-          if (!sent.ok) {
-            console.error("[bakery mail] send", sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
-          }
+        if (!letter) continue
+        const targets = preview ? { to: preview, bcc: [] as string[] } : letter
+        const subject = preview ? `Test: ${letter.subject}` : letter.subject
+        const sent = await deliverBakeryLetter(
+          targets.to,
+          subject,
+          letter.text,
+          letter.html,
+          targets.bcc.length > 0 ? { bcc: targets.bcc } : undefined,
+        )
+        results.set(item.bakery, sent)
+        if (!sent.ok) {
+          console.error("[bakery mail] send", sent.error.replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]").slice(0, 240))
         }
       }
       for (const item of pending) {
         const included = ready.includes(item)
+        const sent = results.get(item.bakery) ?? null
         const run = {
           day: sendDay,
           bakery: item.bakery,
