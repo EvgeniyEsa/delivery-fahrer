@@ -2,42 +2,59 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { describe, it } from "node:test"
 
-import { combineDayOrderLetter, dayMailTargets } from "./bakery-day-mail.ts"
+import { bakeryDayOrderLetter, dayMailTargets } from "./bakery-day-mail.ts"
 import { BAKERY_SENT_MAILBOX, sendBakeryLetter } from "./bakery-sent.ts"
 import { MAILBOX_USERS, mailboxAddress } from "./mailbox.ts"
 
 describe("daytime bakery mail", () => {
-  it("builds one letter for every bakery that has an order", () => {
-    const letter = combineDayOrderLetter(
-      [
-        {
-          bakery: "Heidbüchel",
-          sections: [{ day: "2026-12-20", lines: [{ name: "Brötchen", quantity: 10 }] }],
-        },
-        {
-          bakery: "Kockartz",
-          sections: [{ day: "2026-12-20", lines: [{ name: "Croissant", quantity: 4 }] }],
-        },
-      ],
-      "2026-12-19",
-      "2026-12-20",
-    )
-    assert.equal(letter.subject, "Bestellung für morgen 20.12.2026")
-    assert.match(letter.text, /Heidbüchel/)
-    assert.match(letter.text, /Kockartz/)
-    assert.match(letter.text, /Brötchen\t10/)
-    assert.match(letter.text, /Croissant\t4/)
-    assert.equal(letter.text.split("Guten Tag,").length, 2)
+  it("gives each bakery its own letter with only its own products", () => {
+    const orders = [
+      {
+        bakery: "Heidbüchel",
+        email: "heidbuechel@example.de",
+        sections: [{ day: "2026-12-28", lines: [{ name: "Brötchen", quantity: 10 }] }],
+      },
+      {
+        bakery: "Kockartz",
+        email: "kockartz@example.de",
+        sections: [{ day: "2026-12-28", lines: [{ name: "Croissant", quantity: 4 }] }],
+      },
+      {
+        bakery: "Moss",
+        email: "moss@example.de",
+        sections: [
+          { day: "2027-01-02", lines: [{ name: "Roggenbrot", quantity: 2 }] },
+          { day: "2027-01-03", lines: [{ name: "Dinkelbrot", quantity: 3 }] },
+        ],
+      },
+    ]
+    for (const order of orders) {
+      const letter = bakeryDayOrderLetter(order, "2026-12-27", "2026-12-28")
+      assert.ok(letter)
+      assert.equal(letter.bakery, order.bakery)
+      assert.equal(letter.subject, "Bestellung für morgen 28.12.2026")
+      assert.equal(letter.to, "bestellungen@broetli.com")
+      assert.deepEqual(letter.bcc, [order.email])
+      assert.equal(letter.text.split("Guten Tag,").length, 2)
+      for (const section of order.sections) {
+        for (const line of section.lines) {
+          assert.ok(letter.text.includes(`${line.name}\t${line.quantity}`))
+          assert.ok(letter.html.includes(line.name))
+        }
+      }
+      for (const other of orders.filter((row) => row !== order)) {
+        for (const body of [letter.text, letter.html]) {
+          assert.equal(body.includes(other.bakery), false)
+          for (const line of other.sections.flatMap((section) => section.lines)) {
+            assert.equal(body.includes(line.name), false)
+          }
+        }
+      }
+    }
   })
 
-  it("sends that daytime order as one email to the bakeries", () => {
-    assert.deepEqual(
-      dayMailTargets(["service@baecker-heidbuechel.de", "yvette@kockartz.be", ""]),
-      {
-        to: "bestellungen@broetli.com",
-        bcc: ["service@baecker-heidbuechel.de", "yvette@kockartz.be"],
-      },
-    )
+  it("builds no letter for a bakery without an email", () => {
+    assert.equal(bakeryDayOrderLetter({ bakery: "Moss", email: " ", sections: [] }, "2026-12-27", "2026-12-28"), null)
     assert.deepEqual(dayMailTargets(["", ""]), null)
   })
 
@@ -69,10 +86,13 @@ describe("daytime bakery mail", () => {
     ])
   })
 
-  it("sends the daytime bakery order once from the mail loop", () => {
+  it("sends a separate daytime order per bakery from the mail loop", () => {
     const mail = readFileSync(new URL("./bakery-order-mail.ts", import.meta.url), "utf8")
-    assert.match(mail, /combineDayOrderLetter/)
-    assert.match(mail, /dayMailTargets/)
+    assert.match(mail, /for \(const item of ready\)/)
+    assert.match(mail, /bakeryDayOrderLetter\(\s*\{ bakery: item\.bakery, sections: item\.filled, email: item\.email \}/)
+    assert.match(mail, /results\.set\(item\.bakery, sent\)/)
+    assert.match(mail, /results\.get\(item\.bakery\)/)
+    assert.doesNotMatch(mail, /combineDayOrderLetter|dayMailTargets/)
     assert.equal(mail.includes("await deliverBakeryLetter(email, subject, letter.text, letter.html)"), false)
   })
 })

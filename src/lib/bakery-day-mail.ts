@@ -36,6 +36,13 @@ ${bakeryOrderTableHtml(section.lines)}`,
   }
 }
 
+export function bakeryDayOrderLetter(part: DayBakery & { email: string }, orderDay: string, subjectDay: string) {
+  const targets = dayMailTargets([part.email])
+  if (!targets) return null
+  const letter = combineDayOrderLetter([{ bakery: part.bakery, sections: part.sections }], orderDay, subjectDay)
+  return { bakery: part.bakery, ...letter, ...targets }
+}
+
 export function dayMailTargets(emails: string[]) {
   const bcc = [...new Set(emails.map((item) => item.trim()).filter(Boolean))]
   if (bcc.length === 0) return null
