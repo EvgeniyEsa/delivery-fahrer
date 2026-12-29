@@ -24,11 +24,17 @@ export function OfficeLoginForm({
   login,
   hasFingerprint,
   qr,
+  afterLogin = "/dashboard",
+  fingerprintHref = "/office/fingerprint",
+  forgotHref = "/office/forgot",
 }: {
   hasPassword: boolean
   login: string
   hasFingerprint: boolean
   qr: string
+  afterLogin?: string
+  fingerprintHref?: string
+  forgotHref?: string
 }) {
   const [error, action, pending] = useActionState(loginOfficeWithPassword, null)
   const [fingerprintError, setFingerprintError] = useState("")
@@ -38,10 +44,10 @@ export function OfficeLoginForm({
   const warned = error === OFFICE_LOGIN_WARN
 
   useEffect(() => {
-    if (error === "signed-in") window.location.assign("/dashboard")
-    if (error === "add-fingerprint") window.location.assign("/office/fingerprint")
+    if (error === "signed-in") window.location.assign(afterLogin)
+    if (error === "add-fingerprint") window.location.assign(fingerprintHref)
     if (error === OFFICE_LOGIN_WARN) setWarnOpen(true)
-  }, [error])
+  }, [afterLogin, error, fingerprintHref])
 
   return (
     <div className="flex flex-col gap-4">
@@ -82,7 +88,7 @@ export function OfficeLoginForm({
           <p className="text-sm text-muted-foreground">12 знаков и хотя бы один знак, который не буква и не цифра.</p>
         )}
         {hasPassword ? (
-          <Link href="/office/forgot" className="-mt-2 text-sm text-muted-foreground underline">
+          <Link href={forgotHref} className="-mt-2 text-sm text-muted-foreground underline">
             Passwort vergessen
           </Link>
         ) : null}
@@ -114,7 +120,7 @@ export function OfficeLoginForm({
           onClick={() => {
             setFingerprintError("")
             setFingerprintPending(true)
-            void signInWithFingerprint()
+            void signInWithFingerprint(afterLogin)
               .then((message) => {
                 if (message) setFingerprintError(message)
               })
@@ -158,7 +164,7 @@ export function OfficeLoginForm({
   )
 }
 
-async function signInWithFingerprint() {
+async function signInWithFingerprint(afterLogin: string) {
   try {
     markOfficeTab()
   } catch {
@@ -170,7 +176,7 @@ async function signInWithFingerprint() {
     const credential = await startAuthentication({ optionsJSON: started.options })
     const finished = await finishOfficeFingerprintLogin(credential)
     if (!finished.ok) return finished.error
-    window.location.assign("/dashboard")
+    window.location.assign(afterLogin)
     return ""
   } catch {
     return "Отпечаток не подтверждён."

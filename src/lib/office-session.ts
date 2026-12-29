@@ -1,6 +1,8 @@
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 
+import { officeLoginHref } from "@/lib/office-mail-return"
+import { officeReturnFromRequest } from "@/lib/office-mail-return-request"
 import { officeIsProtected, readOfficeAuth } from "@/lib/office-store"
 
 export const OFFICE_COOKIE = "office_session"
@@ -16,7 +18,7 @@ export async function hasOfficeSession() {
 export async function requireOfficeSession() {
   const record = await readOfficeAuth()
   if (!officeIsProtected(record)) redirect("/office/setup")
-  if (!(await hasOfficeSession())) redirect("/office/login")
+  if (!(await hasOfficeSession())) redirect(officeLoginHref(await officeReturnFromRequest()))
 }
 
 export async function openOfficeSession() {

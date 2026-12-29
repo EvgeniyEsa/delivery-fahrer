@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react"
 
 import { markSeen, openLetterBody, translateLetter } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, GelesenButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
+import { MailClose } from "@/components/mail-close"
 import { MailAttachments } from "@/components/mail-pane"
 import {
   filterLettersBySearch,
@@ -135,14 +136,13 @@ export function MailOfficePane({
 
   return (
     <div className="grid min-h-[32rem] gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-      <a
+      <MailClose
         href="/dashboard"
-        data-mail-close=""
-        aria-label="Закрыть почту"
+        label="Закрыть почту"
         className="inline-flex h-8 w-fit items-center rounded-lg border px-2.5 text-sm lg:col-span-2"
       >
         ← Закрыть почту
-      </a>
+      </MailClose>
       {children}
       <section data-mail-list="" className="min-w-0 rounded-lg border">
         <div className="border-b p-3">
