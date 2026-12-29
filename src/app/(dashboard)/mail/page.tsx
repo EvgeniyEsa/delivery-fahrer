@@ -25,6 +25,7 @@ import {
 import { loadMailAddressHints } from "@/lib/mail-address-hints-load"
 import { loadConversation, loadOpenedLetter, openedMailboxView, unreadCounts } from "@/lib/mailbox-read"
 
+import { MailClose } from "@/components/mail-close"
 import { MailIconBadge } from "@/components/mail-icon-badge"
 import { MailOfficePane } from "@/components/mail-office-pane"
 import { ComposeForm } from "./compose-form"
@@ -49,14 +50,13 @@ export default function MailPage({
     <div className="fixed inset-0 z-50 flex flex-col gap-4 overflow-auto bg-background p-4 md:p-6" data-mail-overlay="">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
-          <a
+          <MailClose
             href="/dashboard"
-            data-mail-close=""
-            aria-label="Закрыть почту"
+            label="Закрыть почту"
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border text-lg"
           >
             ←
-          </a>
+          </MailClose>
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight">Почта</h1>
             <p className="text-sm text-muted-foreground">
@@ -66,14 +66,13 @@ export default function MailPage({
         </div>
         <div className="flex items-center gap-2">
           <MailRefresh />
-          <a
+          <MailClose
             href="/dashboard"
-            data-mail-close=""
-            aria-label="Закрыть почту"
+            label="Закрыть почту"
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border text-lg"
           >
             ×
-          </a>
+          </MailClose>
         </div>
       </div>
       <Suspense fallback={<MailFallback />}>

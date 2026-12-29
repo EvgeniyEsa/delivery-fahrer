@@ -24,6 +24,8 @@ import {
   readOfficeAuth,
   writeOfficeAuth,
 } from "@/lib/office-store"
+import { officeLoginHref } from "@/lib/office-mail-return"
+import { officeReturnFromRequest } from "@/lib/office-mail-return-request"
 import {
   closeOfficeSession,
   hasOfficeSession,
@@ -184,7 +186,7 @@ export async function finishOfficeFingerprintRegister(response: RegistrationResp
 
 export async function logoutOffice() {
   await closeOfficeSession()
-  redirect("/office/login")
+  redirect(officeLoginHref(await officeReturnFromRequest()))
 }
 
 async function ensureSetupRecord() {

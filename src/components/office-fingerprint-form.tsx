@@ -10,7 +10,7 @@ import {
 import { buttonVariants } from "@/components/ui/button"
 import { cn } from "cn"
 
-export function OfficeFingerprintForm() {
+export function OfficeFingerprintForm({ afterLogin = "/dashboard" }: { afterLogin?: string }) {
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
 
@@ -23,7 +23,7 @@ export function OfficeFingerprintForm() {
         onClick={() => {
           setError("")
           setPending(true)
-          void addFingerprint()
+          void addFingerprint(afterLogin)
             .then((message) => {
               if (message) setError(message)
             })
@@ -34,7 +34,7 @@ export function OfficeFingerprintForm() {
       </button>
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       <a
-        href="/dashboard"
+        href={afterLogin}
         className={cn(buttonVariants({ size: "lg", variant: "outline" }), "h-12 w-full text-base")}
       >
         Позже
@@ -43,14 +43,14 @@ export function OfficeFingerprintForm() {
   )
 }
 
-async function addFingerprint() {
+async function addFingerprint(afterLogin: string) {
   const started = await beginOfficeFingerprintRegister()
   if (!started.ok) return started.error
   try {
     const credential = await startRegistration({ optionsJSON: started.options })
     const finished = await finishOfficeFingerprintRegister(credential)
     if (!finished.ok) return finished.error
-    window.location.assign("/dashboard")
+    window.location.assign(afterLogin)
     return ""
   } catch {
     return "Телефон не подтвердил отпечаток."
