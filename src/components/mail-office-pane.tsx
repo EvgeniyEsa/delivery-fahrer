@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { markSeen, openLetterBody, translateLetter } from "@/app/(dashboard)/mail/actions"
 import { DeleteButton, GelesenButton, SpamButton } from "@/app/(dashboard)/mail/spam-button"
@@ -16,6 +16,12 @@ import {
   threadsForFolder,
   visibleThreadLetters,
 } from "@/lib/mail-chronology"
+import {
+  readMailScroll,
+  shouldRememberMailScroll,
+  writeMailScroll,
+  type MailScrollPlace,
+} from "@/lib/mail-open-scroll"
 import { letterDisplayName } from "@/lib/mail-sender"
 import {
   forwardHref,
@@ -25,6 +31,81 @@ import {
   type MailboxUser,
   type MailList,
 } from "@/lib/mailbox"
+
+function mailOverlay() {
+  const overlay = document.querySelector("[data-mail-overlay]")
+  return overlay instanceof HTMLElement ? overlay : null
+}
+
+function currentMailScroll(list: HTMLElement | null) {
+  return readMailScroll(mailOverlay(), list, window.scrollY)
+}
+
+function applyMailScroll(place: MailScrollPlace, list: HTMLElement | null) {
+  writeMailScroll(place, mailOverlay(), list, (top) => window.scrollTo(0, top))
+}
+
+function OfficeLetterPreview({
+  letter,
+  previewKey,
+  previewText,
+  user,
+  loaded,
+  translating,
+  showTranslation,
+  translationKey,
+  translateError,
+  onTranslate,
+}: {
+  letter: ListedLetter
+  previewKey: string
+  previewText: string
+  user: MailboxUser
+  loaded: Record<string, { body: string; attachments: Array<{ index: number; filename: string; contentType: string; size: number }> }>
+  translating: boolean
+  showTranslation: boolean
+  translationKey: string | null
+  translateError: string
+  onTranslate: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <h2 className="text-base font-semibold">{letter.subject || "без темы"}</h2>
+        <p className="text-sm text-muted-foreground">
+          {letterFolder(letter) === "sent" ? letter.to : letter.from}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <a href={replyHref(user, letter.uid, letterFolder(letter))} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
+          Ответить
+        </a>
+        <a href={forwardHref(user, letter.uid, letterFolder(letter))} className="inline-flex h-8 items-center rounded-lg border px-2.5 text-sm">
+          Переслать
+        </a>
+        {letterFolder(letter) === "inbox" ? (
+          <GelesenButton user={user} uid={letter.uid} list={letterFolder(letter)} to={replyAddress(letter.from)} subject={letter.subject} />
+        ) : null}
+        {letterFolder(letter) === "inbox" ? <SpamButton user={user} uid={letter.uid} list="inbox" /> : null}
+        <DeleteButton user={user} uid={letter.uid} list={letterFolder(letter)} />
+      </div>
+      <pre className="font-sans text-sm break-words whitespace-pre-wrap select-text">{previewText}</pre>
+      <MailAttachments
+        user={user}
+        folder={letterFolder(letter)}
+        uid={letter.uid}
+        office
+        initial={loaded[previewKey]?.attachments ?? letter.attachments ?? []}
+        pending={Boolean(letter.attachmentsPending) && !(loaded[previewKey]?.attachments?.length)}
+        open
+      />
+      <button type="button" disabled={translating} onClick={onTranslate} className="self-start text-sm underline disabled:opacity-60">
+        {showTranslation && translationKey === previewKey ? "Оригинал" : translating ? "Переводим…" : "Перевести"}
+      </button>
+      {translateError ? <p className="text-sm text-destructive">{translateError}</p> : null}
+    </div>
+  )
+}
 
 export function MailOfficePane({
   letters,
@@ -51,6 +132,9 @@ export function MailOfficePane({
   const [showTranslation, setShowTranslation] = useState(false)
   const [translating, setTranslating] = useState(false)
   const [translateError, setTranslateError] = useState("")
+  const listRef = useRef<HTMLDivElement>(null)
+  const savedScroll = useRef<MailScrollPlace | null>(null)
+  const restoreAfterClose = useRef(false)
 
   const visibleLetters = filterLettersBySearch(letters, query)
   const threads = threadsForFolder(groupConversation(visibleLetters), list)
@@ -66,6 +150,11 @@ export function MailOfficePane({
     setLoaded((current) => ({ ...current, [key]: { body: result.body, attachments: result.attachments } }))
   }
 
+  function rememberScrollPlace() {
+    if (!shouldRememberMailScroll(openKey) && savedScroll.current) return
+    savedScroll.current = currentMailScroll(listRef.current)
+  }
+
   function revealThread(key: string) {
     setOpenThreads((keys) => (keys.includes(key) ? keys : [...keys, key]))
   }
@@ -76,6 +165,7 @@ export function MailOfficePane({
 
   function openLetter(row: ListedLetter) {
     const key = letterKey(row)
+    rememberScrollPlace()
     setOpenKey(key)
     void ensureOpenedBody(row)
     if (!row.unread || readIds.includes(key)) return
@@ -85,6 +175,11 @@ export function MailOfficePane({
     data.set("folder", letterFolder(row))
     data.set("uid", row.uid)
     void markSeen(data)
+  }
+
+  function closeLetter() {
+    restoreAfterClose.current = true
+    setOpenKey(null)
   }
 
   useEffect(() => {
@@ -98,6 +193,18 @@ export function MailOfficePane({
     setShowTranslation(false)
     setTranslateError("")
     setTranslating(false)
+  }, [openKey])
+
+  useLayoutEffect(() => {
+    if (openKey && !savedScroll.current) {
+      savedScroll.current = currentMailScroll(listRef.current)
+    }
+    if (openKey || !restoreAfterClose.current) return
+    restoreAfterClose.current = false
+    const place = savedScroll.current
+    savedScroll.current = null
+    if (!place) return
+    applyMailScroll(place, listRef.current)
   }, [openKey])
 
   async function translateOpen() {
@@ -133,6 +240,21 @@ export function MailOfficePane({
       ? translation.body
       : previewBody || (loadingKey === previewKey ? "Письмо загружается…" : "Выберите письмо слева.")
 
+  const preview = letter && previewKey ? (
+    <OfficeLetterPreview
+      letter={letter}
+      previewKey={previewKey}
+      previewText={previewText}
+      user={user}
+      loaded={loaded}
+      translating={translating}
+      showTranslation={showTranslation}
+      translationKey={translation?.key ?? null}
+      translateError={translateError}
+      onTranslate={() => void translateOpen()}
+    />
+  ) : null
+
   return (
     <div className="grid min-h-[32rem] gap-3 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
       <a
@@ -160,7 +282,7 @@ export function MailOfficePane({
         {threads.length === 0 ? (
           <p className="px-3 py-4 text-sm text-muted-foreground">{query.trim() ? "Ничего не найдено." : empty}</p>
         ) : (
-          <div className="flex max-h-[70vh] flex-col overflow-y-auto">
+          <div ref={listRef} className="flex flex-col lg:max-h-[70vh] lg:overflow-y-auto">
             {threads.map((thread) => {
               const expanded = openThreads.includes(thread.key)
               const shown = visibleThreadLetters(thread.letters, expanded)
@@ -182,19 +304,33 @@ export function MailOfficePane({
                     const folder = letterFolder(row)
                     const who = letterDisplayName(folder === "sent" ? row.to : row.from) || row.from || "—"
                     return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => openLetter(row)}
-                        className={`flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm ${key === openKey ? "bg-muted" : ""}`}
-                      >
-                        <span className={`truncate ${unread ? "font-semibold" : ""}`}>
-                          {folder === "sent" ? "Ответ · " : ""}
-                          {who}
-                        </span>
-                        <span className="truncate text-muted-foreground">{row.subject || "без темы"}</span>
-                        <span className="text-xs text-muted-foreground">{letterClock(letterStamp(row.at, row.date))}</span>
-                      </button>
+                      <div key={key}>
+                        <button
+                          type="button"
+                          onClick={() => openLetter(row)}
+                          className={`flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm ${key === openKey ? "bg-muted" : ""}`}
+                        >
+                          <span className={`truncate ${unread ? "font-semibold" : ""}`}>
+                            {folder === "sent" ? "Ответ · " : ""}
+                            {who}
+                          </span>
+                          <span className="truncate text-muted-foreground">{row.subject || "без темы"}</span>
+                          <span className="text-xs text-muted-foreground">{letterClock(letterStamp(row.at, row.date))}</span>
+                        </button>
+                        {key === openKey && preview ? (
+                          <div data-mail-preview-inline="" className="border-t bg-muted/30 px-3 py-3 lg:hidden">
+                            {preview}
+                            <button
+                              type="button"
+                              data-mail-letter-close=""
+                              onClick={closeLetter}
+                              className="mt-3 text-sm underline"
+                            >
+                              Закрыть
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
                     )
                   })}
                 </section>
@@ -203,46 +339,8 @@ export function MailOfficePane({
           </div>
         )}
       </section>
-      <section data-mail-preview="" className="min-w-0 rounded-lg border p-4">
-        {letter ? (
-          <div className="flex flex-col gap-3">
-            <div>
-              <h2 className="text-base font-semibold">{letter.subject || "без темы"}</h2>
-              <p className="text-sm text-muted-foreground">
-                {letterFolder(letter) === "sent" ? letter.to : letter.from}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <a href={replyHref(user, letter.uid, letterFolder(letter))} className="inline-flex h-8 items-center rounded-lg bg-primary px-2.5 text-sm font-medium text-primary-foreground">
-                Ответить
-              </a>
-              <a href={forwardHref(user, letter.uid, letterFolder(letter))} className="inline-flex h-8 items-center rounded-lg border px-2.5 text-sm">
-                Переслать
-              </a>
-              {letterFolder(letter) === "inbox" ? (
-                <GelesenButton user={user} uid={letter.uid} list={letterFolder(letter)} to={replyAddress(letter.from)} subject={letter.subject} />
-              ) : null}
-              {letterFolder(letter) === "inbox" ? <SpamButton user={user} uid={letter.uid} list="inbox" /> : null}
-              <DeleteButton user={user} uid={letter.uid} list={letterFolder(letter)} />
-            </div>
-            <pre className="font-sans text-sm break-words whitespace-pre-wrap select-text">{previewText}</pre>
-            <MailAttachments
-              user={user}
-              folder={letterFolder(letter)}
-              uid={letter.uid}
-              office
-              initial={loaded[previewKey ?? ""]?.attachments ?? letter.attachments ?? []}
-              pending={Boolean(letter.attachmentsPending) && !(loaded[previewKey ?? ""]?.attachments?.length)}
-              open
-            />
-            <button type="button" disabled={translating} onClick={() => void translateOpen()} className="self-start text-sm underline disabled:opacity-60">
-              {showTranslation && translation?.key === previewKey ? "Оригинал" : translating ? "Переводим…" : "Перевести"}
-            </button>
-            {translateError ? <p className="text-sm text-destructive">{translateError}</p> : null}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Выберите письмо слева.</p>
-        )}
+      <section data-mail-preview="" className="hidden min-w-0 rounded-lg border p-4 lg:block">
+        {preview ?? <p className="text-sm text-muted-foreground">Выберите письмо слева.</p>}
       </section>
     </div>
   )
