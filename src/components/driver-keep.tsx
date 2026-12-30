@@ -1,16 +1,15 @@
 "use client"
 
 import { useEffect } from "react"
-import { useRouter } from "next/navigation"
 
+import { DRIVER_SHELL as SHELL, driverAssetToKeep, driverPagesToKeep } from "@/lib/driver-keep-plan"
 import { holdDriverScreen, releaseDriverScreen, type DriverWakeLock } from "@/lib/driver-wake"
 
 const CACHE = "driver-tour"
-let tourRefreshStarted = false
-const SHELL = "/driver"
+const controlledAtOpen =
+  typeof navigator !== "undefined" && "serviceWorker" in navigator && Boolean(navigator.serviceWorker.controller)
 
 export function DriverKeep() {
-  const router = useRouter()
   useEffect(() => {
     let cancelled = false
     async function warmCache() {
@@ -28,27 +27,6 @@ export function DriverKeep() {
       cancelled = true
     }
   }, [])
-  useEffect(() => {
-    if (tourRefreshStarted || typeof navigator === "undefined" || navigator.onLine === false) return
-    tourRefreshStarted = true
-    const refresh = () => router.refresh()
-    if (document.body.getAttribute("data-driver-tour-open") === "ready") {
-      window.setTimeout(refresh, 0)
-      return
-    }
-    refresh()
-  }, [router])
-  useEffect(() => {
-    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return
-    function refreshOpenTour() {
-      if (navigator.onLine === false) return
-      router.refresh()
-    }
-    navigator.serviceWorker.addEventListener("controllerchange", refreshOpenTour)
-    return () => {
-      navigator.serviceWorker.removeEventListener("controllerchange", refreshOpenTour)
-    }
-  }, [router])
   useEffect(() => {
     let lock: DriverWakeLock | null = null
     let stopped = false
@@ -109,27 +87,31 @@ async function keepDriverOnPhone() {
   try {
     const cache = await caches.open(CACHE)
     await copyEarlierTourCaches(cache)
+    const page = `${location.pathname}${location.search}`
+    const navigation = performance.getEntriesByType("navigation")[0]
+    const pages = driverPagesToKeep({
+      pathname: location.pathname,
+      search: location.search,
+      navigationUrl: navigation?.name ?? null,
+      controlled: controlledAtOpen,
+      online: !(navigator.onLine === false),
+      shellCached: Boolean(await cache.match(SHELL)),
+      pageCached: Boolean(await cache.match(page)),
+    })
     const urls = new Set<string>([
-      SHELL,
-      `${location.pathname}${location.search}`,
       "/driver/manifest.json?v=45",
       "/driver/mark-192.png?v=45",
       "/driver/mark-512.png?v=45",
       "/driver/mark-180.png?v=45",
     ])
     for (const entry of performance.getEntriesByType("resource")) {
-      const url = new URL(entry.name)
-      if (url.origin !== location.origin) continue
-      if (
-        url.pathname.startsWith("/_next/static") ||
-        url.pathname.startsWith("/brand") ||
-        url.pathname === "/driver" ||
-        url.pathname.startsWith("/driver/")
-      ) {
-        urls.add(`${url.pathname}${url.search}`)
-      }
+      const asset = driverAssetToKeep(entry.name, location.origin)
+      if (asset) urls.add(asset)
     }
-    await Promise.all([...urls].map((url) => store(cache, url).catch(() => {})))
+    await Promise.all([
+      ...pages.map((url) => storePage(cache, url).catch(() => {})),
+      ...[...urls].map((url) => store(cache, url).catch(() => {})),
+    ])
   } catch {
     // Offline: the last stored tour stays.
   }
@@ -149,11 +131,15 @@ async function copyEarlierTourCaches(cache: Cache) {
 }
 
 async function store(cache: Cache, url: string) {
-  const path = url.split("?")[0]
-  const tour = path === SHELL
-  if (!tour && (await cache.match(url))) return
+  if (await cache.match(url)) return
   const response = await fetch(url, { credentials: "same-origin" })
   if (!response.ok) return
   await cache.put(url, response.clone())
-  if (tour) await cache.put(SHELL, response.clone())
+}
+
+async function storePage(cache: Cache, url: string) {
+  const response = await fetch(url, { credentials: "same-origin" })
+  if (!response.ok) return
+  await cache.put(url, response.clone())
+  if (url.split("?")[0] === SHELL && url !== SHELL) await cache.put(SHELL, response.clone())
 }

@@ -50,7 +50,16 @@ self.addEventListener("fetch", (event) => {
   const navigation = request.mode === "navigate" || request.destination === "document"
   if (navigation && !driverPath(url.pathname)) return
   if (navigation) {
-    event.respondWith(safeDocument(request, url).catch(() => offlinePage()))
+    let finish = () => {}
+    event.waitUntil(new Promise((resolve) => (finish = resolve)))
+    const saving = []
+    event.respondWith(
+      safeDocument(request, url, saving)
+        .catch(() => offlinePage())
+        .finally(() => {
+          Promise.all(saving).then(finish, finish)
+        }),
+    )
     return
   }
   if (!assetPath(url.pathname)) return
@@ -76,7 +85,8 @@ function driverPath(pathname) {
 }
 
 async function precacheCritical(cache) {
-  await Promise.all(CRITICAL.map((url) => store(cache, url)))
+  // The open page stores the tour itself, so installing does not build it again.
+  await Promise.all(CRITICAL.filter((url) => url !== SHELL).map((url) => store(cache, url)))
   const shell = await cache.match(SHELL)
   if (!shell) return
   const html = await shell.clone().text()
@@ -93,11 +103,11 @@ async function store(cache, url) {
   }
 }
 
-async function safeDocument(request, url) {
+async function safeDocument(request, url, saving) {
   const cache = await openCache()
   const cached = await readCached(cache, request, url)
   if (!(self.navigator && self.navigator.onLine === false)) {
-    const online = await load(request, cache, url, true)
+    const online = await load(request, cache, url, true, saving)
     if (online && online.ok) return navigationResponse(online)
   }
   if (cached) return navigationResponse(cached)
@@ -120,11 +130,13 @@ async function safeAsset(request, url) {
   return response || emptyAsset()
 }
 
-function load(request, cache, url, navigation) {
+function load(request, cache, url, navigation, saving) {
   return fetch(request)
     .then(async (response) => {
       if (cache && response && response.ok && response.type === "basic") {
-        await remember(cache, request, response, navigation, url)
+        const saved = remember(cache, request, response, navigation, url)
+        if (saving) saving.push(saved.catch(() => {}))
+        else await saved
       }
       return navigation ? navigationResponse(response) : response
     })

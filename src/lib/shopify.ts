@@ -1,4 +1,9 @@
-import { parseShopifyDeliveryDate } from "@/lib/delivery-date"
+import { driverPreview, previewName } from "./data-scope.ts"
+import { parseShopifyDeliveryDate, todayInBerlin } from "./delivery-date.ts"
+import { chunks, mapLimited, sharedState } from "./shared-load.ts"
+import { createFactSync, type FactSnapshot } from "./shopify-fact-sync.ts"
+import { parseShopifyFacts } from "./shopify-facts-store.ts"
+import { readStoredText, writeDataText } from "./stored-json.ts"
 
 const SHOPIFY_API_VERSION = "2026-10"
 const DEFAULT_ORDER_LIMIT = 50
@@ -178,81 +183,163 @@ export type ShopifyOrderFacts = {
   createdAt: string
 }
 
-const FACT_CACHE_MS = 60_000
-const factCache = new Map<string, { at: number; fact: ShopifyOrderFacts }>()
+const FACT_BATCH = 100
+const FACT_PARALLEL = 4
+const FACT_UPDATE_PAGES = 5
+const FACT_SYNC_NAME = "shopify-order-facts-sync.json"
 
-export async function getShopifyOrderFacts(shopifyOrderIds: string[]) {
-  const facts = new Map<string, ShopifyOrderFacts>()
-  const ids = [...new Set(shopifyOrderIds.filter(Boolean))]
-  const now = Date.now()
-  const missing: string[] = []
-  for (const id of ids) {
-    const cached = factCache.get(id)
-    if (cached && now - cached.at < FACT_CACHE_MS) facts.set(id, cached.fact)
-    else missing.push(id)
+type FactNode = {
+  legacyResourceId?: string | null
+  id?: string | null
+  email?: string | null
+  createdAt?: string | null
+  note?: string | null
+  displayFinancialStatus?: string | null
+  customAttributes?: Array<{ key?: string | null; value?: string | null }> | null
+}
+
+const FACT_FIELDS = `
+  id
+  legacyResourceId
+  email
+  createdAt
+  note
+  displayFinancialStatus
+  customAttributes {
+    key
+    value
   }
+`
 
-  for (let index = 0; index < missing.length; index += 20) {
-    const chunk = missing.slice(index, index + 20)
-    const payload = await shopifyGraphql<{
-      orders?: {
-        nodes?: Array<{
-          legacyResourceId?: string | null
-          id?: string | null
-          email?: string | null
-          createdAt?: string | null
-          note?: string | null
-          displayFinancialStatus?: string | null
-          customAttributes?: Array<{ key?: string | null; value?: string | null }> | null
-        }>
+function factOf(node: FactNode): ShopifyOrderFacts {
+  return {
+    deliveryDate: parseShopifyDeliveryDate(node.customAttributes ?? []),
+    comment: parseOrderComment(node.note),
+    refunded: node.displayFinancialStatus === "REFUNDED",
+    email: node.email?.trim().toLowerCase() || "",
+    createdAt: node.createdAt ?? "",
+  }
+}
+
+async function fetchFactBatch(chunk: string[]) {
+  const payload = await shopifyGraphql<{ orders?: { nodes?: FactNode[] } }>(
+    `
+      query OrderFacts($query: String!, $first: Int!) {
+        orders(first: $first, query: $query) {
+          nodes {
+            ${FACT_FIELDS}
+          }
+        }
       }
-    }>(
+    `,
+    { query: chunk.map((id) => `id:${id}`).join(" OR "), first: chunk.length },
+  )
+  const nodes = payload.data?.orders?.nodes
+  if (!nodes) {
+    const message = payload.errors
+      ?.map((error) => error.message)
+      .filter(Boolean)
+      .join("; ")
+    throw new Error(message || "Shopify не вернул даты доставки")
+  }
+  return nodes
+}
+
+async function fetchFactsByIds(ids: string[]) {
+  const batches = await mapLimited(chunks(ids, FACT_BATCH), FACT_PARALLEL, async (chunk) => {
+    try {
+      return await fetchFactBatch(chunk)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : ""
+      if (chunk.length <= 20 || !/cost|throttl|429/i.test(message)) throw error
+      const nodes: FactNode[] = []
+      for (const part of chunks(chunk, 20)) nodes.push(...(await fetchFactBatch(part)))
+      return nodes
+    }
+  })
+  const facts = new Map<string, ShopifyOrderFacts>()
+  for (const node of batches.flat()) {
+    const id = orderId(node)
+    if (id) facts.set(id, factOf(node))
+  }
+  return facts
+}
+
+async function fetchFactsUpdatedSince(since: number) {
+  const facts = new Map<string, ShopifyOrderFacts>()
+  const query = `updated_at:>='${new Date(since).toISOString()}'`
+  let after: string | null = null
+  for (let page = 0; page < FACT_UPDATE_PAGES; page++) {
+    const payload: {
+      data?: {
+        orders?: { nodes?: FactNode[]; pageInfo?: { hasNextPage?: boolean; endCursor?: string | null } }
+      }
+      errors?: Array<{ message?: string }>
+    } = await shopifyGraphql(
       `
-        query OrderFacts($query: String!) {
-          orders(first: 20, query: $query) {
+        query UpdatedOrderFacts($query: String!, $first: Int!, $after: String) {
+          orders(first: $first, after: $after, query: $query, sortKey: UPDATED_AT) {
+            pageInfo {
+              hasNextPage
+              endCursor
+            }
             nodes {
-              id
-              legacyResourceId
-              email
-              createdAt
-              note
-              displayFinancialStatus
-              customAttributes {
-                key
-                value
-              }
+              ${FACT_FIELDS}
             }
           }
         }
       `,
-      { query: chunk.map((id) => `id:${id}`).join(" OR ") },
+      { query, first: FACT_BATCH, after },
     )
-    const nodes = payload.data?.orders?.nodes
-
-    if (!nodes) {
-      const message = payload.errors
-        ?.map((error) => error.message)
-        .filter(Boolean)
-        .join("; ")
-      throw new Error(message || "Shopify не вернул даты доставки")
-    }
-
-    for (const node of nodes) {
+    const orders = payload.data?.orders
+    if (!orders?.nodes || !orders.pageInfo || payload.errors?.length) return null
+    for (const node of orders.nodes) {
       const id = orderId(node)
-      if (!id) continue
-      const fact = {
-        deliveryDate: parseShopifyDeliveryDate(node.customAttributes ?? []),
-        comment: parseOrderComment(node.note),
-        refunded: node.displayFinancialStatus === "REFUNDED",
-        email: node.email?.trim().toLowerCase() || "",
-        createdAt: node.createdAt ?? "",
-      }
-      facts.set(id, fact)
-      factCache.set(id, { at: Date.now(), fact })
+      if (id) facts.set(id, factOf(node))
     }
+    if (!orders.pageInfo.hasNextPage) return facts
+    after = orders.pageInfo.endCursor ?? null
+    if (!after) return null
   }
+  return null
+}
 
-  return facts
+async function loadFactSnapshot(): Promise<FactSnapshot | null> {
+  const raw = await readStoredText(previewName(FACT_SYNC_NAME))
+  if (!raw) return null
+  const parsed = JSON.parse(raw) as { shop?: unknown; syncedAt?: unknown; fullAt?: unknown; facts?: unknown }
+  if (parsed.shop !== getShopifyConfig().host) return null
+  if (typeof parsed.syncedAt !== "number" || typeof parsed.fullAt !== "number") return null
+  const facts = parseShopifyFacts(parsed.facts)
+  return facts.size > 0 ? { syncedAt: parsed.syncedAt, fullAt: parsed.fullAt, facts } : null
+}
+
+async function saveFactSnapshot(snapshot: FactSnapshot) {
+  if (driverPreview()) return false
+  return writeDataText(
+    FACT_SYNC_NAME,
+    JSON.stringify({
+      shop: getShopifyConfig().host,
+      syncedAt: snapshot.syncedAt,
+      fullAt: snapshot.fullAt,
+      facts: Object.fromEntries(snapshot.facts),
+    }),
+  )
+}
+
+const factSync = sharedState("shopify-facts", () =>
+  createFactSync({
+    fetchByIds: fetchFactsByIds,
+    fetchUpdatedSince: fetchFactsUpdatedSince,
+    load: loadFactSnapshot,
+    save: saveFactSnapshot,
+    now: () => Date.now(),
+    today: () => todayInBerlin(),
+  }),
+)
+
+export async function getShopifyOrderFacts(shopifyOrderIds: string[]) {
+  return factSync.get(shopifyOrderIds)
 }
 
 export async function refundedShopifyIds(shopifyOrderIds: string[]) {
@@ -275,19 +362,49 @@ export type ShopifyOrderItem = {
 }
 
 const ITEM_CACHE_MS = 60_000
-let itemCache: { key: string; at: number; items: Map<string, ShopifyOrderItem[]> } | null = null
+const itemState = sharedState("shopify-items", () => ({
+  cache: new Map<string, { at: number; items: ShopifyOrderItem[] }>(),
+  loading: new Map<string, Promise<void>>(),
+}))
 
 export async function getShopifyOrderItems(shopifyOrderIds: string[]) {
   const ids = [...new Set(shopifyOrderIds.filter(Boolean))]
-  const key = ids.slice().sort().join(",")
-  if (itemCache && itemCache.key === key && Date.now() - itemCache.at < ITEM_CACHE_MS) {
-    return itemCache.items
+  const now = Date.now()
+  const waiting = new Set<Promise<void>>()
+  const missing: string[] = []
+  for (const id of ids) {
+    const cached = itemState.cache.get(id)
+    if (cached && now - cached.at < ITEM_CACHE_MS) continue
+    const pending = itemState.loading.get(id)
+    if (pending) waiting.add(pending)
+    else missing.push(id)
   }
+  if (missing.length > 0) {
+    const load = fetchOrderItems(missing)
+      .then((fetched) => {
+        const at = Date.now()
+        for (const [id, lines] of fetched) itemState.cache.set(id, { at, items: lines })
+      })
+      .finally(() => {
+        for (const id of missing) itemState.loading.delete(id)
+      })
+    for (const id of missing) itemState.loading.set(id, load)
+    waiting.add(load)
+  }
+  await Promise.all(waiting)
 
   const items = new Map<string, ShopifyOrderItem[]>()
+  for (const id of ids) {
+    const cached = itemState.cache.get(id)
+    if (cached && Date.now() - cached.at < ITEM_CACHE_MS) items.set(id, cached.items)
+  }
+  return items
+}
 
-  for (let index = 0; index < ids.length; index += 20) {
-    const chunk = ids.slice(index, index + 20)
+async function fetchOrderItems(ids: string[]) {
+  const items = new Map<string, ShopifyOrderItem[]>()
+
+  await mapLimited(chunks(ids, 20), 2, async (chunk) => {
     const payload = await shopifyGraphql<{
       orders?: {
         nodes?: Array<{
@@ -356,9 +473,8 @@ export async function getShopifyOrderItems(shopifyOrderIds: string[]) {
         }),
       )
     }
-  }
+  })
 
-  itemCache = { key, at: Date.now(), items }
   return items
 }
 
@@ -410,10 +526,7 @@ export async function updateShopifyOrderEmail(shopifyOrderId: string, email: str
     throw new Error(message || "Shopify не сохранил почту")
   }
   const saved = updated.data.orderUpdate.order.email?.trim().toLowerCase() || ""
-  const cached = factCache.get(shopifyOrderId)
-  if (cached) {
-    factCache.set(shopifyOrderId, { at: Date.now(), fact: { ...cached.fact, email: saved } })
-  }
+  factSync.patch(shopifyOrderId, { email: saved })
 }
 
 export async function updateShopifyDeliveryDate(
@@ -515,6 +628,7 @@ export async function updateShopifyDeliveryDate(
       .join("; ")
     throw new Error(message || "Shopify не сохранил дату доставки")
   }
+  factSync.invalidate(shopifyOrderId)
 }
 
 function formatDottedDate(isoDate: string) {

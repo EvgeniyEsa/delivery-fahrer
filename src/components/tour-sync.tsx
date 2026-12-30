@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react"
 
-import { saveBakeryNote, saveStopDelivered } from "@/app/driver/actions"
+import { saveBakeryNote } from "@/app/driver/actions"
+import { saveStopDelivered } from "@/lib/tour-delivery-send"
+import { coalesceRuns } from "@/lib/tour-send"
 import { enqueueNoteUpload } from "@/lib/bakery-note-send"
 import { flushDriverCorrections } from "@/components/driver-line-correct"
 import { flushSettledDays } from "@/lib/driver-day-device"
@@ -37,7 +39,7 @@ export function TourSync({ day }: { day: string }) {
       openAfterDelivery(open)
     }
 
-    async function flush() {
+    async function flushOnce() {
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         if (cancel) return
         holdScreen()
@@ -73,7 +75,11 @@ export function TourSync({ day }: { day: string }) {
           body.set("day", photo.day)
           body.set("bakery", photo.bakery)
           body.set("photo", new File([photo.blob], "note.jpg", { type: "image/jpeg" }))
-          const result = await enqueueNoteUpload(() => saveBakeryNote(body))
+          const result = await enqueueNoteUpload(async () => {
+            const still = await listLocalPhotos(day).catch(() => [photo])
+            if (!still.some((row) => row.id === photo.id)) return { ok: true as const }
+            return saveBakeryNote(body)
+          })
           if (result.ok) await forgetPhoto(photo.id)
           else failed = true
         } catch {
@@ -107,6 +113,8 @@ export function TourSync({ day }: { day: string }) {
         forgetPastTourDays(berlinDay())
       }
     }
+
+    const flush = coalesceRuns(flushOnce)
 
     function online() {
       setOffline(false)

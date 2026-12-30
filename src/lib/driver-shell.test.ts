@@ -48,7 +48,7 @@ describe("driver first screen", () => {
     assert.doesNotMatch(worker, /sleep\(6000\)/)
     assert.doesNotMatch(worker, /response\.blob\(\)/)
     assert.doesNotMatch(worker, /background:#3c3f46/)
-    assert.match(worker, /const online = await load\(request, cache, url, true\)/)
+    assert.match(worker, /const online = await load\(request, cache, url, true(, saving)?\)/)
     assert.match(worker, /if \(cached\) \{/)
     assert.match(worker, /Загрузка тура/)
     assert.doesNotMatch(legacyWorker, /sleep\(6000\)/)

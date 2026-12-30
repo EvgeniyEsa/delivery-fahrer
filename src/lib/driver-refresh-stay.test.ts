@@ -27,16 +27,15 @@ describe("driver refresh keeps the open tour", () => {
     assert.match(layout, /DriverSplash/)
   })
 
-  it("refreshes tour data in place without bringing the splash or loading shell back", () => {
-    assert.match(keep, /router\.refresh/)
-    assert.match(keep, /controllerchange/)
+  it("keeps the loaded tour without bringing the splash or loading shell back", () => {
+    assert.doesNotMatch(keep, /router\.refresh/)
+    assert.doesNotMatch(keep, /controllerchange/)
     assert.doesNotMatch(keep, /location\.reload/)
     assert.match(boot, /tourUiVisible/)
     assert.match(boot, /data-driver-stops/)
     assert.match(boot, /if \(tourUiVisible\(\)\) return false/)
     assert.doesNotMatch(boot, /savedTour\(\) \|\| bundleCached\(\)/)
     assert.match(keep, /data-driver-bundle/)
-    assert.match(keep, /window\.setTimeout\(refresh, 0\)/)
     assert.match(days, /data-driver-tour-open/)
     assert.match(cacheSave, /data-driver-tour-open/)
     assert.match(splash, /__driverFavicon/)

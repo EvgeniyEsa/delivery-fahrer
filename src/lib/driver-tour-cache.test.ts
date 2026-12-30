@@ -59,7 +59,7 @@ describe("driver tour reopen cache", () => {
     assert.match(worker, /key\.startsWith\("driver-tour-"\)/)
     assert.match(keep, /copyEarlierTourCaches/)
     assert.match(worker, /flight\.catch/)
-    assert.match(worker, /const online = await load\(request, cache, url, true\)/)
+    assert.match(worker, /const online = await load\(request, cache, url, true(, saving)?\)/)
     assert.doesNotMatch(worker, /sleep\(2000\)/)
     assert.match(worker, /scope|driverPath/)
     assert.match(keep, /driver-tour/)
@@ -67,11 +67,11 @@ describe("driver tour reopen cache", () => {
     assert.doesNotMatch(worker, /page\.navigate/)
   })
 
-  it("shows the cached tour before fresh server data and refreshes in the background", () => {
+  it("shows the cached tour before fresh server data and does not load the page twice", () => {
     assert.match(shell, /readDriverTourSnapshot/)
     assert.match(shell, /data-driver-cached-tour/)
     assert.match(list, /DriverTourCacheSave/)
-    assert.match(keep, /router\.refresh/)
+    assert.doesNotMatch(keep, /router\.refresh/)
     assert.doesNotMatch(layout, /<DriverShell/)
     assert.doesNotMatch(page, /fallback=\{<DriverShell/)
     assert.match(layout, /DriverSplash/)

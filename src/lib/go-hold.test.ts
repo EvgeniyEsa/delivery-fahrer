@@ -240,6 +240,6 @@ describe("three-second hold on Go opens a reason dialog", () => {
     assert.doesNotMatch(home, /<a[\s\S]*data-go=""/)
     assert.match(worker, /driver-tour/)
     assert.match(worker, /if \(cached\) \{/)
-    assert.match(worker, /const online = await load\(request, cache, url, true\)/)
+    assert.match(worker, /const online = await load\(request, cache, url, true(, saving)?\)/)
   })
 })
