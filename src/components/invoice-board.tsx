@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react"
 import { Folder } from "lucide-react"
 
-import { createInvoice, deleteInvoice, prepareInvoiceDraft, reviseInvoice, sendMonthlyInvoices, setInvoiceSentMark } from "@/app/(dashboard)/invoices/actions"
+import { createInvoice, deleteInvoice, prepareInvoiceDraft, reviseInvoice, sendMonthlyInvoices, sendSavedInvoice, setInvoiceSentMark } from "@/app/(dashboard)/invoices/actions"
 import { AmazonInvoiceUpload } from "@/components/amazon-invoice-upload"
 import { InvoiceDocument } from "@/components/invoice-document"
 import { MonthOrderTable } from "@/components/month-order-table"
@@ -71,6 +71,7 @@ export function InvoiceBoard({
   const [extra, setExtra] = useState<Invoice[]>([])
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [error, setError] = useState("")
+  const [sendNotice, setSendNotice] = useState("")
   const [newestFirst, setNewestFirst] = useState(true)
   const [pending, startTransition] = useTransition()
   const [ready, setReady] = useState(false)
@@ -257,6 +258,7 @@ export function InvoiceBoard({
       setDraft(null)
       setInvoiceNumber("")
       setSelected(result.invoice.id)
+      setSendNotice("")
     })
   }
 
@@ -309,7 +311,21 @@ export function InvoiceBoard({
 
   function openInvoice(id: string) {
     setSelected(id)
+    setSendNotice("")
     setReveal((current) => current + 1)
+  }
+
+  function sendOne(invoice: Invoice) {
+    setError("")
+    setSendNotice("")
+    startTransition(async () => {
+      const result = await sendSavedInvoice(invoice.id)
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      setSendNotice("Счёт отправлен.")
+    })
   }
 
   function remove(id: string) {
@@ -575,14 +591,24 @@ export function InvoiceBoard({
               Соберите счёт: выберите клиента и период.
             </p>
           )}
-          {shown && shown.source === "subscription" && shown.id !== "draft" && editing?.id !== shown.id ? (
-            <div className="flex flex-wrap gap-2 print:hidden">
-              <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => startEdit(shown)}>
-                Изменить
-              </Button>
-              <Button type="button" variant="destructive" size="sm" disabled={pending} onClick={() => remove(shown.id)}>
-                Удалить
-              </Button>
+          {shown && shown.id !== "draft" && editing?.id !== shown.id ? (
+            <div className="flex flex-col gap-2 print:hidden">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" disabled={pending} onClick={() => sendOne(shown)}>
+                  Отправить счёт
+                </Button>
+                {shown.source === "subscription" ? (
+                  <>
+                    <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => startEdit(shown)}>
+                      Изменить
+                    </Button>
+                    <Button type="button" variant="destructive" size="sm" disabled={pending} onClick={() => remove(shown.id)}>
+                      Удалить
+                    </Button>
+                  </>
+                ) : null}
+              </div>
+              {sendNotice ? <p className="text-sm text-muted-foreground">{sendNotice}</p> : null}
             </div>
           ) : null}
         </div>

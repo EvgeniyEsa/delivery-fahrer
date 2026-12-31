@@ -35,6 +35,7 @@ import { readBakeryPrices, sheetQuote } from "@/lib/bakery-prices"
 import { bakeryForArticle, describeProduct, normalizeArticle } from "@/lib/product-article"
 import { formatPrice, type CatalogProduct } from "@/lib/product-types"
 import { deliverInvoice } from "@/lib/invoice-mail"
+import { sendOneSavedInvoice } from "@/lib/invoice-send-one"
 import { applyInvoiceSentMark, invoiceReadyToSend } from "@/lib/invoice-sent-mark"
 import { listProducts } from "@/lib/products"
 import { readStoredText, writeDataText } from "@/lib/stored-json"
@@ -221,6 +222,25 @@ export async function sendMonthInvoices(year: number, month: number) {
     sent,
     skipped: items.filter((item) => !item.email).length,
   }
+}
+
+export async function sendOneInvoice(id: string) {
+  const [ledger, subscribers] = await Promise.all([loadLedger(), listSubscribers()])
+  return sendOneSavedInvoice({
+    id,
+    invoices: ledger.invoices,
+    subscribers,
+    deliver: deliverInvoice,
+    markSent: async (invoiceId, email) => {
+      const current = await loadLedger()
+      const invoice = current.invoices.find((entry) => entry.id === invoiceId)
+      if (!invoice) return
+      const mark = applyInvoiceSentMark(invoice, true, new Date().toISOString(), email)
+      invoice.sentAt = mark.sentAt
+      invoice.sentTo = mark.sentTo
+      await persistLedger(current)
+    },
+  })
 }
 
 export async function listInvoices() {
