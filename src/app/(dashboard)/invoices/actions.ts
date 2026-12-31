@@ -4,7 +4,7 @@ import { refresh, revalidatePath } from "next/cache"
 
 import { replaceRemoteEveningLines, type EveningLine } from "@/lib/evening-orders"
 import { readAmazonInvoiceFile } from "@/lib/amazon-invoice-file"
-import { buildInvoiceDraft, removeInvoice, saveInvoice, saveUploadedAmazonInvoice, sendMonthInvoices, setInvoiceSentMark as saveInvoiceSentMark, updateInvoice } from "@/lib/invoices"
+import { buildInvoiceDraft, removeInvoice, saveInvoice, saveUploadedAmazonInvoice, sendMonthInvoices, sendOneInvoice, setInvoiceSentMark as saveInvoiceSentMark, updateInvoice } from "@/lib/invoices"
 import { readClientMonthOrders } from "@/lib/month-orders"
 import { hasOfficeSession, requireOfficeSession } from "@/lib/office-session"
 import { hasPrintenSession } from "@/lib/printen-session"
@@ -38,6 +38,16 @@ export async function createInvoice(input: {
 export async function sendMonthlyInvoices(year: number, month: number) {
   await requireOfficeSession()
   const result = await sendMonthInvoices(year, month)
+  if (result.ok) {
+    revalidatePath("/invoices")
+    refresh()
+  }
+  return result
+}
+
+export async function sendSavedInvoice(id: string) {
+  await requireOfficeSession()
+  const result = await sendOneInvoice(id)
   if (result.ok) {
     revalidatePath("/invoices")
     refresh()
